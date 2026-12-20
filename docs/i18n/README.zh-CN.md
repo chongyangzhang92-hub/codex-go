@@ -1,3 +1,5 @@
+> **喜欢 `codex go` 吗？** 独立开源打造，支持自带任意模型、免 Root。欢迎点击右上角 **[☆ 给作者点个 Star](https://github.com/chongyangzhang92-hub/codex-go)**，并 **[💬 加入 X 官方用户交流群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)**（[@sqr5u4](https://x.com/sqr5u4)）！
+
 <h1 align="center">codex go</h1>
 <p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1083</sub></p>
 

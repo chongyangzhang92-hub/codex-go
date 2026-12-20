@@ -11,7 +11,9 @@
 
 # codex go
 
-[下载 Android 版](https://dl.solnext.app/fast/?lang=zh) · [观看演示](https://solnext.app/demo.html) · [八语媒体资料](https://solnext.app/media/codex-go-press.pdf) · [发布公告](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
+[下载 Android 版](https://dl.solnext.app/fast/?lang=zh) · [观看演示](https://solnext.app/demo.html) · [**☆ 给作者点个 Star**](https://github.com/chongyangzhang92-hub/codex-go/stargazers) · [**💬 加入 X 官方交流群**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [八语媒体资料](https://solnext.app/media/codex-go-press.pdf) · [发布公告](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
+
+> **觉得 `codex go` 好用吗？** 本项目由独立开发者 [@chongyangzhang92-hub](https://github.com/chongyangzhang92-hub)（X：[@sqr5u4](https://x.com/sqr5u4)）持续维护，支持自带任意模型（BYOK）、免 Root、端侧自进化。如果它帮你省下了时间，**欢迎点一下右上角的 ★ Star 给作者点个赞**，也欢迎 **[💬 加入 X 官方用户交流群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** 或 QQ 群 **1121142613** 一起交流玩法、反馈问题、抢先体验新版本！
 
 **把 Codex 搬进手机：内置能平替 Skydive 的「手机里的 Skydive」后台虚拟屏、完整复刻 ChatGPT 官方体验的云电脑助理 Dot / Muse，并随 APK 内置完整可自编译源码（`codex-go-source` + `scripts/self-build-on-device.sh`），支持智能体在手机上直接修改、优化并重新编译自身。**
 
@@ -369,6 +371,14 @@ GitHub 仓库保留已公开至 Build 1043 的 Android 源码。v0.3.8-build.108
 </picture>
 
 </details>
+
+## 支持作者 & 加入社区
+
+如果 `codex go` 对你有帮助，最简单也最有力的支持方式就是点击页面右上角的 **[☆ Star](https://github.com/chongyangzhang92-hub/codex-go)** —— 每一颗 Star 都会让更多安卓与 AI 开发者看到这个项目，也是独立开发持续迭代的最大动力。
+
+- **💬 官方 X 用户交流群**：[点击直达入群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · 关注作者 X：[@sqr5u4](https://x.com/sqr5u4)
+- **👥 国内 QQ 交流群**：`1121142613`（群二维码见上方）
+- **🌍 GitHub 讨论区**：[GitHub Discussions](https://github.com/chongyangzhang92-hub/codex-go/discussions)
 
 ## 许可与研究
 

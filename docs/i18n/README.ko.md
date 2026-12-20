@@ -1,3 +1,5 @@
+> **`codex go`가 마음에 드셨나요?** 1인 오픈소스·BYOK·루팅 불필요 프로젝트입니다. **[☆ GitHub Star](https://github.com/chongyangzhang92-hub/codex-go)**로 응원해 주시고 **[💬 공식 X 사용자 그룹](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)**([@sqr5u4](https://x.com/sqr5u4))에도 참여해 보세요!
+
 <h1 align="center">codex go</h1>
 <p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1083</sub></p>
 

@@ -1,3 +1,5 @@
+> **Gefällt dir `codex go`?** Unabhängig entwickelt, BYOK & ohne Root. Unterstütze den Autor mit einem **[☆ GitHub-Star](https://github.com/chongyangzhang92-hub/codex-go)** und **[💬 tritt der offiziellen X-Gruppe bei](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4)).
+
 <h1 align="center">codex go</h1>
 <p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1083</sub></p>
 

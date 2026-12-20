@@ -27,6 +27,27 @@
 </table>
 
 
+### Dot — Full ChatGPT Dot / Muse Experience on a Cloud Computer (BYOK)
+
+<table>
+  <tr>
+    <td width="220" align="center">
+      <a href="media/v038/codex-go-dot-muse-handheld.jpg"><img src="media/v038/codex-go-dot-muse-handheld.jpg" width="210" alt="Dot — ChatGPT Dot / Muse cloud-computer companion running live on Android in codex go"></a><br>
+      <sub>Real Android phone · Dot on DeepSeek Flash (BYOK)</sub>
+    </td>
+    <td>
+      <strong>Dot (same proactive companion model as ChatGPT Dot / Muse)</strong> ships built right into <code>codex go</code> — zero waitlist, zero vendor lock-in:<br><br>
+      • <strong>Complete Dot / Muse companion workflow</strong>: start from anything you want followed up, organize daily todos, break down goals, prep meetings, and receive scheduled proactive check-ins &amp; alerts.<br>
+      • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
+      • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
+      • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
+      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+    </td>
+  </tr>
+</table>
+
+
+
 <a name="live-demos"></a>
 
 **Earlier Sol Next demos · Sol Next 早期演示**

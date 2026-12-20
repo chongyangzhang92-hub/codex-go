@@ -19,3 +19,7 @@
 - **Pure Kotlin core tests**: `./gradlew :sol-core:test`
 - **Android release unit tests**: `./gradlew :app:testReleaseUnitTest -PsolPublicEdition=true`
 - **Android lint**: `./gradlew :app:lintRelease -PsolPublicEdition=true`
+
+## Dot (Cloud-Computer Proactive Companion)
+
+codex go also ships **Dot** — a full recreation of the ChatGPT Dot / Muse proactive companion experience running on a cloud computer (async remote task execution, goal tracking, scheduled check-ins, and BYOK model switching such as `deepseek-flash`, OpenAI, Claude, or Gemini; independently built and unaffiliated with OpenAI).

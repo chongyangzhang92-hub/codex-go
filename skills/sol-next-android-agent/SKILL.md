@@ -88,3 +88,7 @@ Always enforce every rule in `references/safety-and-guardrails.md`:
 - `references/commands-and-mcp.md` — Full `sol_next_ctl.sh` CLI usage, official `v0.3.8 Build 1083` SHA-256 digests, and native `sol-mcp` integration reference.
 - `references/safety-and-guardrails.md` — Payment-only confirmation rules, CAPTCHA handoff policy, and privacy boundaries.
 - `references/voice-narration-workflows.md` — Best practices for pairing codex go background phone runs with Agensi voice tools (ElevenLabs, MiniMax, HeyGen).
+
+## Dot (Cloud-Computer Proactive Companion)
+
+codex go also ships **Dot** — a full recreation of the ChatGPT Dot / Muse proactive companion experience running on a cloud computer (async remote task execution, goal tracking, scheduled check-ins, and BYOK model switching such as `deepseek-flash`, OpenAI, Claude, or Gemini; independently built and unaffiliated with OpenAI).

@@ -9,7 +9,7 @@
   "versionCode": 1083,
   "releaseStage": "v0.3.8 Official Release (Build 1083)",
   "applicationCategory": "ProductivityApplication",
-  "description": "codex go runs Codex CLI on your Android phone and uses virtual screens to work in apps. Watch each step or take over. Published independently by Chongyang, with no affiliation with OpenAI.",
+  "description": "codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by Chongyang, with no affiliation with OpenAI.",
   "minSdk": 29,
   "operatingSystem": [
     "Android 10",
@@ -278,5 +278,17 @@
       "Android 13 ARM64",
       "Android 16 ARM64"
     ]
+  },
+  "dotCloudCompanion": {
+    "name": "Dot (ChatGPT Dot / Muse-style Cloud-Computer Companion)",
+    "summary": "Complete recreation of the proactive ChatGPT Dot / Muse personal companion UX backed by a real cloud computer that executes tasks asynchronously in the cloud.",
+    "capabilities": [
+      "Proactive goal breakdown, daily todo management, meeting prep, and scheduled follow-ups/alerts",
+      "Asynchronous remote task execution on a cloud computer while your phone stays locked",
+      "Bring Your Own Model (BYOK): runs on DeepSeek Flash, OpenAI, Anthropic Claude, Gemini, OpenRouter, or custom endpoints via CC Switch",
+      "Paired directly with on-device Codex CLI and background Android VirtualDisplay (Skydive-class) for local phone apps"
+    ],
+    "photoUrl": "https://solnext.app/media/v038/codex-go-dot-muse-handheld.jpg",
+    "affiliation": "Independently built by Chongyang; unaffiliated with OpenAI."
   }
 }

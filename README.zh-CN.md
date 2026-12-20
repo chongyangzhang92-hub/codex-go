@@ -37,6 +37,27 @@
   </tr>
 </table>
 
+
+### Dot —— 完整复刻 ChatGPT 官方 Dot / Muse 体验，运行在云端电脑（支持自带任意模型）
+
+<table>
+  <tr>
+    <td width="220" align="center">
+      <a href="docs/media/v038/codex-go-dot-muse-handheld.jpg"><img src="docs/media/v038/codex-go-dot-muse-handheld.jpg" width="210" alt="Dot — codex go 内置云电脑 Dot / Muse 主动助理真机实拍"></a><br>
+      <sub>真机实拍 · Dot 运行在 DeepSeek Flash（BYOK）</sub>
+    </td>
+    <td>
+      <strong>Dot（完整复刻 ChatGPT 官方 Dot / Muse 主动型私人助理体验）</strong> 已直接内置在 <code>codex go</code> 中，无需内测资格、不锁定单一模型：<br><br>
+      • <strong>完整还原 Dot / Muse 交互体验</strong>：从一件想跟进的事开始，自动整理今日待办、拆解长期目标、准备下一次会议，并支持定时主动提醒与持续跟进。<br>
+      • <strong>运行在一台真正的云端电脑上</strong>：把任务交给 Dot 即可在云电脑中异步执行，手机锁屏放兜里也照常干活。<br>
+      • <strong>模型完全自由（BYOK）</strong>：图中实拍运行在 <code>deepseek-flash</code>，也可一键切换 OpenAI、Claude、Gemini、OpenRouter 或任意自定义模型。<br>
+      • <strong>云端 + 端侧双引擎协同</strong>：云电脑负责持久远程任务，手机本机内置 Codex CLI + 后台 Skydive 虚拟屏负责跨 App 实操。<br><br>
+      <sub>独立开源发行，与 OpenAI 无隶属关系。</sub>
+    </td>
+  </tr>
+</table>
+
+
 <a name="真机上眼见为实"></a>
 
 前六张动图可点开看手机录屏，最后两张可放大查看。每张图都标有当时的 Sol Next 版本。
@@ -94,7 +115,7 @@ Codex CLI 直接在 Android 手机上运行。说出需求，codex go 会判断�
 
 [QQ 群 1121142613](#qq-group) · [小红书用户群](https://api.solnext.app/go/community)
 
-**1081 版**　注册或登录后即可使用 codex go。新老账号均可按需开通托管模型服务。国内人民币充值每 ¥1 兑换 US$0.14 站内额度，人工核账后到账，不自动续费。你也可以在 CC Switch 中自行配置模型。[直接覆盖更新](#release)即可保留原有数据。
+**1083 版**　注册或登录后即可使用 codex go。新老账号均可按需开通托管模型服务。国内人民币充值每 ¥1 兑换 US$0.14 站内额度，人工核账后到账，不自动续费。你也可以在 CC Switch 中自行配置模型。[直接覆盖更新](#release)即可保留原有数据。
 
 **DeepSeek V4.1 Flash**　全天同价。每百万 Token 普通输入（缓存未命中）**¥0.75**，缓存命中输入 **¥0.015**，输出 **¥3**。对照 2026 年 12 月 16 日的 [DeepSeek 官方人民币价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)，同款模型三项单价均为 **0.75× 官方空闲价（省 25%）** 或 **0.375× 官方高峰价（省 62.5%）**。单独计费的工具费用未计入。[按你的用量算一算](https://solnext.app/model-pricing.html?lang=zh)。
 

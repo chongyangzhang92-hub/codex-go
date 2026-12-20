@@ -41,12 +41,23 @@ Sign in or register, review permissions, then configure the models you need in C
 - Full-pipeline speed & guaranteed reports: restores explicit 1-tap Chat | Task mode with single-screen default execution (up to 4 optional virtual displays on explicit request), disables concurrent mid-task LLM review contention, folds stale historical screen tables across epochs (~55% fewer input tokens and zero stale #id hallucinations), scales routine steps to fast reasoning while keeping planning/recovery/final reports at full reasoning, and guarantees final task summary synthesis archived in /recall.
 - Post-upgrade permission check: verifies all required permissions including live Accessibility liveness after updates while keeping direct 1:1 native touch dispatch.
 
+## Dot (ChatGPT Dot / Muse Cloud-Computer Companion)
+
+codex go includes Dot — a complete recreation of the proactive ChatGPT Dot / Muse personal companion experience, backed by a real cloud computer that executes tasks asynchronously in the cloud while your phone stays in your pocket.
+
+- Proactive workflows: organize daily todos, break down goals, prepare meetings, and run scheduled check-ins & alerts.
+- Cloud computer execution: delegate background tasks to run remotely on a cloud computer.
+- Bring Your Own Model (BYOK): switch freely between DeepSeek Flash, OpenAI, Anthropic Claude, Gemini, OpenRouter, or custom endpoints via CC Switch (no vendor lock-in).
+- Cloud + on-device synergy: pairs cloud-computer tasks with on-device Codex CLI and background Android virtual screens (Skydive-class).
+- Live real-device photo: https://solnext.app/media/v038/codex-go-dot-muse-handheld.jpg
+- Independent open-source project by Chongyang; unaffiliated with OpenAI.
+
 ## Install
 
 codex go requires Android 10 or newer (minSdk 29). The official package ID is ai.sol.next. Install over your existing official build to keep your data.
 
 - Fast ARM64 download https://dl.solnext.app/fast/
-- ARM64 https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1083-arm64.apk (582,390,554 bytes)
+- ARM64 https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1083-arm64.apk (605,063,713 bytes)
 - ARM64 GitHub https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/Sol-Next-v0.3.8-build.1083-arm64.apk
 - ARM64 SHA-256 2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c
 - Universal ARM64 + x86_64, legacy Build 1059, manual download only https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk (817,590,278 bytes)

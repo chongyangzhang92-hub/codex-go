@@ -13,7 +13,7 @@
 
 [下载 Android 版](https://dl.solnext.app/fast/?lang=zh) · [观看演示](https://solnext.app/demo.html) · [八语媒体资料](https://solnext.app/media/codex-go-press.pdf) · [发布公告](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
 
-**把 Codex 搬进手机，更内置能平替 Skydive 的「手机里的 Skydive」——无需电脑与云手机，在安卓本机后台虚拟屏自主操作应用。**
+**把 Codex 搬进手机：内置能平替 Skydive 的「手机里的 Skydive」后台虚拟屏、完整复刻 ChatGPT 官方体验的云电脑助理 Dot / Muse，并随 APK 内置完整可自编译源码（`codex-go-source` + `scripts/self-build-on-device.sh`），支持智能体在手机上直接修改、优化并重新编译自身。**
 
 <a name="live-demos"></a>
 
@@ -56,6 +56,25 @@
     </td>
   </tr>
 </table>
+
+### 内置完整可自编译源码：手机上的智能体直接修改、优化并重新编译自身
+
+<table>
+  <tr>
+    <td width="220" align="center">
+      <a href="docs/media/v038/codex-go-self-compile-120hz.jpg"><img src="docs/media/v038/codex-go-self-compile-120hz.jpg" width="210" alt="codex go 在真机上自行定位 60/120Hz 掉帧、修改自身源码、端侧重新编译安装预览包并实测全程稳 120Hz（Missed Vsync 0，p50 8ms / p99 12ms）"></a><br>
+      <sub>真机实测 · 自己改源码、自己编译安装、自己跑 120Hz 帧率验收</sub>
+    </td>
+    <td>
+      <strong>最新版 APK 直接内置完整可自编译源码包（<code>codex-go-source</code>）</strong>，让 <code>codex go</code> 在手机上就能自己读代码、自己改 bug、自己重新编译自己：<br><br>
+      • <strong>安装/升级自动同步完整源码</strong>：APK 内嵌 <code>codex-go-source</code> 完整源码树，安装或升级后自动同步到本地工作区与 <code>/sdcard/CodexGo/</code>。<br>
+      • <strong>随附端侧自编译脚本 <code>scripts/self-build-on-device.sh</code></strong>：内置 <code>--status</code>、<code>--test-web</code>、<code>--rehydrate-assets</code>、<code>--bootstrap-sdk</code> 与 <code>--build-apk</code>，支持智能体在手机端直接修改、测试并打包新 APK。<br>
+      • <strong>左图真机实录</strong>：智能体在手机上自行排查界面滑动 60/120Hz 切换卡顿，定位 <code>frameRateBoostOnTouch</code> 与源码细节并完成修复，原地编译重装预览包后实测 <strong>连续滚动 578 帧 · Missed Vsync 0 · 帧耗时 p50 8ms / p99 12ms · 全程稳 120Hz</strong>。<br><br>
+      <sub>真正可自我进化的端侧 Coding Agent：在手机里直接让它“优化你自己”，改完原地编译并给出真机性能实测报告。</sub>
+    </td>
+  </tr>
+</table>
+
 
 
 <a name="真机上眼见为实"></a>

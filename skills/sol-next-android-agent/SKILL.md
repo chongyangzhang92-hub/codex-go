@@ -92,3 +92,11 @@ Always enforce every rule in `references/safety-and-guardrails.md`:
 ## Dot (Cloud-Computer Proactive Companion)
 
 codex go also ships **Dot** — a full recreation of the ChatGPT Dot / Muse proactive companion experience running on a cloud computer (async remote task execution, goal tracking, scheduled check-ins, and BYOK model switching such as `deepseek-flash`, OpenAI, Claude, or Gemini; independently built and unaffiliated with OpenAI).
+
+## Built-in Full Self-Compiling Source (`codex-go-source`)
+
+The latest codex go APK embeds the complete self-compiling source bundle (`codex-go-source`), automatically synced on install or upgrade to the local workspace and `/sdcard/CodexGo/`, together with `scripts/self-build-on-device.sh` (`--status`, `--test-web`, `--rehydrate-assets`, `--bootstrap-sdk`, `--build-apk`).
+
+- The on-device Codex CLI agent can directly inspect its own codebase, patch Kotlin/Rust/web code, recompile an installable preview APK on the phone, and verify performance regressions on the exact same device.
+- Real-device proof: diagnosed 60/120Hz touch frame-rate drop, patched Kotlin source & window attributes, compiled and installed a preview build on-device, and measured 578 scroll frames with 0 Missed Vsync, p50 8ms / p90 9ms / p95 10ms / p99 12ms locked at 120Hz.
+- Live real-device screenshot: https://solnext.app/media/v038/codex-go-self-compile-120hz.jpg

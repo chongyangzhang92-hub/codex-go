@@ -45,6 +45,22 @@
   </tr>
 </table>
 
+### 內建完整可自編譯原始碼：手機上的智慧體直接修改、優化並重新編譯自身
+
+<table>
+  <tr>
+    <td width="220" align="center">
+      <a href="../media/v038/codex-go-self-compile-120hz.jpg"><img src="../media/v038/codex-go-self-compile-120hz.jpg" width="210" alt="codex go 在實機上自行定位掉幀、修改自身原始碼、端側重新編譯安裝預覽包並實測全程穩 120Hz"></a><br>
+      <sub>實機實測 · 自己改原始碼、自己編譯安裝、自己跑 120Hz 幀率驗收</sub>
+    </td>
+    <td>
+      <strong>最新版 APK 直接內建完整可自編譯原始碼包（<code>codex-go-source</code>）</strong>，安裝/升級後自動同步至本地工作區與 <code>/sdcard/CodexGo/</code>，並隨附 <code>scripts/self-build-on-device.sh</code> 端側自編譯腳本，支援智慧體直接修改、優化並重新編譯自身。<br><br>
+      • 左圖為實機實錄：智慧體自行排查 60/120Hz 切換卡頓、修改原始碼並於手機端重新打包安裝預覽包，實測連續捲動 <strong>578 幀 · Missed Vsync 0 · p50 8ms / p99 12ms · 全程穩定 120Hz</strong>。
+    </td>
+  </tr>
+</table>
+
+
 
 
 <table align="center">

@@ -6,7 +6,7 @@
 <title>codex go · Codex CLI, virtual screens &amp; Dot/Muse cloud companion on Android</title>
 <link rel="icon" type="image/png" href="/media/codex-go.png">
 <link rel="apple-touch-icon" href="/media/codex-go.png">
-<meta name="description" id="metaDesc" content="codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083">
+<meta name="description" id="metaDesc" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f5">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101726">
 <link rel="canonical" href="https://solnext.app/">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codex go">
 <meta property="og:title" content="codex go · Codex CLI, virtual screens &amp; Dot/Muse cloud companion on Android">
-<meta property="og:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083">
+<meta property="og:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083">
 <meta property="og:url" content="https://solnext.app/">
 <meta property="og:image" content="https://solnext.app/media/codex-go.png">
 <meta property="og:image:width" content="1024">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="codex go">
 <meta name="twitter:image" content="https://solnext.app/media/codex-go.png">
 <meta name="twitter:title" content="codex go · Codex CLI, virtual screens &amp; Dot/Muse cloud companion on Android">
-<meta name="twitter:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083">
+<meta name="twitter:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083">
 <meta name="twitter:card" content="summary">
 <script>
 (() => {
@@ -510,7 +510,7 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
   "operatingSystem": "Android 10, Android 11, Android 12, Android 13, Android 14, Android 15, Android 16",
   "softwareVersion": "0.3.8 (Build 1083)",
   "dateModified": "2026-12-16",
-  "description": "codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by Chongyang, with no affiliation with OpenAI.",
+  "description": "codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI.",
   "url": "https://solnext.app/",
   "downloadUrl": "https://dl.solnext.app/fast/",
   "releaseNotes": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1083",
@@ -627,6 +627,10 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
 <div id="live-demos" class="demo-strip wrap" role="region" aria-labelledby="earlyDemos">
   <div class="demo-strip-top"><strong id="earlyDemos"><span data-i18n="earlyDemos">Earlier Android demos</span></strong><span class="demo-actions" hidden><button type="button" data-step="-1" aria-label="Previous">←</button><button type="button" data-step="1" aria-label="Next">→</button></span></div>
   <div class="demo-scroll">
+    <a href="media/v038/codex-go-self-compile-120hz.jpg">
+      <picture><img alt="codex go on-device self-compiling source code (codex-go-source) &amp; locked 120Hz benchmark" fetchpriority="high" decoding="async" src="media/v038/codex-go-self-compile-120hz.jpg"></picture>
+      <small dir="ltr">v0.3.8 · 1083</small><strong><span>内置可自编译源码 · 120Hz实测</span></strong>
+    </a>
     <a href="media/v038/codex-go-dot-muse-handheld.jpg">
       <picture><img alt="Dot — ChatGPT Dot / Muse cloud-computer companion in codex go" fetchpriority="high" decoding="async" src="media/v038/codex-go-dot-muse-handheld.jpg"></picture>
       <small dir="ltr">v0.3.8 · 1083</small><strong><span>Dot / Muse 云电脑助理</span></strong>
@@ -683,7 +687,7 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
       <div class="hero-copy">
         <a class="pill" href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1083"><span class="pulse"></span><span data-i18n="heroPill">codex go v0.3.8 (Build 1083) · Android 10+</span></a>
         <h1 id="heroTitle"><span data-i18n="heroH1a">Codex on </span><em data-i18n="heroH1b">your phone.</em></h1>
-        <p class="lede" data-i18n="heroLede">codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot — a full ChatGPT Dot / Muse-style proactive companion executing tasks on a cloud computer with your own model (BYOK).</p>
+        <p class="lede" data-i18n="heroLede">codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and ships full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can modify, optimize, and recompile itself directly on your phone.</p>
         <p class="origin" data-i18n="originNote">Published independently by Chongyang. No affiliation with OpenAI.</p>
         <div class="cta-row">
           <a class="btn primary" href="https://dl.solnext.app/fast/">
@@ -1298,11 +1302,11 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
       circleInfo:"Choose a region and confirm before searching. Text clues go to search services. If needed, the selected model can receive the crop.",
       macNote:"Android Mirror · Apple silicon · macOS 14+ · Source code and build script only ↗",
       title:"codex go · Codex CLI and virtual screens on Android",
-      desc:"codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083",
+      desc:"codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1083",
       skip:'Skip to content', navCompare:'Compare', navGames:'Games & Tasks', navDemos:"Watch demos", navPrivacy:'Privacy', navCreator:'Creator', navDownload:'Download',
       heroPill:'codex go v0.3.8 (Build 1083) · Android 10+',
       heroH1a:"Codex on ", heroH1b:"your phone.",
-      heroLede:"codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot — a full ChatGPT Dot / Muse-style proactive companion executing tasks on a cloud computer with your own model (BYOK).",
+      heroLede:"codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and ships full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can modify, optimize, and recompile itself directly on your phone.",
       originNote:"Published independently by Chongyang. No affiliation with OpenAI.",
       heroDlArm64:"Fast ARM64 download", heroObtainium:'Obtainium Auto-Updates', heroAllDl:'All downloads & checksums',
       archiveCovers:"Earlier cover art · v0.3.0",
@@ -1433,7 +1437,7 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
       skip:'跳至正文', navCompare:'对比', navGames:'游戏与任务', navDemos:"演示视频", navPrivacy:'隐私政策', navCreator:'创作者', navDownload:'下载',
       heroPill:'codex go v0.3.8 (Build 1083) · Android 10+',
       heroH1a:"把 Codex ", heroH1b:"搬进手机",
-      heroLede:"Codex CLI 与端侧 Skydive 虚拟屏在手机本机运行，同时内置完整复刻 ChatGPT 官方 Dot / Muse 体验的云端电脑主动助理（支持自带 DeepSeek / OpenAI / Claude / Gemini 等任意模型），云端异步执行 + 本地操作 App 双引擎协同。",
+      heroLede:"Codex CLI 与端侧 Skydive 虚拟屏在手机本机运行，内置完整复刻 ChatGPT 官方 Dot / Muse 体验的云电脑助理（BYOK），并随 APK 内置完整可自编译源码（codex-go-source + scripts/self-build-on-device.sh），安装后自动同步至本地工作区与 /sdcard/CodexGo/，支持智能体在手机上直接修改、优化并重新编译自身。",
       originNote:"重阳独立发行，与 OpenAI 无隶属关系。",
       heroDlArm64:"ARM64 高速下载", heroObtainium:'Obtainium 一键自动更新', heroAllDl:'全部下载与校验',
       archiveCovers:"查看往期封面 · v0.3.0",

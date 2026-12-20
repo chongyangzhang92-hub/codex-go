@@ -1,55 +1,62 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1082",
+  "tag": "v0.3.8-build.1083",
   "versionName": "0.3.8",
-  "versionCode": 1082,
-  "version_code": 1082,
-  "publishedAt": "2026-12-19T21:22:06Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1082",
-  "notes": "codex go · Android ARM64 · Build 1082\n\n- 极速增量更新：Build 1081 升级仅需下载 39.0 MiB 二进制补丁（arm64-1081-1082.snd.gz，省 93% 流量）；Build 1059–1069 通过 arm64-1082.sidx 分块增量升级，必要时自动回退完整包。\n- 任务执行中输入法随时可用：虚拟屏后台执行期间点击输入框可立即唤出软键盘并持续输入（3 秒宽限 + Android 10–17 主屏焦点自动恢复 + 防止打断输入连接）。\n- 单模型自动复用全部用途：仅配置 1 个模型时自动接管对话/智能体/视觉/语音/生图/视频全部 6 项用途，新增模型时不污染专项槽位。\n- 接口协议全面自动识别：自定义模型、预设与旧版迁移默认「自动识别」，自动探测 OpenAI Responses/Chat、Anthropic 与 Gemini /v1beta 并在中转报错时无缝回退。\n- 内置完整可自编译源码：APK 内置 codex-go-source 源码包，安装/升级后自动同步至工作区与 /sdcard/CodexGo/，随附端侧自编译脚本。\n\nIn-app OTA updates Build 1081 via a 39.0 MiB binary delta (arm64-1081-1082.snd.gz, 93% smaller) and updates Build 1059–1069 via arm64-1082.sidx chunk delta.\n\n- IME works smoothly during active virtual-screen tasks across Android 10–17.\n- Single configured model automatically covers all 6 roles without polluting specialist slots.\n- Unified Auto protocol detection across OpenAI Responses/Chat, Anthropic /messages, and Gemini /v1beta.\n- Bundled self-editable & self-compilable source (codex-go-source) auto-synced on install/upgrade.",
+  "versionCode": 1083,
+  "version_code": 1083,
+  "publishedAt": "2026-12-20T05:36:35Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1083",
+  "notes": "codex go · Android ARM64 · Build 1083\n\n- 极速增量更新：Build 1082 升级仅需下载 28.1 MiB 二进制补丁（arm64-1082-1083.snd.gz，省 95.1% 流量）；Build 1081 升级仅需 39.0 MiB（arm64-1081-1083.snd.gz，省 93.2%）；Build 1059–1069 通过 arm64-1083.sidx 分块增量升级，必要时自动回退完整包。\n- 上来只引导自动化配置无线调试：首次启动权限页与设置页重构为单卡片 4 步进度条（1.开发者 → 2.无线调试 → 3.配对连接 → 4.自动配权），自动检测 Wi-Fi、开发者选项、无线调试与 Shizuku 状态，从系统设置返回自动推进下一步；默认折叠手动权限明细，同步统一聊天页顶部引导横幅。\n- 连上瞬间后台全自动配齐全部权限：无线调试配对成功、重连或 Shizuku 启动后，即使仍停留在系统设置页，后台也会立刻自动配齐无障碍（无损保留原有服务）、通知、麦克风、WRITE_SECURE_SETTINGS、忽略电池优化、受限设置放行、悬浮窗与安装更新授权。\n- 多机型深度避坑修复：修复 Android 14–16 系统设置残余任务栈顶回「关于手机」的问题；第 3 步加入「不要按返回」醒目提示并将完成通知停留延长至 30 秒；精准识别小米/红米「USB 调试（安全设置）」拦截并提供一键直达；支持配对通知渠道关闭即时修复与分屏手动输码一键展开。\n- 内置自编译源码同步更新：随包更新 Build 1083 完整 codex-go-source 源码包，升级后自动同步。\n\nIn-app OTA updates Build 1082 via a 28.1 MiB binary delta (arm64-1082-1083.snd.gz, 95.1% smaller), Build 1081 via 39.0 MiB (arm64-1081-1083.snd.gz, 93.2% smaller), and Build 1059–1069 via arm64-1083.sidx chunk delta.\n\n- Guided Wireless Debugging wizard: single-focus 4-step stepper (Dev -> Wireless -> Pair -> Auto-All) with brand-tailored paths and automatic step progression on return.\n- Instant background auto-configuration: the moment Wireless Debugging or Shizuku connects, Accessibility (non-destructive merge), notifications, microphone, WRITE_SECURE_SETTINGS, battery whitelist, restricted settings, overlay, and update-install permissions auto-configure automatically.\n- Real-device fixes across Android 10–17: clears stale Settings task stack between wizard steps, adds anti-Back pairing callout & 30s completion notice, Xiaomi HyperOS Security Settings detection, and 1-tap notification channel / split-screen fallbacks.",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1082",
-  "name": "codex go 0.3.8 · 任务中输入法不遮断、单模型全用途、协议自动识别与自编译源码 · Build 1082",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1082",
-  "published_at": "2026-12-19T21:22:06Z",
+  "tag_name": "v0.3.8-build.1083",
+  "name": "codex go 0.3.8 · 上来引导自动化配置无线调试、连上全自动配齐全部权限 · Build 1083",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1083",
+  "published_at": "2026-12-20T05:36:35Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1082-arm64.apk",
-      "size": 605035041,
-      "digest": "sha256:0f9a6e1f1ed27f5d7c015712fc3523d5f53eba807fbab82310103e775354eb09",
-      "sha256": "0f9a6e1f1ed27f5d7c015712fc3523d5f53eba807fbab82310103e775354eb09",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1082-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1083-arm64.apk",
+      "size": 605063713,
+      "digest": "sha256:2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c",
+      "sha256": "2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1083-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1082-arm64.apk",
-  "arm64SizeBytes": 605035041,
-  "arm64Sha256": "0f9a6e1f1ed27f5d7c015712fc3523d5f53eba807fbab82310103e775354eb09",
-  "body": "codex go · Android ARM64 · Build 1082\n\n- 极速增量更新：已安装 Build 1081 的设备仅需下载 **39.0 MiB** 二进制补丁（`arm64-1081-1082.snd.gz`，节省 93% 流量）即可原地合成完整安装包；Build 1059–1069 设备继续通过分块索引（`arm64-1082.sidx`）增量升级，必要时自动回退完整包。\n- 任务执行中输入法随时可用：虚拟屏后台操作期间点击输入框可立即唤出软键盘并持续输入（3 秒交互宽限 + Android 10–17 主屏焦点自动恢复 + 防止打断 WebView 输入连接）。\n- 单模型自动复用全部用途：仅配置 1 个模型且未单独指定专项分工时，自动覆盖对话、智能体、视觉、语音、生图、视频全部 6 项用途；添加第 2 个模型时不污染未手动指定的专项槽位，删回单模型时自动恢复接管。\n- 接口协议全面自动识别：自定义模型、中转预设与旧版迁移统一默认「自动识别」，自动探测 OpenAI Responses / Chat Completions、Anthropic `/messages` 与 Gemini `/v1beta`，中转接口报错时自动回退且不覆盖主报错。\n- 内置完整可自编译源码：APK 内置 `codex-go-source` 完整源码包，安装/升级后自动同步至本地工作区与 `/sdcard/CodexGo/`，并随附 `scripts/self-build-on-device.sh` 端侧自编译脚本，支持智能体直接修改、优化并重新编译自身。\n\nIn-app OTA updates existing Build 1081 installs with a **39.0 MiB** binary delta (`arm64-1081-1082.snd.gz`, 93% smaller than the 577.0 MiB APK), and updates Build 1059–1069 via `arm64-1082.sidx` chunk delta with automatic full-APK fallback.\n\n- IME input during active virtual-screen tasks: tapping the chat composer snaps focus cleanly back to Display 0 across Android 10–17 with a typing keepalive grace window and zero `ThreadedInputConnection` resets.\n- Smart single-model auto-routing: when only one model is configured, it automatically powers all 6 roles (chat, agent, vision, voice, image, video) without polluting specialist slots when additional models are added.\n- Unified Auto protocol detection: defaults all custom models, presets, and legacy profiles to Auto-Detect across OpenAI Responses / Chat Completions, Anthropic `/messages`, and Gemini `/v1beta` with relay fallback.\n- Bundled self-editable & self-compilable source: ships the Build 1082 source bundle (`codex-go-source`) inside the APK, auto-synced on install/upgrade to the workspace and `/sdcard/CodexGo/` alongside `scripts/self-build-on-device.sh`.\n\n### 升级与使用 / Updating and using this build\n\n直接覆盖安装即可，无需卸载或清空数据（含 Android 10–12L 与 Android 13–17 完整 v3/v3.1 签名轮换链）。可使用移动网络或 Wi-Fi 在应用内一键 OTA 增量更新。\n\nInstall over your existing app without uninstalling it or clearing data (dual-signed with Android 10–12L and Android 13–17 v3/v3.1 signing lineage). Updates work over mobile data and Wi-Fi.\n\nAndroid 10–17 · ARM64 · `ai.sol.next` · `versionCode=1082`\n\n[高速下载页与旧版更新助手 / Fast download & optional updater](https://dl.solnext.app/fast/)\n\nCodex and its logo belong to OpenAI. This project is independently distributed and is unaffiliated with OpenAI.\n\n- `Sol-Next-v0.3.8-build.1082-arm64.apk` (`605,035,041` bytes) SHA-256: `0f9a6e1f1ed27f5d7c015712fc3523d5f53eba807fbab82310103e775354eb09`\n- `arm64-1081-1082.snd.gz` (`40,857,142` bytes) SHA-256: `cfd5269ace0eecd4b1f4901f317e893810af7b2b28d8033fd903c1d2e331c4fb`\n- `arm64-1082.sidx` (`1,714,568` bytes) SHA-256: `a0bd6bd3f03689489c4099b597756c76e09db2de688bcf16b721e7535291431f`",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1082/Sol-Next-v0.3.8-build.1082-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1083-arm64.apk",
+  "arm64SizeBytes": 605063713,
+  "arm64Sha256": "2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c",
+  "body": "codex go · Android ARM64 · Build 1083\n\n- 极速增量更新：已安装 Build 1082 的设备仅需下载 **28.1 MiB** 二进制补丁（`arm64-1082-1083.snd.gz`，节省 **95.1%** 流量）即可原地合成完整安装包；已安装 Build 1081 的设备仅需下载 **39.0 MiB**（`arm64-1081-1083.snd.gz`，节省 93.2%）；Build 1059–1069 设备继续通过分块索引（`arm64-1083.sidx`）增量升级，必要时自动回退完整包。\n- 上来只引导自动化配置无线调试：首次启动权限页与设置页重构为单卡片 **4 步极简向导**（`1.开发者 → 2.无线调试 → 3.配对连接 → 4.自动配权`），自动检测 Wi-Fi、开发者选项、无线调试开关与 Shizuku 状态，从系统设置切回自动推进下一步；按小米/澎湃、OPPO/一加、vivo/iQOO、华为/荣耀、三星等品牌提供精准路径，默认折叠手动权限明细并同步统一聊天页顶部引导横幅。\n- 连上瞬间后台全自动配齐全部权限：无线调试配对完成、重连或 Shizuku 启动后，即使仍停留在系统设置页，后台也会立刻串行配齐无障碍服务（无损追加，保留用户原有无障碍）、通知、麦克风、`WRITE_SECURE_SETTINGS`、电池白名单、受限设置放行、悬浮窗与安装更新授权；返回应用直接 5 项全绿就绪。\n- 多机型深度避坑与实机修复：修复 Android 14–16 系统设置残余任务栈顶回「关于手机」的问题；第 3 步新增醒目「不要按返回」防踩坑提示并将完成通知停留延长至 30 秒；精准识别小米/红米「USB 调试（安全设置）」拦截并一键直达开发者选项；支持系统通知/渠道关闭即时提示与分屏手动输码一键展开。\n- 同步更新内置可自编译源码：内嵌 Build 1083 最新 `codex-go-source` 源码包，安装/升级后自动同步。\n\nIn-app OTA updates existing Build 1082 installs with a **28.1 MiB** binary delta (`arm64-1082-1083.snd.gz`, **95.1% smaller** than the 577.0 MiB APK), updates Build 1081 with a **39.0 MiB** delta (`arm64-1081-1083.snd.gz`, 93.2% smaller), and updates Build 1059–1069 via `arm64-1083.sidx` chunk delta with automatic full-APK fallback.\n\n- Guided Wireless Debugging wizard from first launch: replaces scattered permission toggles with a single-focus 4-step stepper (`1.Dev → 2.Wireless → 3.Pair → 4.Auto-All`) featuring brand-accurate paths, live status polling, and automatic advancement on return.\n- Instant background auto-configuration: the moment Wireless Debugging or Shizuku connects (even while still in Android Settings), Accessibility (non-destructive merge), notifications, microphone, `WRITE_SECURE_SETTINGS`, battery whitelist, restricted settings, overlay, and update-install permissions configure automatically.\n- Hardened across Android 10–17 OEMs: clears stale Settings task stack between wizard steps, adds an anti-Back pairing tip & 30s completion notice, detects Xiaomi/HyperOS USB Debugging (Security settings) blocks, and surfaces instant notification-channel and split-screen code fallbacks.\n- Updated bundled source archive: includes the latest Build 1083 `codex-go-source` bundle, auto-synced on install/upgrade.\n\n### 升级与使用 / Updating and using this build\n\n直接覆盖安装即可，无需卸载或清空数据（含 Android 10–12L 与 Android 13–17 完整 v3/v3.1 签名轮换链）。可使用移动网络或 Wi-Fi 在应用内一键 OTA 增量更新。\n\nInstall over your existing app without uninstalling it or clearing data (dual-signed with Android 10–12L and Android 13–17 v3/v3.1 signing lineage). Updates work over mobile data and Wi-Fi.\n\nAndroid 10–17 · ARM64 · `ai.sol.next` · `versionCode=1083`\n\n[高速下载页与旧版更新助手 / Fast download & optional updater](https://dl.solnext.app/fast/)\n\nCodex and its logo belong to OpenAI. This project is independently distributed and is unaffiliated with OpenAI.\n\n- `Sol-Next-v0.3.8-build.1083-arm64.apk` (`605,063,713` bytes) SHA-256: `2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c`\n- `arm64-1082-1083.snd.gz` (`29,450,300` bytes) SHA-256: `6a0c1193de01d718b034fe82d2dbd85a5204690c17f2e17efd3e11dc57a505f3`\n- `arm64-1081-1083.snd.gz` (`40,898,119` bytes) SHA-256: `5e9f721cd5a978b4096d0866acba2e8bd648d1c9c9b44a95ecdf502fda60fb4e`\n- `arm64-1083.sidx` (`1,714,168` bytes) SHA-256: `07691dce2770f8c2c2980adb16167e74abd7c467cdeddef53c2b8043b11ee9ac`\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/Sol-Next-v0.3.8-build.1083-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1082.sidx",
-      "size": 1714568,
-      "sha256": "a0bd6bd3f03689489c4099b597756c76e09db2de688bcf16b721e7535291431f"
+      "name": "arm64-1083.sidx",
+      "size": 1714168,
+      "sha256": "07691dce2770f8c2c2980adb16167e74abd7c467cdeddef53c2b8043b11ee9ac"
     },
     "from": [
       {
+        "versionCode": 1082,
+        "baseSha256": "0f9a6e1f1ed27f5d7c015712fc3523d5f53eba807fbab82310103e775354eb09",
+        "name": "arm64-1082-1083.snd.gz",
+        "size": 29450300,
+        "sha256": "6a0c1193de01d718b034fe82d2dbd85a5204690c17f2e17efd3e11dc57a505f3"
+      },
+      {
         "versionCode": 1081,
         "baseSha256": "3bc3c44ac05b8e278fa3d0cad5678eeb4b69fb9bdbb8308d60a076b7c64fa096",
-        "name": "arm64-1081-1082.snd.gz",
-        "size": 40857142,
-        "sha256": "cfd5269ace0eecd4b1f4901f317e893810af7b2b28d8033fd903c1d2e331c4fb"
+        "name": "arm64-1081-1083.snd.gz",
+        "size": 40898119,
+        "sha256": "5e9f721cd5a978b4096d0866acba2e8bd648d1c9c9b44a95ecdf502fda60fb4e"
       }
     ]
   },
   "legacyUpdater": {
-    "name": "solnext-updater-1082.apk",
+    "name": "solnext-updater-1083.apk",
     "size": 528958,
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
-    "url": "https://dl.solnext.app/fast/solnext-updater-1082.apk"
+    "url": "https://dl.solnext.app/fast/solnext-updater-1083.apk"
   }
 }

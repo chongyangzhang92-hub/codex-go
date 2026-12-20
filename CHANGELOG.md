@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.8 (Build 1083) — 2026-12-20
+
+[Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1083)
+
+codex go · Android ARM64 · Build 1083
+
+- 极速增量更新：Build 1082 升级仅需下载 **28.1 MiB** 二进制补丁（`arm64-1082-1083.snd.gz`，省 **95.1%** 流量）；Build 1081 升级仅需 **39.0 MiB**（`arm64-1081-1083.snd.gz`，省 93.2%）；Build 1059–1069 通过 `arm64-1083.sidx` 分块增量升级，必要时自动回退完整包。
+- 上来只引导自动化配置无线调试：首次启动权限页与设置页重构为单卡片 4 步进度条（`1.开发者 → 2.无线调试 → 3.配对连接 → 4.自动配权`），自动检测 Wi-Fi、开发者选项、无线调试开关与 Shizuku 状态，从系统设置返回自动推进下一步；按小米/澎湃、OPPO/一加、vivo/iQOO、华为/荣耀、三星等品牌提供精准指引，默认折叠手动权限明细，同步统一聊天页顶部引导横幅。
+- 连上瞬间后台全自动配齐全部权限：无线调试配对成功、重连或 Shizuku 启动后，即使仍停留在系统设置页，后台也会立刻串行配齐无障碍（无损保留原有服务）、通知、麦克风、`WRITE_SECURE_SETTINGS`、忽略电池优化、受限设置放行、悬浮窗与安装更新授权。
+- 多机型深度避坑修复：修复 Android 14–16 系统设置残余任务栈顶回「关于手机」的问题；第 3 步加入醒目「不要按返回」防踩坑提示并将完成通知停留延长至 30 秒；精准识别小米/红米「USB 调试（安全设置）」拦截并一键直达开发者选项；支持配对通知渠道关闭即时提示与分屏手动输码一键展开。
+- 同步更新内置可自编译源码：随包更新 Build 1083 完整 `codex-go-source` 源码包。
+
+In-app OTA updates Build 1082 with a **28.1 MiB** binary delta (`arm64-1082-1083.snd.gz`, 95.1% smaller), Build 1081 with **39.0 MiB** (`arm64-1081-1083.snd.gz`, 93.2% smaller), and Build 1059–1069 via `arm64-1083.sidx` chunk delta.
+
+- Guided 4-step Wireless Debugging onboarding wizard (`1.Dev → 2.Wireless → 3.Pair → 4.Auto-All`) with brand-accurate paths, live status polling, and automatic step advancement.
+- Instant background auto-configuration of Accessibility (non-destructive merge), notifications, microphone, `WRITE_SECURE_SETTINGS`, battery whitelist, restricted settings, overlay, and update-install permissions the moment Wireless Debugging or Shizuku connects.
+- Hardened across Android 10–17 OEMs: clears stale Settings task stack between steps, anti-Back pairing callout & 30s completion notice, Xiaomi HyperOS Security Settings detection, and instant notification-channel / split-screen fallbacks.
+
 ## v0.3.8 (Build 1082) — 2026-12-20
 
 [Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1082)

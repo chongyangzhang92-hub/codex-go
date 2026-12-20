@@ -11,7 +11,7 @@
 
 # codex go
 
-[Download for Android](https://dl.solnext.app/fast/?lang=en) · [Watch demos](https://solnext.app/demo.html) · [Press kit in 8 languages](https://solnext.app/media/codex-go-press.pdf) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
+[Download for Android](https://dl.solnext.app/fast/?lang=en) · [Watch demos](https://solnext.app/demo.html) · [**💬 Join X User Group**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [Press kit in 8 languages](https://solnext.app/media/codex-go-press.pdf) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
 
 **Bring Codex to your phone — with an on-device Skydive-class virtual-screen engine (no PC, no root), Dot (full ChatGPT Dot / Muse cloud-computer companion, BYOK), AND built-in full self-compiling source (`codex-go-source`) so the agent can modify, optimize, and recompile itself right on Android.**
 
@@ -22,17 +22,17 @@
     <td align="center">
       <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1083 · ▶ 0:52</sub><br>
       <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="docs/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1083"></a><br>
-      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
+      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Catches Pulled-Card Contradiction</strong><br><sub>Store #1 · Unedited · ▶ 0:20</sub><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="docs/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1083"></a><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Hidden 9% Tax Counter-Offer</strong><br><sub>Store #2 · Unedited · ▶ 0:32</sub><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="docs/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1083"></a><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
     </td>
   </tr>
 </table>
@@ -132,7 +132,7 @@ On a compatible phone, Taobao and JD can run side by side on separate virtual sc
 
 **What runs on the phone?** The CLI and virtual screens run locally without a computer. You choose a model provider, which may require internet access and an API key and may receive relevant text or images. You decide which app permissions to grant.
 
-[**Try a task on your phone**](https://solnext.app/try.html?src=repo) · [中文任务示例](https://solnext.app/try.html?lang=zh&src=repo) · [小红书用户群](https://api.solnext.app/go/community) · [QQ 群 1121142613](#qq-group)
+[**Try a task on your phone**](https://solnext.app/try.html?src=repo) · [中文任务示例](https://solnext.app/try.html?lang=zh&src=repo) · [**💬 X 用户交流群 / X User Group**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [小红书用户群](https://api.solnext.app/go/community) · [QQ 群 1121142613](#qq-group)
 
 Copy a task, save it for next time, or share the exact example. If it helped, give **codex go** a **Star** at the top of this repository.
 
@@ -313,6 +313,15 @@ Real Android 17 captures, exactly as they appear on the device.
 [![Flash Mini-App Studio, a generated mini-app running offline, and the searchable 36-language picker.](docs/media/v030/showcase-workbench-miniapps.png)](docs/media/v030/showcase-workbench-miniapps.png)
 
 **Made in a sentence.** The Flash Mini-App Studio; a generated app running offline with no network at all; and the searchable 36-language picker with full right-to-left support.
+
+<a name="x-user-group"></a>
+
+## Official X User Group · 官方 X 用户交流群
+
+Join the global **codex go** user & developer group chat directly on X for live builds, real-device tips, self-compilation workflows, and direct feedback with the creator ([@sqr5u4](https://x.com/sqr5u4)):
+
+- **Join X User Group (1-click invite)**: [https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)
+- **加入官方 X 用户交流群（点击直达）**：[https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)
 
 <a name="qq-group"></a>
 

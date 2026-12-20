@@ -596,3 +596,5 @@ Harga itu untuk kartu grafis saja atau satu PC lengkap? Dalam video Taobao, Sol 
 ## Credits
 
 codex go © 2026 重阳 (Chongyang). See the [Apache-2.0 license](../LICENSE) and [NOTICE](../NOTICE). Third-party components and the research manuscript retain their own terms.
+
+- **Official X User Group (Global / 加入官方 X 用户交流群)**: https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l (Creator: https://x.com/sqr5u4)

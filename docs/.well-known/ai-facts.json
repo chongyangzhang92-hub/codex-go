@@ -302,5 +302,7 @@
     "buildScript": "scripts/self-build-on-device.sh",
     "realDeviceBenchmark": "Self-diagnosed 60/120Hz touch stutter, patched Kotlin source, compiled & installed preview APK on-device, and verified 578 continuous scroll frames with 0 Missed Vsync, p50 8ms / p90 9ms / p95 10ms / p99 12ms locked at 120Hz.",
     "screenshotUrl": "https://solnext.app/media/v038/codex-go-self-compile-120hz.jpg"
-  }
+  },
+  "xUserGroupUrl": "https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l",
+  "xProfileUrl": "https://x.com/sqr5u4"
 }

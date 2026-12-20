@@ -1,5 +1,5 @@
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1083</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1084</sub></p>
 
 <p align="center"><strong>Run Codex CLI directly on your Android phone</strong></p>
 
@@ -11,19 +11,19 @@
 <table align="center">
   <tr>
     <td align="center">
-      <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1083 · ▶ 0:52</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="../media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1083"></a><br>
-      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
+      <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1084 · ▶ 0:52</sub><br>
+      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="../media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1084"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1084/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Catches Pulled-Card Contradiction</strong><br><sub>Store #1 · Unedited · ▶ 0:20</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1083"></a><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1084"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1084/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Hidden 9% Tax Counter-Offer</strong><br><sub>Store #2 · Unedited · ▶ 0:32</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1083"></a><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1084"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1084/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
     </td>
   </tr>
 </table>
@@ -122,15 +122,15 @@
 
 <p>Open /assist for 17 personal tools or /circle to select what to look up. Check usage while codex go works and decide whether to split independent tasks across up to four virtual displays on supported devices.</p>
 
-## Download · v0.3.8 · ARM64 Build 1083
+## Download · v0.3.8 · ARM64 Build 1084
 
-[ARM64 · 577.0 MiB](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1083/Sol-Next-v0.3.8-build.1083-arm64.apk) · [Universal · ARM64 + x86_64 · Legacy 1059 · 779.7 MiB · manual updates only](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 577.1 MiB](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1084/Sol-Next-v0.3.8-build.1084-arm64.apk) · [Universal · ARM64 + x86_64 · Legacy 1059 · 779.7 MiB · manual updates only](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>Install over your official version. Some tools require permissions, compatible hardware, language packs or a configured provider.</p>
 
 Android 10+ · ARM64 APK 1082 · [Apache-2.0 · Build 1043](../../LICENSE) · [codex go](https://solnext.app/)
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1083) · [Tests and limitations](../guides/v036-verification.md) · [Community](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1084) · [Tests and limitations](../guides/v036-verification.md) · [Community](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>Earlier demos</summary>

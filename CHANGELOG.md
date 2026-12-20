@@ -1,3 +1,17 @@
+## [0.3.8-build.1084] - 2026-12-20
+
+### Fixed & Added
+- **Universal `502 Bad Gateway` Stream-Drop Resilience Across Android OEMs & Mobile Networks**:
+  - Hardened local inference transport (`MobileInferenceTransport`): IPv4-preferred dual-stack failover, automatic HTTP/2 → HTTP/1.1 downgrade + 10-minute host cache on early H2 preface resets / `GOAWAY` / `REFUSED_STREAM`, immediate 1-attempt `Proxy.NO_PROXY` bypass on dead system proxies, and synchronized connection-pool eviction across Wi-Fi ↔ 5G / VPN / DNS handoffs with stale-network `onLost` guard.
+  - Hardened BYOK stream parsers (`ManagedResponsesStream`, `MobileProviderStream`): cleanly classifies upstream non-JSON/captive-portal HTML errors separately from transport drops, broadens third-party OpenAI-compatible `tool_calls` compatibility (OpenRouter, SiliconFlow, Ollama, Azure), and fixes Anthropic zero-arg `tool_use` blocks omitting `input`.
+- **Official X User Group & Quiet Chat Home Community / Star Entry**:
+  - Upgraded the in-app community modal to 3 channels (**X Group · QQ · RedNote**; auto-defaults to **X Group** on non-Chinese locales) with 1-tap join & link copy, and added Official X User Group + `@sqr5u4` + GitHub Star shortcuts to Contact Author.
+  - Added a subtle, empty-home-only **Join community / Star on GitHub** pill bar beneath the Chat Home composer that auto-hides whenever you type, open a thread, open a drawer, or run a virtual-screen task.
+- **OTA Delta & Bundled Source**:
+  - `Sol-Next-v0.3.8-build.1084-arm64.apk` (`605,096,481` bytes, SHA-256 `1f8d946dd1899d583f5988f76c61663443923b64a6c05cd54c9f58e1f914c9b1`).
+  - Binary delta `arm64-1083-1084.snd.gz` (`23.1 MiB`, 96.0% smaller) & `arm64-1082-1084.snd.gz` (`28.2 MiB`, 95.1% smaller) + chunk index `arm64-1084.sidx` (`1.6 MiB`).
+  - Updated bundled `codex-go-source` archive and synced `PHONE_SKILL_SHA256` digest.
+
 # Changelog
 
 ## v0.3.8 (Build 1083) — 2026-12-20

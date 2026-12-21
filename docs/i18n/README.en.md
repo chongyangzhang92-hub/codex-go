@@ -6,6 +6,14 @@
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
+> **Multi-Platform & Built-In Free Trial Speed (Build 1085)**
+> - **Built-in free trial credit**: ready out of the box — live optimized telemetry reaches **~709ms TTFT**, **up to 268.6 tok/s** streaming speed, and **no concurrency limits** ([live benchmark](../media/v038/codex-go-latency-tps-benchmark.jpg) · BYOK via CC Switch also supported).
+> - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
+> - **Which File to Download & How to Install**:
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.8-build.1085-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
+>   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
+
 <a name="live-demos"></a>
 
 <table align="center">

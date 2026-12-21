@@ -8,6 +8,14 @@
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
+> **多端支持 & 极速免费体验（Build 1085）**
+> - **内置免费体验额度**：开箱即用，实测首字延迟低至 **~709ms**，流式输出高达 **268.6 tok/s**，**不设并发限制**（[实测截图](../media/v038/codex-go-latency-tps-benchmark.jpg) · 同时支持 CC Switch 自配模型）。
+> - **平台说明（重要）**：完整后台虚拟屏任务仅支持 **Android 10–17**；现已同步推出原生 **iOS（SwiftUI · iOS 17+）** 与 **鸿蒙版（HarmonyOS 2/3/4 & NEXT 5.0+）**，**注意：iOS 和鸿蒙版本暂不支持虚拟屏任务**。
+> - **下载哪个 & 怎么安装**：
+>   - **Android / 鸿蒙 2/3/4**：下载 [`Sol-Next-v0.3.8-build.1085-arm64.apk`](https://dl.solnext.app/fast/) 直接点击安装；
+>   - **iOS 17+**：下载预编译 [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) 用 AltStore / SideStore / Sideloadly / TrollStore 侧载安装，或用 Xcode 16+ 打开 [`ios/`](../../ios/README.md)；
+>   - **纯血鸿蒙 NEXT 5.0+**：用 DevEco Studio 5.0+ 打开 [`harmonyos/`](../../harmonyos/README.md) 自动签名编译安装 `.hap`，或通过华为「卓易通」打开 ARM64 `.apk` 安装。
+
 <a name="live-demos"></a>
 
 <table align="center">

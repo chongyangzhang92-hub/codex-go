@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>codex go · Codex CLI, virtual screens &amp; Dot/Muse cloud companion on Android</title>
+<title>codex go · Codex CLI, virtual screens, Dot/Muse &amp; Android / iOS / HarmonyOS</title>
 <link rel="icon" type="image/png" href="/media/codex-go.png">
 <link rel="apple-touch-icon" href="/media/codex-go.png">
-<meta name="description" id="metaDesc" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1085">
+<meta name="description" id="metaDesc" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, adds native iOS (.ipa) and HarmonyOS NEXT editions (virtual-screen tasks are Android-only), includes built-in free trial credit with ~709ms TTFT / up to 268.6 tok/s and no concurrency limits, Dot cloud-computer companion, and bundled self-compiling source. Published independently by Chongyang, unaffiliated with OpenAI. Build 1085">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f5">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101726">
 <link rel="canonical" href="https://solnext.app/">
@@ -14,16 +14,16 @@
 <link rel="alternate" type="application/atom+xml" title="codex go Releases" href="feed.xml">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codex go">
-<meta property="og:title" content="codex go · Codex CLI, virtual screens &amp; Dot/Muse cloud companion on Android">
-<meta property="og:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1085">
+<meta property="og:title" content="codex go · Codex CLI, virtual screens, Dot/Muse &amp; Android / iOS / HarmonyOS">
+<meta property="og:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, adds native iOS (.ipa) and HarmonyOS NEXT editions (virtual-screen tasks are Android-only), includes built-in free trial credit with ~709ms TTFT / up to 268.6 tok/s and no concurrency limits, Dot cloud-computer companion, and bundled self-compiling source. Build 1085">
 <meta property="og:url" content="https://solnext.app/">
 <meta property="og:image" content="https://solnext.app/media/codex-go.png">
 <meta property="og:image:width" content="1024">
 <meta property="og:image:height" content="1024">
 <meta property="og:image:alt" content="codex go">
 <meta name="twitter:image" content="https://solnext.app/media/codex-go.png">
-<meta name="twitter:title" content="codex go · Codex CLI, virtual screens &amp; Dot/Muse cloud companion on Android">
-<meta name="twitter:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, includes Dot (ChatGPT Dot / Muse-style cloud-computer companion, BYOK), and bundles full self-compiling source (codex-go-source + scripts/self-build-on-device.sh) inside the APK so the agent can optimize and recompile itself on-device. Published independently by Chongyang, with no affiliation with OpenAI. Android 10+ · Build 1085">
+<meta name="twitter:title" content="codex go · Codex CLI, virtual screens, Dot/Muse &amp; Android / iOS / HarmonyOS">
+<meta name="twitter:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android, adds native iOS (.ipa) and HarmonyOS NEXT editions (virtual-screen tasks are Android-only), includes built-in free trial credit with ~709ms TTFT / up to 268.6 tok/s and no concurrency limits. Build 1085">
 <meta name="twitter:card" content="summary">
 <script>
 (() => {
@@ -1016,7 +1016,7 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
         <div>
           <p class="kicker"><b>08</b><span data-i18n="dlKicker">v0.3.8 (Build 1085) · Official Release</span></p>
           <h2 id="dlTitle"><span data-i18n="dlH2a">Get</span> <em data-i18n="dlH2b">codex go.</em></h2>
-          <p class="lede" style="margin-top:18px" data-i18n="dlLede">Android 10 or later. Choose ARM64 for most phones. If you have ARM64 Build 1064 or later, update in the app. The legacy Universal APK also supports x86_64.</p>
+          <p class="lede" style="margin-top:18px" data-i18n="dlLede">Android 10+ (full virtual screens), plus native iOS 17+ (.ipa) and HarmonyOS editions. Built-in free trial credit out of the box — tuned to ~709ms TTFT, up to 268.6 tok/s, with no concurrency limits. Note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (iOS 和鸿蒙版本暂不支持虚拟屏任务).</p>
           <p class="lede" data-i18n="pointerNote">Describe the task. codex go runs Codex CLI on your phone and opens a virtual screen when it needs to use an app. You can also make and answer calls with AI or ask questions from a floating window while sharing your screen.</p>
           <p class="lede" data-i18n="modelNote">New and existing accounts can opt into hosted models. Top-ups are verified manually, with no automatic renewal. You can also use your own models through CC Switch.</p>
           <aside class="model-rates" aria-labelledby="modelRatesTitle">
@@ -1038,7 +1038,7 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
           <div class="ver">
             <span><b data-i18n="verLbl">Version</b> v0.3.8 (1085)</span>
             <span><b data-i18n="abiLbl">ABI</b> arm64-v8a</span>
-            <span><b data-i18n="osLbl">OS</b> Android 10+</span>
+            <span><b data-i18n="osLbl">OS</b> Android 10+ · iOS 17+ · HarmonyOS</span>
           </div>
           <div class="ota"><b data-i18n="otaB">Automatic updates for ARM64 only</b> <span data-i18n="otaT">The public app checks for updates and downloads them by default on Wi-Fi and mobile data. Downloads may use your data allowance. You can turn off automatic downloads in Settings. Android asks you to confirm installation.</span></div>
         </div>
@@ -1083,6 +1083,18 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
               <span class="l"><svg class="icon" aria-hidden="true"><use href="#i-dl"/></svg><span><span data-i18n="dlUniTitle">Legacy Universal APK · Manual updates</span><small data-i18n="dlUniSub">Build 1059 · ARM64 · x86_64 · 779.7 MiB</small></span></span>
               <span class="r">APK</span>
             </a>
+            <div class="dl-card" style="grid-column:1/-1">
+              <div class="top-row">
+                <div class="l"><svg class="icon" aria-hidden="true"><use href="#i-dl"/></svg><span><span>iOS 17+ (ARM64 .ipa) &amp; HarmonyOS / 鸿蒙版</span><small>iOS 和鸿蒙版本暂不支持虚拟屏任务 · Virtual-screen tasks are Android-only · Sideload .ipa on iOS; HarmonyOS 2/3/4 installs ARM64 APK directly; HarmonyOS NEXT 5.0+ builds harmonyos/ via DevEco Studio 5.0+ or installs ARM64 APK via EasyAbroad (卓易通)</small></span></div>
+                <span class="r">iOS / HMOS</span>
+              </div>
+              <div class="sub-links">
+                <a class="dl-sub" href="https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa">iOS .ipa Direct</a>
+                <a class="dl-sub" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1085/CodexGo-v0.3.8-build.1085-iOS.ipa">iOS .ipa GitHub</a>
+                <a class="dl-sub" href="https://github.com/chongyangzhang92-hub/codex-go/blob/main/ios/README.md">iOS Install Guide</a>
+                <a class="dl-sub" href="https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md">HarmonyOS / 鸿蒙安装指南</a>
+              </div>
+            </div>
           </div>
 
           <div class="bridge-box">
@@ -1106,6 +1118,7 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
           <p class="mirror"><svg class="icon sm" aria-hidden="true"><use href="#i-shield"/></svg><span data-i18n="dlMirrorNote">Verify each APK against its SHA-256 checksum below. GitHub hosts previously published source code. The v0.3.8-build.1085 tag does not include all source code for Build 1085. The new interface and components have their own licenses.</span></p>
           <div class="shas">
             <div class="sha-row"><span>ARM64 APK</span><code>39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660</code><button type="button" data-copy="39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660" aria-label="Copy ARM64 SHA-256"><svg class="icon sm" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+            <div class="sha-row"><span>iOS ARM64 IPA</span><code>15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38</code><button type="button" data-copy="15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38" aria-label="Copy iOS IPA SHA-256"><svg class="icon sm" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
             <div class="sha-row"><span>Universal APK · 1059</span><code>7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773</code><button type="button" data-copy="7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773" aria-label="Copy Universal SHA-256"><svg class="icon sm" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
             <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1085">v0.3.8 · SHA-256</a>
             <div class="sha-row"><span>macOS Bridge</span><code>059650388b85a24e2e7d31f97f13b47a35fa238a88044b6c6d27ad43dd3bacb3</code><button type="button" data-copy="059650388b85a24e2e7d31f97f13b47a35fa238a88044b6c6d27ad43dd3bacb3" aria-label="Copy macOS bridge SHA-256"><svg class="icon sm" aria-hidden="true"><use href="#i-copy"/></svg></button></div>

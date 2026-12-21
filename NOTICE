@@ -11,28 +11,3 @@ Contact: chongyangzhang92@gmail.com
 Retain applicable copyright and NOTICE statements when redistributing.
 Third-party components retain their own licenses and attribution requirements.
 The separately licensed research manuscript retains its copyright and access conditions.
-
----
-Third-Party MIT Notice:
-Portions of the Android 13+ Accessibility InputMethod injection, PKCE OAuth loopback login,
-screen ink overlay, voice spectrum visualization, restricted-settings guide video
-(`sol_allow_restricted_settings.mp4`), and optional Official Skydive real-time protocol adapter
-(`assets/skydive/*.mjs`, `ai.sol.next.skydive.*`) are adapted from Joyride by fun.inc
-(https://github.com/fundotinc/joyride), licensed under the MIT License.
-
----
-Third-Party Apache-2.0 Notice:
-Portions of the local zero-capture screenshot zoom and affine coordinate mapping (`zoom` / `zoom_id`),
-observation-bound freshness validation (`state_id` / `expected_state`), pre-dispatch batch validation
-and post-action expectation verification (`expect` / `region_changed`), evidence-preserving step
-history compaction (`NocaHistoryCompactor`), and immediate in-flight model proxy cancellation
-(`ai.sol.next.bg.NocaControlExtensions`, `SkydiveVirtualCore`, `SkydiveFrameGrid`,
-`SolEmbeddedAgentRuntime`, `SolUniversalSkydiveService`) are adapted from NVIDIA-Labs Open Computer
-Agent (NOCA) (https://github.com/NVIDIA/NOCA), Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES,
-licensed under the Apache License, Version 2.0.
-
-Portions of the universal Android H.264 encoder factory (`org.webrtc.AnyH264EncoderFactory`),
-native NEON YUV conversion, virtual-display phone primer, magnetic tap-snap (`SolTapSnap`),
-anti-fling decelerated swipe (`SolAntiFlingSwipe`), and virtual-phone home launcher
-(`SolSkydiveHomeActivity`) are adapted from Mika (https://github.com/wangzan101/mika),
-licensed under the Apache License, Version 2.0.

@@ -2,11 +2,10 @@
 
 [Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086)
 
-- **免 ChatGPT 官方登录：全模型直享手机端 Skydive 级实时操控与实时语音（Zero-ChatGPT Mobile Skydive）**：内置免费体验额度及 DeepSeek / Claude / Gemini / Qwen / OpenAI API / Ollama 任意模型均可在后台虚拟屏实现与 Skydive 一致的实时看屏、实时语音指挥与跨 App 操控；新增 55ms 秒启独立虚拟手机桌面（`SolSkydiveHomeActivity`）、`<35ms` 零大模型屏幕感知语音反射（带支付/密码护栏）、并行 ASR+预截屏、SSE 边生成边播报与 60ms 语音打断、单轮最高 6 步语音批处理、磁吸控件纠偏（`SolTapSnap`）与防惯性飞滚减速滑动（`SolAntiFlingSwipe`）；登录 ChatGPT 官方账号时同步提供官方 Skydive WebRTC + 通用 Android H.264 + NEON 原生 I420 管线。
-- **NVIDIA NOCA 精定位与防误点控制内核**：新增零二次截屏局部放大镜（`zoom` / `zoom_id`）+ 高召回局部 OCR（纯文本模型亦具备像素级精定位）、观测状态锁（`state_id` 拦截跨 App 与同 App 弹窗/广告漂移）、事务级批量预校验与每步后验断言（`do_steps` + `expect`）、证据保留式步数压缩及停止后 `<1ms` 在途请求断流。
-- **全模型流式吞吐与首字延迟提速**：所有 SSE 流式通道统一启用 `Accept-Encoding: identity`，Anthropic 与 Gemini 升级单通直转流式解码，实现 0ms 首字即刷、零 AST 增量合并、冷启动与 Skydive 后台无凭据 `HEAD` 预热、默认 `parallel_tool_calls` 及 Skydive 系统提示词瘦身 47.4%。
-- **UI 零卡顿与实时语音零性能负担**：解耦主界面与高频 Skydive 状态/50Hz 波形重绘、按虚拟屏 ID 精准局部刷新、应用列表后台异步缓存（冷启 `178ms → 55ms` / 热恢复 `28ms`），独立 `THREAD_PRIORITY_AUDIO` 20ms 音频线程与后台 ASR 解耦。
-- Release tag: `v0.3.8-build.1086` · `Sol-Next-v0.3.8-build.1086-arm64.apk` (`612,355,234` bytes, SHA-256 `dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0`) · 增量补丁 `40.8 MiB` (`arm64-1085-1086.snd.gz` / `arm64-1084-1086.snd.gz`，节省 93.0% 流量)
+- **免 ChatGPT 官方登录：全模型直享手机端 Skydive 级实时操控与实时语音**：无需 ChatGPT 官方账号与订阅，内置免费体验额度及 DeepSeek / Claude / Gemini / Qwen / OpenAI API / 本地模型均可直驱后台虚拟屏，享受实时看屏、实时语音指挥、随时打断改口与跨 App 自主操控（登录官方账号同样原生支持）；新增独立后台虚拟手机桌面与流畅预览、精准点击与克制顺滑滑动、弹窗与敏感操作安全护栏及点击停止瞬间中止。
+- **全模型响应与流式吞吐大幅提速**：深度优化全平台模型的首字响应与流式输出速度，多轮任务与实时交互更干脆跟手；开箱内置免费体验额度（不设并发限制）。
+- **彻底解决 UI 卡顿，实时语音不拖慢手机**：全面消除滚动、输入与后台执行期间的卡顿掉帧，实时语音与虚拟屏运行轻盈省资源，不影响整机流畅度。
+- Release tag: `v0.3.8-build.1086` · `Sol-Next-v0.3.8-build.1086-arm64.apk` (`612,355,234` bytes, SHA-256 `dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0`) · 增量补丁 `40.8 MiB`（节省 93.0% 流量）
 
 ## v0.3.8 (Build 1085) — 2026-12-21
 

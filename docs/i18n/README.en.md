@@ -16,10 +16,10 @@
 
 ### NEW in Build 1086: Full Mobile Skydive Experience — No ChatGPT Official Sign-In Required
 
-> **Same real-time Skydive mobile control & live voice on ANY model** — built-in free trial credit, **DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local Ollama** (plus optional Official Skydive WebRTC when signed in with ChatGPT):
-> - **Zero-ChatGPT Real-Time Mobile Skydive**: dedicated **55ms** Virtual Phone Home Launcher inside the background display, **30–45 FPS** live preview, parallel ASR + screen pre-capture, **`<35ms` zero-LLM screen-aware voice reflexes** (with payment/password guards), SSE early-speak + **60ms voice barge-in**, up to **6-step voice batching**, magnetic tap-snap (`SolTapSnap`), and anti-fling decelerated scrolling (`SolAntiFlingSwipe`).
-> - **NVIDIA NOCA Precision Grounding & Control Engine**: zero-recapture local magnifying-glass `zoom` / `zoom_id` + high-recall zoomed OCR (giving even pure-text reasoning models pixel-level grounding), observation-bound `state_id` freshness locks (catching cross-app switches and same-app popups/ads), pre-validated `do_steps` with per-step `expect` assertions, and `<1ms` immediate in-flight proxy cancellation on Stop.
-> - **Multi-Model Streaming Acceleration & Zero-Jank UI**: unbuffered `Accept-Encoding: identity` SSE streams, single-pass direct Responses streaming for Anthropic & Gemini, 0ms first-token flush, credential-free `HEAD` pre-warming, 47.4% leaner Skydive prompt, decoupled high-frequency UI/50Hz waveform recomposition, and `THREAD_PRIORITY_AUDIO` capture that keeps live voice zero-overhead on your phone.
+> **Same real-time Skydive mobile control & live voice on ANY model** — built-in free trial credit, **DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models** (official ChatGPT sign-in is also natively supported):
+> - **No Account Lock-In, True Real-Time Piloting**: Speak naturally, interrupt or redirect anytime, and run continuous multi-step cross-app tasks in an isolated background virtual screen with its own virtual phone home — while your main screen stays 100% free.
+> - **Pinpoint Accuracy & Smart Safety**: Hits tiny controls accurately, scrolls smoothly without overshooting, automatically handles unexpected popups or ads, protects sensitive actions like payments and passwords, and stops instantaneously on demand.
+> - **Major Speedup Across All Models & Silky Zero-Jank UI**: Dramatically faster response and streaming throughput across every model provider, buttery-smooth scrolling and typing even during active tasks, and lightweight live voice that never slows down your phone.
 
 <a name="live-demos"></a>
 

@@ -9,7 +9,7 @@
   "versionCode": 1086,
   "releaseStage": "v0.3.8 Official Release (Build 1086)",
   "applicationCategory": "ProductivityApplication",
-  "description": "codex go brings full Skydive-grade real-time mobile control and live voice to Android WITHOUT requiring ChatGPT official sign-in — works on built-in free trial credit or any BYOK model (DeepSeek, Claude, Gemini, Qwen, OpenAI API, Ollama), powered by NVIDIA NOCA local zoom grounding, state_id freshness locks, <35ms local voice reflexes, 55ms Virtual Phone Home Launcher, and unbuffered single-pass streaming. Also ships native iOS (SwiftUI, ARM64 .ipa) and HarmonyOS editions (virtual-screen tasks are Android-only), Dot cloud-computer companion, and bundled self-compiling source (codex-go-source). Published independently by Chongyang, unaffiliated with OpenAI.",
+  "description": "codex go brings full Skydive-grade real-time mobile control and live voice to Android WITHOUT requiring ChatGPT official sign-in — works on built-in free trial credit or any BYOK model (DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models), with pinpoint control, major multi-model response speedup, and a buttery-smooth zero-jank UI. Also ships native iOS (SwiftUI, ARM64 .ipa) and HarmonyOS editions (virtual-screen tasks are Android-only), Dot cloud-computer companion, and bundled self-compiling source (codex-go-source). Published independently by Chongyang, unaffiliated with OpenAI.",
   "minSdk": 29,
   "operatingSystem": [
     "Android 10",
@@ -254,7 +254,7 @@
     "恢复「对话 | 任务」一键切换与单屏默认执行（按需开启最多四块虚拟屏），历史旧屏表自动折叠省约 55% 输入 Token，确保任务总结报告必出并归档至 /recall。",
     "支持 /hub 插件预览、/handoff 跨应用交接、/assist 17 项个人助手工具与升级后自动完整权限巡检。"
   ],
-  "descriptionZh": "codex go 让 Android 手机无需 ChatGPT 官方登录也能在任意模型（内置免费体验额度或 DeepSeek/Claude/Gemini/Qwen/OpenAI API/Ollama）上直享与 Skydive 一致的实时看屏、实时语音指挥与跨 App 自主操控体验；完整融合 NVIDIA NOCA 局部放大镜精定位与状态锁、55ms 独立虚拟手机桌面、全模型流式吞吐提速与 UI 零卡顿优化，并同步提供原生 iOS（.ipa）与鸿蒙 NEXT 客户端（iOS 和鸿蒙版本暂不支持虚拟屏任务）。由重阳独立发行，与 OpenAI 无隶属关系。",
+  "descriptionZh": "codex go 让 Android 手机无需 ChatGPT 官方登录也能在任意模型（内置免费体验额度或 DeepSeek/Claude/Gemini/Qwen/OpenAI API/本地模型）上直享与 Skydive 一致的实时看屏、实时语音指挥与跨 App 自主操控体验；全模型响应速度大幅跃升、彻底解决界面卡顿且开实时语音不拖慢手机，并同步提供原生 iOS（.ipa）与鸿蒙 NEXT 客户端（iOS 和鸿蒙版本暂不支持虚拟屏任务）。由重阳独立发行，与 OpenAI 无隶属关系。",
   "dateModified": "2026-12-22",
   "discussionUrl": "https://github.com/chongyangzhang92-hub/codex-go/discussions/19",
   "sourceScope": "GitHub retains the previously published source code under Apache-2.0. The v0.3.8-build.1086 tag does not include all the source code for Build 1086. The new interface and components are distributed under their respective licenses.",
@@ -340,18 +340,11 @@
     "headline": "Full Skydive-grade real-time mobile control & live voice on ANY model — no ChatGPT official sign-in required",
     "headlineZh": "免 ChatGPT 官方登录，任意模型直享手机端 Skydive 级实时操控与实时语音",
     "highlights": [
-      "Works out of the box with built-in free trial credit or BYOK (DeepSeek, Claude, Gemini, Qwen, OpenAI API, Ollama), plus optional Official Skydive WebRTC with universal H.264 & NEON I420",
-      "Dedicated 55ms Virtual Phone Home Launcher (SolSkydiveHomeActivity) + 30-45 FPS preview + <35ms zero-LLM screen-aware voice reflexes with payment/password guards + 60ms barge-in + up to 6-step voice batching",
-      "Magnetic tap-snap (SolTapSnap) and anti-fling decelerated scrolling (SolAntiFlingSwipe)",
-      "NVIDIA NOCA control core: zero-recapture local zoom / zoom_id + zoomed OCR, state_id freshness locks, pre-validated do_steps with expect assertions, evidence-preserving history compaction, and <1ms in-flight cancel",
-      "Multi-model streaming acceleration: Accept-Encoding: identity, single-pass direct Anthropic/Gemini Responses streaming, 0ms first-token flush, credential-free HEAD pre-warming, parallel_tool_calls, and 47.4% leaner Skydive prompt",
-      "Zero UI jank & zero voice performance penalty: decoupled CodexMobileRoot & 50Hz waveform rendering, per-display HUD invalidation, off-main-thread cached app loading (178ms->55ms), and THREAD_PRIORITY_AUDIO capture"
-    ],
-    "verification": {
-      "androidAppUnitTestsPassed": 1197,
-      "solCoreUnitTestsPassed": 788,
-      "webViewBunTestsPassed": 33,
-      "webViewBunAssertions": 779
-    }
+      "Works out of the box with built-in free trial credit or any BYOK model (DeepSeek, Claude, Gemini, Qwen, OpenAI API, local models), plus native support for official ChatGPT sign-in",
+      "Speak naturally, interrupt anytime, run multi-step tasks in an isolated background virtual screen with its own smooth virtual phone home while keeping your main screen free",
+      "Pinpoint click accuracy on tiny icons, smooth controlled scrolling, smart popup/ad and sensitive-action protection, and instant stop",
+      "Major streaming and response speedup across all supported models",
+      "Zero-jank UI during scrolling, typing, and background tasks, with lightweight real-time voice that never slows down your phone"
+    ]
   }
 }

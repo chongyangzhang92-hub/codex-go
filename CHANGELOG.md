@@ -1,7 +1,9 @@
 ## v0.3.8 (Build 1085) — 2026-12-21
 
-- 修复了部分已知问题。
-- Release tag: `v0.3.8-build.1085` · `Sol-Next-v0.3.8-build.1085-arm64.apk` (`605,231,649` bytes, SHA-256 `39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660`)
+- **全协议满血低延迟引擎**：全面升级 OpenAI Responses / Chat Completions（`stream_options`、`prompt_cache_key`、DeepSeek 64K 输出与 `reasoning_content` 续传）、Anthropic Messages（Claude 4/3.7 扩展思考与签名续传、3 断点 Prompt Caching、64K 流式输出、并行工具合并与多模态工具识图）、Google Gemini 原生协议（65K 输出、`thinkingConfig`、`thoughtSignature` 续传与并行 `functionResponse` 合并），新增零冗余探测 Auto-Detect 与全模型并行工具调用 / 1M 上下文解锁。
+- **手机端极限网络通信栈**：新增按需硬件 Wi-Fi 低延迟锁（`WIFI_MODE_FULL_LOW_LATENCY`）、全局低延迟 `SocketFactory`（`TCP_NODELAY` / `SO_KEEPALIVE` / `IPTOS_LOWDELAY` QoS / 256 KiB 缓冲）与实测 RTT 边缘 IP 优选、60s 软刷新 IPv4 优先 DNS 缓存、HTTP/2 `25s` 主动 PING 保活及冷启动/切网后台无凭据 TLS 1.3 预热。
+- **多端生态扩展**：新增原生 iOS（SwiftUI，提供预编译 ARM64 `.ipa`）与原生鸿蒙 NEXT（ArkTS Stage Model）客户端及内置安装包校验/安装器（iOS 和鸿蒙版本暂不支持虚拟屏任务）。
+- Release tag: `v0.3.8-build.1085` · `Sol-Next-v0.3.8-build.1085-arm64.apk` (`605,231,649` bytes, SHA-256 `39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660`) · `CodexGo-v0.3.8-build.1085-iOS.ipa` (`338,699` bytes, SHA-256 `15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38`)
 
 ## [0.3.8-build.1084] - 2026-12-20
 

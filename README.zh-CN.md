@@ -15,7 +15,7 @@
 
 > **觉得 `codex go` 好用吗？** 本项目由独立开发者 [@chongyangzhang92-hub](https://github.com/chongyangzhang92-hub)（X：[@sqr5u4](https://x.com/sqr5u4)）持续维护，支持自带任意模型（BYOK）、免 Root、端侧自进化。如果它帮你省下了时间，**欢迎点一下右上角的 ★ Star 给作者点个赞**，也欢迎 **[💬 加入 X 官方用户交流群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** 或 QQ 群 **1121142613** 一起交流玩法、反馈问题、抢先体验新版本！
 
-**把 Codex 搬进手机 —— 现已覆盖 Android、原生 iOS（SwiftUI · `.ipa`）与原生鸿蒙 NEXT（ArkTS）三端。** Android 版提供完整「手机里的 Skydive」后台虚拟屏引擎、云电脑主动助理 Dot / Muse，并随 APK 内置完整可自编译源码（`codex-go-source` + `scripts/self-build-on-device.sh`）；**注意：iOS 和鸿蒙版本暂不支持虚拟屏任务**，具体下载哪个安装包、如何安装请见下方 [多端下载与安装指南](#platforms)。
+**为了普惠大众，无需 ChatGPT 官方登录，也能在手机上拥有与 Skydive 一致的实时语音与后台虚拟屏操控体验。** 市面上不少自称“手机端最强 Skydive”的竞品主要依赖 ChatGPT 官方登录与官方实时协议——只要有官方账号谁都能接，反而把绝大多数普通人挡在门外。`codex go` 彻底打破门槛：**连轻量级模型 DeepSeek V4.1 Flash（1214）都能在安卓真机跑出同级实时语音与独立后台虚拟屏体验**（无电脑、无云手机、免 Root，同时原生支持 ChatGPT 官方登录、Claude / Gemini / Qwen / 本地模型与**内置免费体验额度**且不设并发限制），并集成原生 Codex CLI、Dot 云电脑主动助理与端侧自编译源码，现已覆盖 Android、原生 iOS（`.ipa`）与原生鸿蒙 NEXT 三端（**注意：iOS 和鸿蒙版本暂不支持虚拟屏任务**，详见 [多端下载与安装指南](#platforms)）。
 
 ### Build 1086 重磅升级：免 ChatGPT 官方登录，全模型直享与 Skydive 一致的手机端实时体验
 

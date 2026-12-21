@@ -24,6 +24,24 @@
 > - **Pinpoint Accuracy & Smart Safety**: Hits tiny controls accurately, scrolls smoothly without overshooting, automatically handles unexpected popups or ads, protects sensitive actions like payments and passwords, and stops instantaneously on demand.
 > - **Major Speedup Across All Models & Silky Zero-Jank UI**: Dramatically faster response and streaming throughput across every model provider, buttery-smooth scrolling and typing even during active tasks, and lightweight live voice that never slows down your phone.
 
+### Watch Live (5.7s Uncut Real Phone): Skydive-Grade Real-Time Voice & Virtual Screen — NO ChatGPT Login Needed (DeepSeek V4.1 Flash 1214)
+
+<table>
+  <tr>
+    <td width="230" align="center">
+      <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><img src="docs/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="215" alt="codex go Build 1086 uncut 5.7s real-phone demo: Skydive-grade real-time voice &amp; virtual-screen control without ChatGPT official sign-in, running on DeepSeek V4.1 Flash (1214)"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><strong>▶ Watch HD MP4 (0:06)</strong></a> · <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">GitHub</a>
+    </td>
+    <td>
+      <strong>Built for everyone — full Skydive-grade real-time voice &amp; virtual-screen control on Android WITHOUT requiring an official ChatGPT sign-in.</strong><br><br>
+      • <strong>Model shown in this uncut clip</strong>: <strong>DeepSeek V4.1 Flash (1214)</strong> running live on a physical Android phone — no PC, no cloud phone, no root, no ChatGPT account required.<br>
+      • <strong>What happens in 5.7 seconds</strong>: Live voice is listening on <code>deepseek-flash</code>; say <em>"Open Douyin"</em> and the isolated floating virtual screen instantly launches Douyin and starts playing while the keyboard and chat composer stay 100% undisturbed on the main screen.<br>
+      • <strong>Works with ANY model</strong>: Start immediately with <strong>built-in free trial credit</strong> (no concurrency limits), or bring DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models — official ChatGPT login is also natively supported.<br><br>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1086 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+    </td>
+  </tr>
+</table>
+
 <a name="live-demos"></a>
 
 <table align="center">

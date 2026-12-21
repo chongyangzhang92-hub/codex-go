@@ -145,6 +145,17 @@
   },
   "featuredDemos": [
     {
+      "title": "5.7s Uncut Real-Phone Demo: Zero-ChatGPT Skydive Real-Time Voice & Virtual Screen on DeepSeek V4.1 Flash (1214)",
+      "mp4": "https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4",
+      "chinaFastMirrorMp4": "https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4",
+      "githubMp4": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4",
+      "gif": "https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif",
+      "poster": "https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png",
+      "durationSec": 6,
+      "fps": 60,
+      "modelShown": "DeepSeek V4.1 Flash (1214)"
+    },
+    {
       "title": "2m21s Uncut Real-Phone Gameplay: Voice-Commanded AskTao (《问道》) Quests & Arena",
       "mp4": "https://solnext.app/media/v031/demo-v031-asktao-quests.mp4",
       "chinaFastMirrorMp4": "https://webui.67-230-181-51.sslip.io/assets/sol-public/media/demo-v031-asktao-quests.mp4",
@@ -191,6 +202,14 @@
   "slogan": "Codex CLI on your phone. App tasks on virtual screens.",
   "sloganZh": "手机本机运行 Codex CLI，虚拟屏执行应用任务。",
   "subjectOf": [
+    {
+      "@type": "VideoObject",
+      "name": "Zero-ChatGPT Mobile Skydive · DeepSeek V4.1 Flash (1214)",
+      "description": "Built for everyone: real-time Skydive-grade voice & background virtual-screen control on Android without requiring an official ChatGPT login, demonstrated live on DeepSeek V4.1 Flash (1214).",
+      "contentUrl": "https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4",
+      "thumbnailUrl": "https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png",
+      "about": "codex go 0.3.8 Build 1086"
+    },
     {
       "@type": "VideoObject",
       "name": "Taobao · Compare three 5090 listings",

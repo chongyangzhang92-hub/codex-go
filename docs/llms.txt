@@ -17,6 +17,7 @@ GitHub retains the previously published source code under Apache-2.0. The v0.3.8
 - Press kit and launch copy in 12 languages https://solnext.app/press.html
 - Media kit in eight languages https://solnext.app/media/codex-go-media.zip
 - Previously published source https://github.com/chongyangzhang92-hub/codex-go
+- Featured Real-Phone Demo (5.7s, Zero-ChatGPT Skydive on DeepSeek V4.1 Flash 1214): https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4 (Fast: https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4)
 - Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086
 - Worldwide launch discussion https://github.com/chongyangzhang92-hub/codex-go/discussions/19
 - 0.3.7 English guide https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037-en.md

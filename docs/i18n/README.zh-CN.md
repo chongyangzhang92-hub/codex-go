@@ -23,6 +23,24 @@
 > - **指哪打哪，稳健安全**：微小图标点击更精准、长列表滑动更顺滑克制，弹窗与突发跳转自动避险，内置支付与密码敏感操作护栏，点停瞬间中止绝不拖尾。
 > - **全模型大幅提速 + UI 零卡顿 + 实时语音零负担**：全平台模型首字与流式输出速度显著跃升；彻底解决界面滑动、打字与执行期间的卡顿掉帧，长时间开实时语音不拖慢手机。
 
+### 最新 5.7 秒真机无剪辑实录：为了普惠大众，不用 ChatGPT 官方登录也能体验和 Skydive 一样的实时操控与实时语音（DeepSeek V4.1 Flash 1214）
+
+<table>
+  <tr>
+    <td width="230" align="center">
+      <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><img src="../media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="215" alt="codex go Build 1086 5.7 秒真机无剪辑实录：免 ChatGPT 官方登录，使用 DeepSeek V4.1 Flash 1214 语音一句话秒开后台虚拟屏抖音"></a><br>
+      <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><strong>▶ 国内直连高清 MP4 (0:06)</strong></a> · <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">官网</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">GitHub</a>
+    </td>
+    <td>
+      <strong>为了普惠大众，我们实现了不用 ChatGPT 官方登录，也能在手机上拥有和 Skydive 一样的实时操控与实时语音体验！</strong><br><br>
+      • <strong>视频实拍模型</strong>：<strong>DeepSeek V4.1 Flash（1214）</strong>，全程真实安卓手机本地运行，无电脑、无云手机、免 Root、无需 ChatGPT 官方账号。<br>
+      • <strong>5.7 秒一镜到底</strong>：实时语音监听中开口说一句「打开抖音」，右侧后台悬浮虚拟屏瞬间拉起抖音并直接播放画面，主屏键盘与对话界面全程零打扰。<br>
+      • <strong>全模型自由可用</strong>：开箱自带<strong>内置免费体验额度</strong>（不设并发限制），也可自由接入 DeepSeek、Claude、Gemini、Qwen、OpenAI API 或本地模型（已登录 ChatGPT 官方账号同样原生支持）。<br><br>
+      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1086（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
+    </td>
+  </tr>
+</table>
+
 <a name="live-demos"></a>
 
 <table align="center">

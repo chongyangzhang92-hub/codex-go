@@ -1,3 +1,8 @@
+## v0.3.8 (Build 1085) — 2026-12-21
+
+- 修复了部分已知问题。
+- Release tag: `v0.3.8-build.1085` · `Sol-Next-v0.3.8-build.1085-arm64.apk` (`605,231,649` bytes, SHA-256 `39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660`)
+
 ## [0.3.8-build.1084] - 2026-12-20
 
 ### Fixed & Added

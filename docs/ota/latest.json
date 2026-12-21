@@ -1,62 +1,62 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1084",
+  "tag": "v0.3.8-build.1085",
   "versionName": "0.3.8",
-  "versionCode": 1084,
-  "version_code": 1084,
-  "publishedAt": "2026-12-20T15:16:42Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1084",
-  "notes": "codex go · Android ARM64 · Build 1084\n\n- 极速增量更新：Build 1083 升级仅需下载 23.1 MiB 二进制补丁（arm64-1083-1084.snd.gz，省 96.0% 流量）；Build 1082 升级仅需 28.2 MiB（arm64-1082-1084.snd.gz，省 95.1%）；Build 1059–1069 通过 arm64-1084.sidx 分块增量升级，必要时自动回退完整包。\n- 彻底根治各类机型与复杂网络下的「502 Bad Gateway：模型服务连接中断」：重构本地推理传输层，新增 IPv4/IPv6 双栈优先与瞬断自动切栈、HTTP/2 早期断流/GOAWAY/REFUSED_STREAM 自动降级 HTTP/1.1 并缓存 10 分钟、失效系统代理 1 次即直连绕过、Wi-Fi/5G/VPN/DNS 切换时全链路连接池自动清理与防误杀守卫；全面兼容 OpenRouter / SiliconFlow / Ollama / Azure / Anthropic 零参工具等第三方 BYOK 流式格式差异。\n- 内置官方 X 用户交流群与极简主页社区/Star 入口：用户群弹窗升级为 QQ 群 / X 交流群 / 小红书 三通道（海外语言默认优先直达 X 交流群），作者联系页新增 X 官方交流群与 @sqr5u4 快捷入口；聊天主页空状态底部新增克制极简的「加入交流群 / 给作者点个 Star」双胶囊（开始对话、弹出键盘或切换虚拟屏时自动隐藏，零打扰）。\n- 同步更新内置可自编译源码：随包更新 Build 1084 完整 codex-go-source 源码包并同步手机端技能校验哈希，升级后自动同步。\n\nIn-app OTA updates Build 1083 via a 23.1 MiB binary delta (arm64-1083-1084.snd.gz, 96.0% smaller), Build 1082 via 28.2 MiB (arm64-1082-1084.snd.gz, 95.1% smaller), and Build 1059–1069 via arm64-1084.sidx chunk delta.\n\n- Eliminates intermittent '502 Bad Gateway' drops across Android OEMs & mobile networks: hardens the local inference transport with IPv4-preferred dual-stack failover, automatic HTTP/2 -> HTTP/1.1 downgrade + 10-min host cache on early H2 resets/GOAWAY, immediate 1-attempt dead-proxy bypass, full connection-pool flush across Wi-Fi/5G/VPN/DNS handoffs with stale-network guard, and broader BYOK SSE/tool-call compatibility (OpenRouter, SiliconFlow, Ollama, Azure, Anthropic zero-arg tools).\n- Official X User Group & quiet Chat Home community/Star bar: upgrades the in-app community sheet to 3 tabs (X Group · QQ · RedNote; auto-defaults to X Group for global locales) with 1-tap join & link copy, adds X User Group to Contact Author, and adds a subtle empty-home-only 'Join community / Star on GitHub' pill strip that auto-hides whenever you type, open a thread, or run a virtual-screen task.\n- Updated bundled source archive: includes Build 1084 codex-go-source and synced skill hashes.",
+  "versionCode": 1085,
+  "version_code": 1085,
+  "publishedAt": "2026-12-21T00:16:48Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1085",
+  "notes": "修复了部分已知问题。",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1084",
-  "name": "codex go 0.3.8 · 根治多机型 502 断连、内置官方 X 交流群与主页极简社区入口 · Build 1084",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1084",
-  "published_at": "2026-12-20T15:16:42Z",
+  "tag_name": "v0.3.8-build.1085",
+  "name": "codex go 0.3.8 · 修复了部分已知问题 · Build 1085",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1085",
+  "published_at": "2026-12-21T00:16:48Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1084-arm64.apk",
-      "size": 605096481,
-      "digest": "sha256:1f8d946dd1899d583f5988f76c61663443923b64a6c05cd54c9f58e1f914c9b1",
-      "sha256": "1f8d946dd1899d583f5988f76c61663443923b64a6c05cd54c9f58e1f914c9b1",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1084-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1085-arm64.apk",
+      "size": 605231649,
+      "digest": "sha256:39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
+      "sha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1085-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1084-arm64.apk",
-  "arm64SizeBytes": 605096481,
-  "arm64Sha256": "1f8d946dd1899d583f5988f76c61663443923b64a6c05cd54c9f58e1f914c9b1",
-  "body": "codex go · Android ARM64 · Build 1084\n\n💬 **Official X User Group / 官方 X 用户交流群**: https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l (@sqr5u4) · **☆ Star on GitHub**: https://github.com/chongyangzhang92-hub/codex-go\n\n- **极速增量更新**：已安装 Build 1083 的设备仅需下载 **23.1 MiB** 二进制补丁（`arm64-1083-1084.snd.gz`，节省 **96.0%** 流量）即可原地合成完整安装包；已安装 Build 1082 的设备仅需下载 **28.2 MiB**（`arm64-1082-1084.snd.gz`，节省 **95.1%**）；Build 1059–1069 设备继续通过分块索引（`arm64-1084.sidx`）增量升级，必要时自动回退完整包。\n- **彻底根治各类机型与复杂网络下的「502 Bad Gateway：模型服务连接中断」**：\n  - 传输层加固：IPv4/IPv6 双栈瞬断秒切、HTTP/2 早期断连 / `GOAWAY` / `REFUSED_STREAM` 自动降级 HTTP/1.1 并缓存 10 分钟、检测到失效系统代理 1 次即直连绕过、Wi-Fi ↔ 5G / VPN / DNS 切换时自动清理全链路连接池（含 `SolSharedHttp` / 嵌入式推理代理 / 托管模型通道 / Dot 通道）并修复旧 Wi-Fi `onLost` 误杀新 5G 状态的问题。\n  - BYOK 流式解析加固：精准区分网络断连与上游非 JSON/门户劫持 HTML 响应（不再误报连接中断）；兼容 OpenRouter / SiliconFlow / Ollama / Azure 等第三方供应商的 `tool_calls` 变体以及 Anthropic 零参数工具缺失 `input` 字段的场景。\n- **内置官方 X 用户交流群与极简聊天主页社区/Star 入口**：\n  - 用户群弹窗升级为 **QQ 群 · X 交流群 · 小红书** 三通道（海外语言默认优先直达 X 交流群，支持一键跳转、复制入群链接与关注 `@sqr5u4`），作者联系页同步加入 X 交流群与 GitHub Star 入口。\n  - 聊天页空主页底部新增克制极简的 **「加入交流群 / 给作者点个 Star」** 双胶囊，开始聊天、弹出输入法、拉出侧栏或进入虚拟屏任务时自动隐藏，零打扰。\n- **同步更新内置可自编译源码**：内嵌 Build 1084 最新 `codex-go-source` 源码包并同步手机端技能校验哈希，安装/升级后自动同步。\n\n---\n\nIn-app OTA updates existing Build 1083 installs with a **23.1 MiB** binary delta (`arm64-1083-1084.snd.gz`, **96.0% smaller** than the 577.1 MiB APK), updates Build 1082 with a **28.2 MiB** delta (`arm64-1082-1084.snd.gz`, **95.1% smaller**), and updates Build 1059–1069 via `arm64-1084.sidx` chunk delta with automatic full-APK fallback.\n\n- **Eliminates intermittent `502 Bad Gateway` stream drops across Android OEMs & mobile networks**:\n  - Transport hardening: IPv4-preferred dual-stack failover, automatic HTTP/2 → HTTP/1.1 downgrade + 10-minute host cache on early H2 preface resets / `GOAWAY` / `REFUSED_STREAM`, immediate 1-attempt `Proxy.NO_PROXY` bypass on dead system proxies, and synchronized connection-pool eviction across Wi-Fi ↔ 5G / VPN / DNS handoffs with stale-network `onLost` guard.\n  - BYOK stream resilience: cleanly separates upstream format/captive-portal HTML errors from transport disconnects, tolerates third-party OpenAI-compatible `tool_calls` quirks (OpenRouter, SiliconFlow, Ollama, Azure), and fixes Anthropic zero-arg `tool_use` blocks omitting `input`.\n- **Official X User Group & quiet Chat Home Community/Star bar**:\n  - Upgraded Community dialog to **3 channels (X Group · QQ · RedNote)**, automatically defaulting to **X Group** on non-Chinese locales, with 1-tap open & invite-link copy; also added X Group & GitHub Star links to Contact Author.\n  - Added a whisper-quiet empty-home-only **Join community / Star on GitHub** pill strip beneath the home composer that auto-hides on threads, keyboard open, drawers, and virtual-screen tasks.\n- **Updated bundled self-compiling source**: ships Build 1084 `codex-go-source` archive and synced skill digests.\n\n### 升级与使用 / Updating and using this build\n\n直接覆盖安装即可，无需卸载或清空数据（含 Android 10–12L 与 Android 13–17 完整 v3/v3.1 签名轮换链）。可使用移动网络或 Wi-Fi 在应用内一键 OTA 增量更新。\n\nInstall over your existing app without uninstalling it or clearing data (dual-signed with Android 10–12L and Android 13–17 v3/v3.1 signing lineage). Updates work over mobile data and Wi-Fi.\n\nAndroid 10–17 · ARM64 · `ai.sol.next` · `versionCode=1084`\n\n[高速下载页与旧版更新助手 / Fast download & optional updater](https://dl.solnext.app/fast/) · [官方 X 用户交流群 / Official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)\n\nCodex and its logo belong to OpenAI. This project is independently distributed and is unaffiliated with OpenAI.\n\n- `Sol-Next-v0.3.8-build.1084-arm64.apk` (`605,096,481` bytes) SHA-256: `1f8d946dd1899d583f5988f76c61663443923b64a6c05cd54c9f58e1f914c9b1`\n- `arm64-1083-1084.snd.gz` (`24,239,615` bytes) SHA-256: `5dd7c26bcbe09f614642c168ae46f6b2478aa27b846f29ac8353c0a93b9423c1`\n- `arm64-1082-1084.snd.gz` (`29,542,150` bytes) SHA-256: `ff891d87917c7465521d533df8512c4a8bf6a3609d3cbecd1a8da1976c21fd2a`\n- `arm64-1084.sidx` (`1,714,328` bytes) SHA-256: `aaae8600a9d0d2ef7181f70b46b64641fd75f98fc829a756ff1e69cb488cb1f5`\n",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1084/Sol-Next-v0.3.8-build.1084-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1085-arm64.apk",
+  "arm64SizeBytes": 605231649,
+  "arm64Sha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
+  "body": "修复了部分已知问题。\n\nAndroid 10–17 · ARM64 · `ai.sol.next` · `versionCode=1085`\n\n[高速下载页与旧版更新助手 / Fast download & optional updater](https://dl.solnext.app/fast/) · [官方 X 用户交流群 / Official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)\n\nCodex and its logo belong to OpenAI. This project is independently distributed and is unaffiliated with OpenAI.\n\n- `Sol-Next-v0.3.8-build.1085-arm64.apk` (`605,231,649` bytes) SHA-256: `39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660`\n- `arm64-1084-1085.snd.gz` (`34,659,699` bytes) SHA-256: `ccffde8483d59a5cf1d6957aaecca5ab609d57f79d282d0b9820e1a896accce5`\n- `arm64-1083-1085.snd.gz` (`34,717,267` bytes) SHA-256: `e67090e46a043a459694a0a1719af01fe8fe8c6c1ef2986f513ab6402b237bd4`\n- `arm64-1085.sidx` (`1,713,788` bytes) SHA-256: `bb389c89b637ce49b42bd2beb5b0935c2fcbfa67c332100cf9b256ddc291eaa2`\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1085/Sol-Next-v0.3.8-build.1085-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1084.sidx",
-      "size": 1714328,
-      "sha256": "aaae8600a9d0d2ef7181f70b46b64641fd75f98fc829a756ff1e69cb488cb1f5"
+      "name": "arm64-1085.sidx",
+      "size": 1713788,
+      "sha256": "bb389c89b637ce49b42bd2beb5b0935c2fcbfa67c332100cf9b256ddc291eaa2"
     },
     "from": [
       {
-        "versionCode": 1083,
-        "baseSha256": "2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c",
-        "name": "arm64-1083-1084.snd.gz",
-        "size": 24239615,
-        "sha256": "5dd7c26bcbe09f614642c168ae46f6b2478aa27b846f29ac8353c0a93b9423c1"
+        "versionCode": 1084,
+        "baseSha256": "1f8d946dd1899d583f5988f76c61663443923b64a6c05cd54c9f58e1f914c9b1",
+        "name": "arm64-1084-1085.snd.gz",
+        "size": 34659699,
+        "sha256": "ccffde8483d59a5cf1d6957aaecca5ab609d57f79d282d0b9820e1a896accce5"
       },
       {
-        "versionCode": 1082,
-        "baseSha256": "0f9a6e1f1ed27f5d7c015712fc3523d5f53eba807fbab82310103e775354eb09",
-        "name": "arm64-1082-1084.snd.gz",
-        "size": 29542150,
-        "sha256": "ff891d87917c7465521d533df8512c4a8bf6a3609d3cbecd1a8da1976c21fd2a"
+        "versionCode": 1083,
+        "baseSha256": "2998115f8b5fb36a1e74c66f1ffe96d4275198b11c1aa9e709dcef66c2b8e57c",
+        "name": "arm64-1083-1085.snd.gz",
+        "size": 34717267,
+        "sha256": "e67090e46a043a459694a0a1719af01fe8fe8c6c1ef2986f513ab6402b237bd4"
       }
     ]
   },
   "legacyUpdater": {
-    "name": "solnext-updater-1084.apk",
+    "name": "solnext-updater-1085.apk",
     "size": 528958,
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
-    "url": "https://dl.solnext.app/fast/solnext-updater-1084.apk"
+    "url": "https://dl.solnext.app/fast/solnext-updater-1085.apk"
   }
 }

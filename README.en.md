@@ -42,6 +42,17 @@
   </tr>
 </table>
 
+#### Why `codex go` Beats ChatGPT-Login-Only Mobile Skydive Wrappers
+
+Many mobile projects claiming "strongest mobile Skydive" simply hook into **ChatGPT's official login and official realtime protocol** — anyone with an official ChatGPT login can wrap that, while locking out everyday users without a paid ChatGPT account. **To democratize this experience for everyone**, `codex go` removes the ChatGPT login barrier completely — even a lightweight, ultra-affordable model like **DeepSeek V4.1 Flash (1214)** achieves the exact same real-time Skydive voice & background virtual-screen experience on a real Android phone (as shown in the 5.7s uncut clip above):
+
+| Capability | ChatGPT-Login-Only Wrappers | **codex go (Build 1086)** |
+| --- | --- | --- |
+| **ChatGPT Official Sign-In** | Required (wraps official login/protocol; locks out non-subscribers) | **Not required** — built for everyone, while also natively supporting official ChatGPT login |
+| **Works on Lightweight / Any Model** | Locked to official ChatGPT models | **Even DeepSeek V4.1 Flash (1214) runs live real-time Skydive**, plus Claude, Gemini, Qwen, OpenAI API, local models & **built-in free trial credit** (no concurrency limits) |
+| **Main Screen Freedom** | Often interrupts or shares main display | **1–4 isolated background virtual screens** with dedicated virtual phone home — keyboard & chat stay 100% undisturbed |
+| **All-in-One Mobile Agent** | Single-purpose wrapper | Full **on-device Codex CLI**, **Dot cloud-computer companion**, **bundled self-compiling source**, payment/password guards & zero-jank UI |
+
 <a name="live-demos"></a>
 
 <table align="center">

@@ -231,10 +231,10 @@ fun SolAuthorContactDialog(
                     // China Domestic Channels (RedNote + WeChat QR)
                     ContactPillRow(
                         palette = palette,
-                        label = if (isZh) "小红书 (RedNote)：871348474" else "RedNote (Xiaohongshu): 871348474",
+                        label = if (isZh) "官方网站：https://solnext.app" else "Website: https://solnext.app",
                         actionLabel = if (isZh) "复制" else "Copy",
-                        onTapBody = { copyAndToast("sol_xhs", "871348474", i18n.contactCopiedToast) },
-                        onTapAction = { copyAndToast("sol_xhs", "871348474", i18n.contactCopiedToast) },
+                        onTapBody = { copyAndToast("sol_xhs", "https://solnext.app", i18n.contactCopiedToast) },
+                        onTapAction = { copyAndToast("sol_xhs", "https://solnext.app", i18n.contactCopiedToast) },
                     )
 
                     Box(

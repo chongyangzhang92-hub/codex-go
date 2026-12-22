@@ -1627,7 +1627,7 @@ fun SolOrbitSettingsScreen(
                         "• Muse 级自主灵宠「灵狐 · 朔」· 无上限多智能体并发 · 端到端加密远程电脑终端\n" +
                         "• 顶配云端 BYOK 语音识别（系统识别兜底）+ 手机内置自然播报 + 自研声学 VAD 随时打断\n" +
                         "• 创作者：codex go · 邮箱 https://solnext.app\n" +
-                        "• GitHub：github.com/codex-go · 微信 / 小红书 871348474"
+                        "• GitHub：github.com/codex-go · 官网 solnext.app"
                 } else {
                     "• Original Sol Next Optical Aesthetics & 36 Languages (12 OKLCH Themes × APCA Eye-Care)\n" +
                         "• Rust 64-bit Hi-Res Audio · Native Vector Offline Maps · DAG Office Suite · Native QR\n" +

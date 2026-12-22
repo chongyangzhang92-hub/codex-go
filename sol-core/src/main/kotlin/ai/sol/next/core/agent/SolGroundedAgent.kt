@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -1402,7 +1402,7 @@ class SolGroundedAgent(
             put("app", prop("string", "op=app_search 时的应用名或包名"))
             put("query", prop("string", "op=app_search 时的搜索关键词"))
             put("submit", prop("boolean", "是否自动提交搜索，默认 true"))
-            put("fields_json", prop("string", "op=fill_form 时的 JSON 数组 [{\"target\":\"姓名\",\"text\":\"重阳\"}, ...]"))
+            put("fields_json", prop("string", "op=fill_form 时的 JSON 数组 [{\"target\":\"姓名\",\"text\":\"codex go\"}, ...]"))
             put("submit_button", prop("string", "op=fill_form 可选提交按钮文字（受敏感操作安全确认保护）"))
         },
         toolSpec("skill_hub", "v9.5.0 渐进式技能书引擎（内置 8 项高速操作 SOP + /learn 自学习持久化）：按需查阅、加载或将已验证的最优操作流程保存为长期可复用技能", required = listOf("op")) {

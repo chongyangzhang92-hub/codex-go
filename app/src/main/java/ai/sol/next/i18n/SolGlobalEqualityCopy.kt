@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -166,7 +166,7 @@ object SolGlobalEqualityCopy {
         }
         val body = if (isZh) {
             """
-            重阳作者您好：
+            codex go作者您好：
             
             我希望申请 Sol Next 公益算力资助。
             - 申请身份：$groupLabel
@@ -178,7 +178,7 @@ object SolGlobalEqualityCopy {
             """.trimIndent()
         } else {
             """
-            Hello Chongyang,
+            Hello codex go,
             
             I would like to apply for a Sol Next Public-Welfare Compute Grant.
             - Applicant Category: $groupLabel

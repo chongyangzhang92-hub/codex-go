@@ -139,7 +139,7 @@
 
 <p>新舊帳號登入後皆可啟用託管模型服務。儲值由人工核對，不會自動續訂。你也可以透過 CC Switch 自行設定模型。</p>
 
-<p><sub>codex go 由重陽（Chongyang）獨立發行。套件名稱和簽章不變，可直接更新，無須解除安裝。 這是獨立專案，與 OpenAI 沒有隸屬關係。選用的模型可能需要網路連線和 API 金鑰。</sub></p>
+<p><sub>codex go 由codex go獨立發行。套件名稱和簽章不變，可直接更新，無須解除安裝。 這是獨立專案，與 OpenAI 沒有隸屬關係。選用的模型可能需要網路連線和 API 金鑰。</sub></p>
 
 <p align="center"><a href="https://dl.solnext.app/fast/">下載 · Android 0.3.8 · ARM64</a>　·　<a href="https://solnext.app/demo.html">歷史版本示範</a></p>
 

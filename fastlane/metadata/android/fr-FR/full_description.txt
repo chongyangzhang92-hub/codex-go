@@ -4,6 +4,6 @@ Demandez à codex go de comparer deux boutiques et de distinguer les prix des ca
 
 Connectez-vous, accordez les autorisations utiles et choisissez votre modèle. Vous pouvez garder votre fournisseur ou activer le service de modèles intégré. Certains modèles nécessitent une connexion Internet et peuvent entraîner des frais. Les recharges sont vérifiées manuellement et ne se renouvellent pas automatiquement.
 
-Chongyang publie cette application en toute indépendance, sans affiliation à OpenAI.
+codex go publie cette application en toute indépendance, sans affiliation à OpenAI.
 
 https://solnext.app/

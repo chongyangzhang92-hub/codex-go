@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 重阳 (Chongyang) — Sol Next Project (v9.5.0 Private Hyper-Agent Tests)
+ * Copyright (c) 2026 codex go — Sol Next Project (v9.5.0 Private Hyper-Agent Tests)
  */
 
 package ai.sol.next.core.hyper
@@ -149,7 +149,7 @@ class SolHyperAgentV950Test {
         assertEquals(SolProtocolFastRouter.RouteLane.PARALLEL_FANOUT, multiUrl.lane)
         assertEquals(2, multiUrl.extractedUrls.size)
 
-        val singleUrl = SolProtocolFastRouter.classify("读取一下 https://chongyangzhang92-hub.github.io/Sol-Next/ 的更新内容")
+        val singleUrl = SolProtocolFastRouter.classify("读取一下 https://solnext.app/ 的更新内容")
         assertEquals(SolProtocolFastRouter.RouteLane.DIRECT_BROWSER_HTTP, singleUrl.lane)
 
         val compound = SolProtocolFastRouter.classify("打开淘宝搜索5090显卡")

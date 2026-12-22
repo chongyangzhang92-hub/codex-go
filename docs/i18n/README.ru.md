@@ -71,7 +71,7 @@
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project by codex go; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -142,7 +142,7 @@
 
 <p>Новые и существующие аккаунты могут подключить облачные модели. Пополнение счёта проверяется вручную, автопродления нет. В CC Switch можно настроить и свои модели.</p>
 
-<p><sub>Теперь приложение называется codex go и использует значок Codex. Имя пакета и подпись остались прежними. Независимый издатель — Chongyang. Независимый проект, не связанный с OpenAI. Для работы модели могут понадобиться интернет и ключ API.</sub></p>
+<p><sub>Теперь приложение называется codex go и использует значок Codex. Имя пакета и подпись остались прежними. Независимый издатель — codex go. Независимый проект, не связанный с OpenAI. Для работы модели могут понадобиться интернет и ключ API.</sub></p>
 
 <p align="center"><a href="https://dl.solnext.app/fast/">Скачать · Android 0.3.8 · ARM64</a>　·　<a href="https://solnext.app/demo.html">Архив демонстраций прошлых версий</a></p>
 

@@ -8,7 +8,7 @@ Distribution notes for **codex go (`ai.sol.next`)** across **Google Play**, **Sa
 
 [Fast ARM64 download](https://dl.solnext.app/fast/) · [SHA-256 checksums](https://dl.solnext.app/SHA256SUMS.txt) · [Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086)
 
-Use **codex go** as the display name in every language. Chongyang distributes this app independently of OpenAI. The published Android source covers Build 1043. The ARM64 Build 1086 APK includes separately licensed components and requires sign-in.
+Use **codex go** as the display name in every language. codex go distributes this app independently of OpenAI. The published Android source covers Build 1043. The ARM64 Build 1086 APK includes separately licensed components and requires sign-in.
 
 The store examples below concern earlier builds. Review the actual distribution channel and [current privacy notice](https://solnext.app/privacy.html) before preparing a new submission.
 

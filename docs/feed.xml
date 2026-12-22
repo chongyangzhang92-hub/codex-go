@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
-  <title>codex go · Android releases · 重阳 (Chongyang)</title>
+  <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
   <updated>2026-12-21T22:48:48Z</updated>
-  <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
-  <author><name>重阳 (Chongyang)</name><email>chongyangzhang92@gmail.com</email></author>
+  <id>https://solnext.app/</id>
+  <author><name>codex go</name><email>https://solnext.app</email></author>
   <entry>
     <title>codex go · Zero-ChatGPT Mobile Skydive Real-Time Control &amp; Voice, Major Speedup &amp; Zero-Jank UI · Build 1086 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086" />
@@ -86,7 +86,7 @@
     <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1064/Sol-Next-v0.3.8-build.1064-arm64.apk" title="ARM64 APK on GitHub" />
     <id>tag:solnext.app,2026-12-16:v0.3.8-build.1064</id>
     <updated>2026-12-16T03:11:18Z</updated>
-    <summary>Chongyang independently publishes codex go. Run Codex CLI on Android and use two virtual screens. Includes patch updates, optional idle installation and High reasoning by default on supported models.</summary>
+    <summary>codex go independently publishes codex go. Run Codex CLI on Android and use two virtual screens. Includes patch updates, optional idle installation and High reasoning by default on supported models.</summary>
   </entry>
   <entry>
     <title>codex go 0.3.8 for Android · Build 1062 · Virtual screen task recovery</title>

@@ -71,7 +71,7 @@
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project by codex go; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -142,7 +142,7 @@
 
 <p>Tài khoản mới và hiện có đều có thể bật dịch vụ mô hình được lưu trữ. Mỗi lần nạp tiền được xác minh thủ công, không tự động gia hạn. Bạn cũng có thể tự cấu hình mô hình qua CC Switch.</p>
 
-<p><sub>Ứng dụng nay có tên codex go và dùng biểu tượng Codex. Tên gói và chữ ký ứng dụng vẫn giữ nguyên. Chongyang phát hành ứng dụng này một cách độc lập. Dự án độc lập, không liên kết với OpenAI. Một số mô hình cần kết nối Internet và khóa API.</sub></p>
+<p><sub>Ứng dụng nay có tên codex go và dùng biểu tượng Codex. Tên gói và chữ ký ứng dụng vẫn giữ nguyên. codex go phát hành ứng dụng này một cách độc lập. Dự án độc lập, không liên kết với OpenAI. Một số mô hình cần kết nối Internet và khóa API.</sub></p>
 
 <p align="center"><a href="https://dl.solnext.app/fast/">Tải xuống · Android 0.3.8 · ARM64</a>　·　<a href="https://solnext.app/demo.html">Kho video giới thiệu các phiên bản trước</a></p>
 

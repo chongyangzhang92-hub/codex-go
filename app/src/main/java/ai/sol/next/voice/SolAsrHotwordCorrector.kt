@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 重阳 (Chongyang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -222,7 +222,7 @@ object SolAsrHotwordCorrector {
         prefs.edit().putString(KEY_CUSTOM_HOTWORDS, cleaned.joinToString("\n")).apply()
     }
 
-    /** Adds or updates a single custom hotword (supports plain `"重阳"` or `"重阳=朝阳,中阳"`). */
+    /** Adds or updates a single custom hotword (supports plain `"codex go"` or `"codex go=朝阳,中阳"`). */
     fun addHotword(context: Context, hotword: String): Boolean {
         val trimmed = hotword.trim()
         if (trimmed.isEmpty()) return false

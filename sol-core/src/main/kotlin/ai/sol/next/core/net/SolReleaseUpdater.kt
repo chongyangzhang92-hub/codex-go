@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -105,7 +105,7 @@ object SolReleaseUpdater {
     )
 
     const val DEFAULT_VPS_MIRROR_PREFIX = "https://webui.67-230-181-51.sslip.io/assets/sol-updates/"
-    const val DEFAULT_REPO = "chongyangzhang92-hub/sol-android-releases"
+    const val DEFAULT_REPO = "codex-go/sol-android-releases"
 
     /**
      * High-speed China/Global HTTPS GitHub release CDN accelerators (empirically benchmarked 20–48 MB/s!).
@@ -584,7 +584,7 @@ object SolReleaseUpdater {
     suspend fun checkLatestAlpha(
         currentVersion: String,
         apiBaseUrl: String = "https://api.github.com",
-        repo: String = "chongyangzhang92-hub/sol-android-releases",
+        repo: String = "codex-go/sol-android-releases",
         currentVersionCode: Int = 0,
     ): UpdateInfo = withContext(Dispatchers.IO) {
         val url = "${apiBaseUrl.trimEnd('/')}/repos/$repo/releases?per_page=15"

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project (Apache-2.0)
+// Copyright (c) 2026 codex go — Sol Next Project (Apache-2.0)
 
 //! Sol Next v9.3.0 — Pure Rust 2024 Zero-Dependency Native Kernel Builder & Sealed Vault Sealer.
 //!

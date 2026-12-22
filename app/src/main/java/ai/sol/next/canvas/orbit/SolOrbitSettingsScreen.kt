@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -1626,15 +1626,15 @@ fun SolOrbitSettingsScreen(
                         "• Rust 64-bit Hi-Res 音频引擎 · 纯原生矢量离线地图 · DAG 拓扑办公套件 · 零依赖二维码\n" +
                         "• Muse 级自主灵宠「灵狐 · 朔」· 无上限多智能体并发 · 端到端加密远程电脑终端\n" +
                         "• 顶配云端 BYOK 语音识别（系统识别兜底）+ 手机内置自然播报 + 自研声学 VAD 随时打断\n" +
-                        "• 创作者：重阳 (Chongyang) · 邮箱 chongyangzhang92@gmail.com\n" +
-                        "• GitHub：github.com/chongyangzhang92-hub · 微信 / 小红书 871348474"
+                        "• 创作者：codex go · 邮箱 https://solnext.app\n" +
+                        "• GitHub：github.com/codex-go · 微信 / 小红书 871348474"
                 } else {
                     "• Original Sol Next Optical Aesthetics & 36 Languages (12 OKLCH Themes × APCA Eye-Care)\n" +
                         "• Rust 64-bit Hi-Res Audio · Native Vector Offline Maps · DAG Office Suite · Native QR\n" +
                         "• 3D Autonomous Companion · Parallel Multi-Virtual-Screens · E2EE Remote Desktop CLI\n" +
                         "• BYOK Cloud & On-Device Voice + Natural TTS + Acoustic Barge-In VAD\n" +
-                        "• Author: Chongyang Zhang · Email: chongyangzhang92@gmail.com\n" +
-                        "• GitHub: github.com/chongyangzhang92-hub"
+                        "• Author: codex go · Email: https://solnext.app\n" +
+                        "• GitHub: github.com/codex-go"
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(

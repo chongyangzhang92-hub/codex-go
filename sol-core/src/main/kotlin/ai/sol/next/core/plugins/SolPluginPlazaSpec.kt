@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -109,8 +109,8 @@ object SolPluginPlazaSpec {
             tagline = "同步拉起淘宝、京东、拼多多、闲鱼四屏实时比价并输出最优购买建议",
             description = "深度集成 codex go 四虚拟屏满血并发引擎，输入任意商品名一键在多电商平台同时搜同款、抓取券后到手价、筛选百亿补贴并汇总成结构化比价表。",
             version = "1.2.0",
-            authorName = "Chongyang",
-            authorHandle = "@chongyang",
+            authorName = "codex go",
+            authorHandle = "@codex go",
             category = "automation",
             kind = "workflow",
             iconEmoji = "🏆",

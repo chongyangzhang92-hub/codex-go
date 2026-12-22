@@ -52,4 +52,4 @@ print(result.choices[0].message.content)
 
 Only your own server or a trusted client should receive the key. Review **Usage** before retrying a timed-out completion. Revoke any lost key immediately. A revoked key cannot start another request. A 401 indicates an invalid key, a 403 can indicate that credit verification is pending, and a 429 means you should slow down.
 
-Chongyang publishes codex go independently. The project is unaffiliated with OpenAI.
+codex go publishes codex go independently. The project is unaffiliated with OpenAI.

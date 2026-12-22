@@ -3,13 +3,13 @@
   "@type": "SoftwareApplication",
   "name": "codex go",
   "logo": "https://solnext.app/media/codex-go.png",
-  "identity": "Chongyang independently publishes codex go. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged.",
+  "identity": "codex go independently publishes codex go. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged.",
   "version": "0.3.8",
   "softwareVersion": "0.3.8",
   "versionCode": 1086,
   "releaseStage": "v0.3.8 Official Release (Build 1086)",
   "applicationCategory": "ProductivityApplication",
-  "description": "codex go brings full Skydive-grade real-time mobile control and live voice to Android WITHOUT requiring ChatGPT official sign-in — works on built-in free trial credit or any BYOK model (DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models), with pinpoint control, major multi-model response speedup, and a buttery-smooth zero-jank UI. Also ships native iOS (SwiftUI, ARM64 .ipa) and HarmonyOS editions (virtual-screen tasks are Android-only), Dot cloud-computer companion, and bundled self-compiling source (codex-go-source). Published independently by Chongyang, unaffiliated with OpenAI.",
+  "description": "codex go brings full Skydive-grade real-time mobile control and live voice to Android WITHOUT requiring ChatGPT official sign-in — works on built-in free trial credit or any BYOK model (DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models), with pinpoint control, major multi-model response speedup, and a buttery-smooth zero-jank UI. Also ships native iOS (SwiftUI, ARM64 .ipa) and HarmonyOS editions (virtual-screen tasks are Android-only), Dot cloud-computer companion, and bundled self-compiling source (codex-go-source). Published independently by codex go, unaffiliated with OpenAI.",
   "minSdk": 29,
   "operatingSystem": [
     "Android 10",
@@ -41,8 +41,8 @@
   "license": "The previously published source code uses Apache-2.0. The new interface and components use their respective licenses.",
   "author": {
     "@type": "Person",
-    "name": "重阳 (Chongyang)",
-    "email": "chongyangzhang92@gmail.com",
+    "name": "codex go",
+    "email": "https://solnext.app",
     "url": "https://github.com/chongyangzhang92-hub"
   },
   "repository": "https://github.com/chongyangzhang92-hub/codex-go",
@@ -90,7 +90,7 @@
         "Students worldwide"
       ],
       "availability": "Worldwide",
-      "contact": "chongyangzhang92@gmail.com"
+      "contact": "https://solnext.app"
     }
   },
   "apk": {
@@ -273,7 +273,7 @@
     "恢复「对话 | 任务」一键切换与单屏默认执行（按需开启最多四块虚拟屏），历史旧屏表自动折叠省约 55% 输入 Token，确保任务总结报告必出并归档至 /recall。",
     "支持 /hub 插件预览、/handoff 跨应用交接、/assist 17 项个人助手工具与升级后自动完整权限巡检。"
   ],
-  "descriptionZh": "codex go 让 Android 手机无需 ChatGPT 官方登录也能在任意模型（内置免费体验额度或 DeepSeek/Claude/Gemini/Qwen/OpenAI API/本地模型）上直享与 Skydive 一致的实时看屏、实时语音指挥与跨 App 自主操控体验；全模型响应速度大幅跃升、彻底解决界面卡顿且开实时语音不拖慢手机，并同步提供原生 iOS（.ipa）与鸿蒙 NEXT 客户端（iOS 和鸿蒙版本暂不支持虚拟屏任务）。由重阳独立发行，与 OpenAI 无隶属关系。",
+  "descriptionZh": "codex go 让 Android 手机无需 ChatGPT 官方登录也能在任意模型（内置免费体验额度或 DeepSeek/Claude/Gemini/Qwen/OpenAI API/本地模型）上直享与 Skydive 一致的实时看屏、实时语音指挥与跨 App 自主操控体验；全模型响应速度大幅跃升、彻底解决界面卡顿且开实时语音不拖慢手机，并同步提供原生 iOS（.ipa）与鸿蒙 NEXT 客户端（iOS 和鸿蒙版本暂不支持虚拟屏任务）。由codex go独立发行，与 OpenAI 无隶属关系。",
   "dateModified": "2026-12-22",
   "discussionUrl": "https://github.com/chongyangzhang92-hub/codex-go/discussions/19",
   "sourceScope": "GitHub retains the previously published source code under Apache-2.0. The v0.3.8-build.1086 tag does not include all the source code for Build 1086. The new interface and components are distributed under their respective licenses.",
@@ -312,7 +312,7 @@
       "Paired directly with on-device Codex CLI and background Android VirtualDisplay (Skydive-class) for local phone apps"
     ],
     "photoUrl": "https://solnext.app/media/v038/codex-go-dot-muse-handheld.jpg",
-    "affiliation": "Independently built by Chongyang; unaffiliated with OpenAI."
+    "affiliation": "Independently built by codex go; unaffiliated with OpenAI."
   },
   "selfCompilingSource": {
     "bundleName": "codex-go-source",

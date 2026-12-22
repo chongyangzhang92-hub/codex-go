@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 张重阳 (Chongyang Zhang) — Sol Next Project
+ * Copyright (c) 2026 codex go — Sol Next Project
  * Licensed under the Apache License, Version 2.0.
  */
 
@@ -187,9 +187,9 @@ object SolSocialSquareClient {
         return listOf(
             SocialPost(
                 id = "seed_sol_welcome",
-                authorUid = "uid_chongyang",
-                authorName = "Chongyang · Sol 创作者",
-                authorHandle = "@chongyang",
+                authorUid = "uid_codex_go",
+                authorName = "codex go · Sol 创作者",
+                authorHandle = "@codex go",
                 authorBio = "Building Sol Next — Open-Source Android Native Agent OS",
                 authorVerified = true,
                 authorBadge = "官方",

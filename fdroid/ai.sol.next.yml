@@ -13,8 +13,8 @@ Categories:
   - System
   - Productivity
 License: Apache-2.0
-AuthorName: Chongyang
-AuthorEmail: chongyangzhang92@gmail.com
+AuthorName: codex go
+AuthorEmail: https://solnext.app
 WebSite: https://solnext.app/
 SourceCode: https://github.com/chongyangzhang92-hub/codex-go
 IssueTracker: https://github.com/chongyangzhang92-hub/codex-go/issues
@@ -28,7 +28,7 @@ Description: |-
     devices, you can follow separate tasks on virtual screens, pause a task
     or take over the controls.
 
-    Chongyang publishes this independent project without affiliation with
+    codex go publishes this independent project without affiliation with
     OpenAI. This build recipe covers the published Android source through
     Build 1043. The later Build 1066 APK includes separately licensed components.
 

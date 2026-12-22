@@ -13,7 +13,7 @@
 
 [Download for Android](https://dl.solnext.app/fast/?lang=en) · [**iOS (.ipa) & HarmonyOS Guide**](#platforms) · [Watch demos](https://solnext.app/demo.html) · [**☆ Star on GitHub**](https://github.com/chongyangzhang92-hub/codex-go/stargazers) · [**💬 Join X User Group**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [Press kit in 8 languages](https://solnext.app/media/codex-go-press.pdf) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
 
-> **Enjoying `codex go`?** Built independently by [@chongyangzhang92-hub](https://github.com/chongyangzhang92-hub) ([@sqr5u4](https://x.com/sqr5u4) on X) — free, BYOK, and no root required. If it saves you time or turns your phone into a real dev workstation, **please tap ★ Star in the top-right corner** to support the project, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** to swap workflows, report bugs, and preview new builds!
+> **Enjoying `codex go`?** Built independently by [@codex-go](https://github.com/chongyangzhang92-hub) ([@sqr5u4](https://x.com/sqr5u4) on X) — free, BYOK, and no root required. If it saves you time or turns your phone into a real dev workstation, **please tap ★ Star in the top-right corner** to support the project, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** to swap workflows, report bugs, and preview new builds!
 
 **Built for everyone — Skydive-grade real-time mobile voice & background virtual screens WITHOUT requiring an official ChatGPT login.** Many mobile apps claiming "strongest mobile Skydive" simply hook into ChatGPT's official login and official realtime stream — locking out everyday users without a paid ChatGPT account. `codex go` removes that barrier completely: even a lightweight model like **DeepSeek V4.1 Flash (1214)** runs live real-time voice & isolated Android virtual screens on-device (no PC, no cloud phone, no root), while also natively supporting official ChatGPT login, Claude, Gemini, Qwen, local models, **built-in free trial credit** (no concurrency limits), on-device Codex CLI, Dot cloud-computer companion, and bundled self-compiling source (`codex-go-source`). Also ships native **iOS (SwiftUI · `.ipa`)** and **HarmonyOS NEXT (ArkTS)** editions (**Note: iOS and HarmonyOS versions do not support virtual-screen tasks yet / `iOS 和鸿蒙版本暂不支持虚拟屏任务`** — see the [Multi-Platform Download & Install Guide](#platforms)).
 
@@ -90,7 +90,7 @@ Many mobile projects claiming "strongest mobile Skydive" simply hook into **Chat
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project by codex go; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -206,7 +206,7 @@ On a compatible phone, Taobao and JD can run side by side on separate virtual sc
 
 **DeepSeek V4.1 Flash** costs **¥0.75** per million uncached input tokens, **¥0.015** per million cached input tokens and **¥3** per million output tokens, all day. Each rate is **0.75× the official off-peak rate (25% less)** or **0.375× the official peak rate (62.5% less)** for this model, based on [DeepSeek’s CNY price list](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) as of 16 December 2026. Separate tool fees are excluded. [Compare costs for your usage](https://solnext.app/model-pricing.html?lang=en).
 
-Chongyang (重阳) publishes codex go independently. The project is unaffiliated with OpenAI.
+codex go publishes codex go independently. The project is unaffiliated with OpenAI.
 
 **[Fast ARM64 download](https://dl.solnext.app/fast/)** · **[Direct ARM64](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1086-arm64.apk)** · **[GitHub ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/Sol-Next-v0.3.8-build.1086-arm64.apk)** · **[iOS ARM64 `.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa)** · **[HarmonyOS NEXT (`harmonyos/`)](harmonyos/README.md)** · **[Universal APK (legacy Build 1059, manual)](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)** · **[v0.3.8 · Build 1086](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086)** · **[Obtainium · ARM64](https://solnext.app/obtainium/codex-go.json)** · **[Interactive website](https://solnext.app/)** · **[Creator page](https://solnext.app/creator.html)** · **[Global press kit](https://solnext.app/press.html)**
 
@@ -405,7 +405,7 @@ Virtual screens run on your phone. If you connect a remote model, the provider m
 
 ## Compute grants, for the people who need them most
 
-**Dedicated compute grants are reserved for underprivileged children under 16, teachers, and students anywhere in the world.** Write in any language and tell Chongyang what you want to learn or teach: [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com).
+**Dedicated compute grants are reserved for underprivileged children under 16, teachers, and students anywhere in the world.** Write in any language and tell codex go what you want to learn or teach: [https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions).
 
 <a name="release"></a>
 
@@ -442,6 +442,6 @@ GitHub hosts the published Android source through Build 1043 plus the native [`i
 
 ## License and research
 
-© 2026 重阳 (Chongyang). The published codex go source code is licensed under the Apache License 2.0. Use, modification, distribution and commercial use are permitted under that license. Retain applicable copyright and NOTICE statements. Third-party components and the research paper retain their own licenses. [License](LICENSE) · [Notice](NOTICE)
+© 2026 codex go. The published codex go source code is licensed under the Apache License 2.0. Use, modification, distribution and commercial use are permitted under that license. Retain applicable copyright and NOTICE statements. Third-party components and the research paper retain their own licenses. [License](LICENSE) · [Notice](NOTICE)
 
-For technical and academic questions, request access to the AES-256-GCM encrypted companion paper. [Encrypted reader](https://solnext.app/paper.html) · [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com)
+For technical and academic questions, request access to the AES-256-GCM encrypted companion paper. [Encrypted reader](https://solnext.app/paper.html) · [https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions)

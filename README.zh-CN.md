@@ -13,7 +13,7 @@
 
 [下载 Android 版](https://dl.solnext.app/fast/?lang=zh) · [**iOS / 鸿蒙版下载与安装指南**](#platforms) · [观看演示](https://solnext.app/demo.html) · [**☆ 给作者点个 Star**](https://github.com/chongyangzhang92-hub/codex-go/stargazers) · [**💬 加入 X 官方交流群**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [八语媒体资料](https://solnext.app/media/codex-go-press.pdf) · [发布公告](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
 
-> **觉得 `codex go` 好用吗？** 本项目由独立开发者 [@chongyangzhang92-hub](https://github.com/chongyangzhang92-hub)（X：[@sqr5u4](https://x.com/sqr5u4)）持续维护，支持自带任意模型（BYOK）、免 Root、端侧自进化。如果它帮你省下了时间，**欢迎点一下右上角的 ★ Star 给作者点个赞**，也欢迎 **[💬 加入 X 官方用户交流群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** 或 QQ 群 **1121142613** 一起交流玩法、反馈问题、抢先体验新版本！
+> **觉得 `codex go` 好用吗？** 本项目由独立开发者 [@codex-go](https://github.com/chongyangzhang92-hub)（X：[@sqr5u4](https://x.com/sqr5u4)）持续维护，支持自带任意模型（BYOK）、免 Root、端侧自进化。如果它帮你省下了时间，**欢迎点一下右上角的 ★ Star 给作者点个赞**，也欢迎 **[💬 加入 X 官方用户交流群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** 或 QQ 群 **1121142613** 一起交流玩法、反馈问题、抢先体验新版本！
 
 **为了普惠大众，无需 ChatGPT 官方登录，也能在手机上拥有与 Skydive 一致的实时语音与后台虚拟屏操控体验。** 市面上不少自称“手机端最强 Skydive”的竞品主要依赖 ChatGPT 官方登录与官方实时协议——只要有官方账号谁都能接，反而把绝大多数普通人挡在门外。`codex go` 彻底打破门槛：**连轻量级模型 DeepSeek V4.1 Flash（1214）都能在安卓真机跑出同级实时语音与独立后台虚拟屏体验**（无电脑、无云手机、免 Root，同时原生支持 ChatGPT 官方登录、Claude / Gemini / Qwen / 本地模型与**内置免费体验额度**且不设并发限制），并集成原生 Codex CLI、Dot 云电脑主动助理与端侧自编译源码，现已覆盖 Android、原生 iOS（`.ipa`）与原生鸿蒙 NEXT 三端（**注意：iOS 和鸿蒙版本暂不支持虚拟屏任务**，详见 [多端下载与安装指南](#platforms)）。
 
@@ -223,7 +223,7 @@ Codex CLI 直接在 Android 手机上运行。说出需求，codex go 会判断�
 
 **DeepSeek V4.1 Flash**　全天同价。每百万 Token 普通输入（缓存未命中）**¥0.75**，缓存命中输入 **¥0.015**，输出 **¥3**。对照 2026 年 12 月 16 日的 [DeepSeek 官方人民币价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)，同款模型三项单价均为 **0.75× 官方空闲价（省 25%）** 或 **0.375× 官方高峰价（省 62.5%）**。单独计费的工具费用未计入。[按你的用量算一算](https://solnext.app/model-pricing.html?lang=zh)。
 
-codex go 由重阳（Chongyang）独立发行，与 OpenAI 无隶属关系。
+codex go 由codex go独立发行，与 OpenAI 无隶属关系。
 
 **[ARM64 高速下载](https://dl.solnext.app/fast/)** · **[官网直下 ARM64](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1086-arm64.apk)** · **[GitHub ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/Sol-Next-v0.3.8-build.1086-arm64.apk)** · **[iOS ARM64 `.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa)** · **[鸿蒙 NEXT (`harmonyos/`)](harmonyos/README.md)** · **[旧版通用包 1059 手动下载](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)** · **[v0.3.8 · Build 1086](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086)** · **[Obtainium · ARM64](https://solnext.app/obtainium/codex-go.json)** · **[交互官网](https://solnext.app/?lang=zh)** · **[创作者主页](https://solnext.app/creator.html)** · **[全球媒体资料包](https://solnext.app/press.html)**
 
@@ -422,7 +422,7 @@ Join the global **codex go** user & developer group chat directly on X for live 
 
 ## 公益算力资助，给最需要的人
 
-**专属算力资助，只面向全球处境困难的未满 16 岁儿童、教师和学生。** 用你习惯的语言写信给重阳，说说你想学什么、想教什么：[chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com)。
+**专属算力资助，只面向全球处境困难的未满 16 岁儿童、教师和学生。** 用你习惯的语言写信给codex go，说说你想学什么、想教什么：[https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions)。
 
 <a name="release"></a>
 
@@ -467,6 +467,6 @@ GitHub 仓库保留已公开至 Build 1043 的 Android 源码，并同步开放�
 
 ## 许可与研究
 
-© 2026 重阳（Chongyang）。已公开的 codex go 源码采用 Apache License 2.0，可依据协议使用、修改、分发和商用。请保留适用的版权与 NOTICE 声明。第三方组件和配套论文适用各自许可。 [许可协议](LICENSE) · [版权声明](NOTICE)
+© 2026 codex go。已公开的 codex go 源码采用 Apache License 2.0，可依据协议使用、修改、分发和商用。请保留适用的版权与 NOTICE 声明。第三方组件和配套论文适用各自许可。 [许可协议](LICENSE) · [版权声明](NOTICE)
 
-技术原理与学术问题，请联系作者申请阅读 AES-256-GCM 加密论文。[加密阅读页](https://solnext.app/paper.html) · [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com)
+技术原理与学术问题，请联系作者申请阅读 AES-256-GCM 加密论文。[加密阅读页](https://solnext.app/paper.html) · [https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions)

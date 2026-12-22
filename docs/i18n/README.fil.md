@@ -71,7 +71,7 @@
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project by codex go; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -142,7 +142,7 @@
 
 <p>Puwedeng i-activate ng bago at dati nang account ang mga naka-host na modelo. Manu-manong sinusuri ang bawat top-up. Walang awtomatikong pag-renew. Puwede ring magtakda ng sariling modelo sa CC Switch.</p>
 
-<p><sub>Ang bagong pangalan ng app ay codex go at ang gamit nito ay ang icon ng Codex. Pareho pa rin ang pangalan ng package at ang lagda. Independiyente itong inilalathala ni Chongyang. Independiyenteng proyekto ito na walang kaugnayan sa OpenAI. Maaaring kailanganin ng modelo ang internet at API key.</sub></p>
+<p><sub>Ang bagong pangalan ng app ay codex go at ang gamit nito ay ang icon ng Codex. Pareho pa rin ang pangalan ng package at ang lagda. Independiyente itong inilalathala ni codex go. Independiyenteng proyekto ito na walang kaugnayan sa OpenAI. Maaaring kailanganin ng modelo ang internet at API key.</sub></p>
 
 <p align="center"><a href="https://dl.solnext.app/fast/">I-download · Android 0.3.8 · ARM64</a>　·　<a href="https://solnext.app/demo.html">Mga demo ng dating bersyon</a></p>
 

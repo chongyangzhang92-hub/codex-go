@@ -1,4 +1,4 @@
-// Copyright (c) 2026 重阳 (Chongyang) — Sol Next Project
+// Copyright (c) 2026 codex go — Sol Next Project
 // Licensed under the Apache License, Version 2.0 (see LICENSE and NOTICE).
 
 //! codex go (`ai.sol.next`) — Zero-Dependency Rust 2024 CLI & Stdio MCP Core.

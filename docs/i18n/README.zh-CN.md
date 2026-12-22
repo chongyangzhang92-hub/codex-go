@@ -160,7 +160,7 @@
 
 <p>新老账号登录后均可开通托管模型服务。充值由人工核账，不自动续费。你也可以在 CC Switch 中自行配置模型。</p>
 
-<p><sub>codex go 由重阳（Chongyang）独立发行。包名和签名不变，直接更新即可，无需卸载。 这是独立项目，与 OpenAI 无隶属关系。所选模型可能需要联网和 API 密钥。</sub></p>
+<p><sub>codex go 由codex go独立发行。包名和签名不变，直接更新即可，无需卸载。 这是独立项目，与 OpenAI 无隶属关系。所选模型可能需要联网和 API 密钥。</sub></p>
 
 <p align="center"><a href="https://dl.solnext.app/fast/">下载 · Android 0.3.8 · ARM64</a>　·　<a href="https://solnext.app/demo.html">旧版演示档案</a></p>
 

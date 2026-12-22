@@ -39,7 +39,7 @@ android {
         val lanEngineUrl = ""
         val publicEngineUrl = ""
         val updateRepo = providers.gradleProperty("solUpdateRepo")
-            .orElse(if (solPublicEdition) "chongyangzhang92-hub/Sol-Next" else "chongyangzhang92-hub/sol-android-releases").get().trim()
+            .orElse(if (solPublicEdition) "chongyangzhang92-hub/Sol-Next" else "codex-go/sol-android-releases").get().trim()
         // Unified China High-Speed OTA Mirror enabled for BOTH Public AND Private Editions!
         val updateVpsMirror = "https://webui.67-230-181-51.sslip.io/assets/sol-updates/"
         val updateFallbackJson = if (solPublicEdition) {

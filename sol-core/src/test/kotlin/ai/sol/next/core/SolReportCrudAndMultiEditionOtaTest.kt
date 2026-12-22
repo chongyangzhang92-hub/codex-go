@@ -170,7 +170,7 @@ class SolReportCrudAndMultiEditionOtaTest {
                 currentVersion = "9.0.6",
                 vpsMirrorPrefix = "",
                 apiBaseUrl = base,
-                repo = "chongyangzhang92-hub/rate-limited",
+                repo = "codex-go/rate-limited",
                 isPublicEdition = true,
                 preferredAbi = "x86_64",
                 legacyOtaJsonUrl = "$base/structured-latest.json",

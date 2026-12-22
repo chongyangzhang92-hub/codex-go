@@ -1,8 +1,8 @@
 # codex go for Android · v0.3.8 · Build 1083
 
-codex go runs Codex CLI on your Android phone and uses virtual screens to work in apps. Watch each step or take over. Published independently by codex go, with no affiliation with OpenAI. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged. Models can run on a configured server or use an online provider.
+codex go runs Codex CLI on your Android phone and uses virtual screens to work in apps. Watch each step or take over. Published independently by Chongyang, with no affiliation with OpenAI. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged. Models can run on a configured server or use an online provider.
 
-codex go 把 Codex 搬进手机，并加入虚拟屏任务能力。Codex CLI 在安卓手机本机运行，你能看到应用操作过程，随时接手。由codex go独立发行，与 OpenAI 无隶属关系。包名 ai.sol.next、应用签名和域名 solnext.app 保持不变。模型推理由所配置的服务提供。
+codex go 把 Codex 搬进手机，并加入虚拟屏任务能力。Codex CLI 在安卓手机本机运行，你能看到应用操作过程，随时接手。由 codex go 独立发行，与 OpenAI 无隶属关系。包名 ai.sol.next、应用签名和域名 solnext.app 保持不变。模型推理由所配置的服务提供。
 
 After each virtual screen action, the next frame wakes the task. Build 1064 also improved handling of stalled tasks and helped locate controls on crowded pages. Describe the task. codex go runs Codex CLI on your phone and opens a virtual screen when it needs to use an app. You can also make and answer calls with AI or ask questions from a floating window while sharing your screen. In Build 1066, all users can opt in to the hosted model service after signing in with a new or existing account. Each top-up is verified manually. There is no automatic renewal. You can still use your own models through CC Switch.
 
@@ -34,7 +34,7 @@ codex go includes Dot — a complete recreation of the proactive ChatGPT Dot / M
 - Bring Your Own Model (BYOK): switch freely between DeepSeek Flash, OpenAI, Anthropic Claude, Gemini, OpenRouter, or custom endpoints via CC Switch (no vendor lock-in).
 - Cloud + on-device synergy: pairs cloud-computer tasks with on-device Codex CLI and background Android virtual screens (Skydive-class).
 - Live real-device photo: https://solnext.app/media/v038/codex-go-dot-muse-handheld.jpg
-- Independent open-source project by codex go; unaffiliated with OpenAI.
+- Independent open-source project by Chongyang; unaffiliated with OpenAI.
 
 ## Install
 

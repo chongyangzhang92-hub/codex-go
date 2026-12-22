@@ -618,7 +618,7 @@ object SolSharePosterEngine {
             subY += 36f
         }
 
-        val urlText = "codex-go.github.io/Sol-Next"
+        val urlText = "chongyangzhang92-hub.github.io/Sol-Next"
         val urlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
             textSize = 21f

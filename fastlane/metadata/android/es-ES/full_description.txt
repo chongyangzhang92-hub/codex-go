@@ -4,6 +4,6 @@ Pide a codex go que compare dos tiendas y distinga el precio de una tarjeta grá
 
 Inicia sesión, concede los permisos necesarios y elige un modelo. Puedes conservar tu proveedor o activar el servicio de modelos de la aplicación. Algunos modelos necesitan conexión a Internet y pueden generar costes. Las recargas se verifican manualmente y no se renuevan automáticamente.
 
-codex go distribuye esta aplicación de forma independiente, sin afiliación a OpenAI.
+Chongyang distribuye esta aplicación de forma independiente, sin afiliación a OpenAI.
 
 https://solnext.app/

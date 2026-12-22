@@ -41,7 +41,7 @@
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by codex go; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -205,7 +205,7 @@ The public repository includes the Android source through Build 1043 under Apach
 
 [Website](https://solnext.app/) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [Press room](https://solnext.app/press.html) · [Release · 0.3.8](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086) · [Source](https://github.com/chongyangzhang92-hub/codex-go) · [English guide](guides/v037-en.md) · [中文指南](guides/v037.md)
 
-For interviews and original assets, contact [codex go](https://github.com/chongyangzhang92-hub/codex-go/discussions) with your outlet, subject and deadline.
+For interviews and original assets, contact [Chongyang](mailto:chongyangzhang92@gmail.com) with your outlet, subject and deadline.
 
 ## Distribution · Android 0.3.8 (Build 1086)
 
@@ -232,13 +232,13 @@ Choose a channel, disclose your connection to the project and label earlier reco
 
 [Watch an early demo of Sol Next comparing GPU prices on Taobao (v0.3.0).](https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/i18n/README.en.md#live-demos)
 
-“Check both stores. Which price is for the graphics card alone?” codex go runs Codex CLI on Android. On compatible phones you can watch both searches on separate virtual screens, add a condition or take over one to sign in. Look for the new Codex icon. codex go publishes the app independently of OpenAI. Model access may require internet and an API key.
+“Check both stores. Which price is for the graphics card alone?” codex go runs Codex CLI on Android. On compatible phones you can watch both searches on separate virtual screens, add a condition or take over one to sign in. Look for the new Codex icon. Chongyang publishes the app independently of OpenAI. Model access may require internet and an API key.
 
 ### 简体中文
 
 [看看早期版本（v0.3.0）如何在淘宝上比较显卡价格。](https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/i18n/README.zh-CN.md#live-demos)
 
-“帮我查两家店，分清单卡价和整机价。” codex go 在安卓手机本机运行 Codex CLI。兼容手机上可以在两块虚拟屏里同时查，随时补充条件或接手登录。更新后请认准 Codex 图标，原用户无需卸载。codex go独立发行，与 OpenAI 无隶属关系。模型可能需要联网和 API 密钥。
+“帮我查两家店，分清单卡价和整机价。” codex go 在安卓手机本机运行 Codex CLI。兼容手机上可以在两块虚拟屏里同时查，随时补充条件或接手登录。更新后请认准 Codex 图标，原用户无需卸载。codex go 独立发行，与 OpenAI 无隶属关系。模型可能需要联网和 API 密钥。
 
 ### 日本語
 
@@ -254,7 +254,7 @@ Choose a channel, disclose your connection to the project and label earlier reco
 
 **codex go** · 안드로이드 휴대폰에서 직접 실행하는 Codex CLI
 
-원하는 작업을 평소 쓰는 말로 알려 주세요. 지원 기기에서는 여러 가상 화면에서 동시에 진행되는 작업을 확인하고 원하는 화면만 직접 조작할 수 있습니다. codex go가 독립적으로 배포하며 OpenAI와 제휴 관계가 없습니다. 모델에 따라 인터넷 연결이나 API 키가 필요할 수 있습니다. [↗ 한국어](i18n/README.ko.md)
+원하는 작업을 평소 쓰는 말로 알려 주세요. 지원 기기에서는 여러 가상 화면에서 동시에 진행되는 작업을 확인하고 원하는 화면만 직접 조작할 수 있습니다. Chongyang이 독립적으로 배포하며 OpenAI와 제휴 관계가 없습니다. 모델에 따라 인터넷 연결이나 API 키가 필요할 수 있습니다. [↗ 한국어](i18n/README.ko.md)
 
 ### Español
 
@@ -262,7 +262,7 @@ Choose a channel, disclose your connection to the project and label earlier reco
 
 **codex go** · Codex CLI se ejecuta directamente en tu teléfono Android
 
-Describe la tarea con tus propias palabras. En teléfonos compatibles, puedes seguir varias tareas a la vez en pantallas virtuales separadas y tomar el control de cualquiera de ellas. codex go publica la aplicación de forma independiente, sin afiliación a OpenAI. El modelo puede requerir conexión a internet y una clave de API. [↗ Español](i18n/README.es.md)
+Describe la tarea con tus propias palabras. En teléfonos compatibles, puedes seguir varias tareas a la vez en pantallas virtuales separadas y tomar el control de cualquiera de ellas. Chongyang publica la aplicación de forma independiente, sin afiliación a OpenAI. El modelo puede requerir conexión a internet y una clave de API. [↗ Español](i18n/README.es.md)
 
 ### Deutsch
 
@@ -270,7 +270,7 @@ Describe la tarea con tus propias palabras. En teléfonos compatibles, puedes se
 
 **codex go** · Codex CLI läuft direkt auf deinem Android-Smartphone
 
-Beschreibe die Aufgabe in deinen eigenen Worten. Auf kompatiblen Geräten kannst du mehrere Aufgaben parallel auf virtuellen Bildschirmen verfolgen und jederzeit selbst eingreifen. codex go veröffentlicht die App unabhängig von OpenAI. Je nach Modell brauchst du Internetzugang und einen API-Schlüssel. [↗ Deutsch](i18n/README.de.md)
+Beschreibe die Aufgabe in deinen eigenen Worten. Auf kompatiblen Geräten kannst du mehrere Aufgaben parallel auf virtuellen Bildschirmen verfolgen und jederzeit selbst eingreifen. Chongyang veröffentlicht die App unabhängig von OpenAI. Je nach Modell brauchst du Internetzugang und einen API-Schlüssel. [↗ Deutsch](i18n/README.de.md)
 
 ### Français
 
@@ -278,7 +278,7 @@ Beschreibe die Aufgabe in deinen eigenen Worten. Auf kompatiblen Geräten kannst
 
 **codex go** · Codex CLI s’exécute directement sur votre téléphone Android
 
-Décrivez votre demande avec vos propres mots. Sur les appareils compatibles, suivez plusieurs tâches en parallèle sur des écrans virtuels distincts et reprenez la main sur celui de votre choix. codex go publie l’application de façon indépendante, sans affiliation à OpenAI. Selon le modèle, une connexion Internet et une clé API peuvent être nécessaires. [↗ Français](i18n/README.fr.md)
+Décrivez votre demande avec vos propres mots. Sur les appareils compatibles, suivez plusieurs tâches en parallèle sur des écrans virtuels distincts et reprenez la main sur celui de votre choix. Chongyang publie l’application de façon indépendante, sans affiliation à OpenAI. Selon le modèle, une connexion Internet et une clé API peuvent être nécessaires. [↗ Français](i18n/README.fr.md)
 
 ### العربية
 
@@ -286,7 +286,7 @@ Décrivez votre demande avec vos propres mots. Sur les appareils compatibles, su
 
 **codex go** · شغّل Codex CLI على هاتف أندرويد مباشرةً
 
-صف ما تحتاج إليه بكلماتك. على الأجهزة المتوافقة يمكنك متابعة مهام متزامنة على شاشات افتراضية منفصلة وتولّي التحكم في أي منها. ينشره codex go بشكل مستقل عن OpenAI. قد يتطلب النموذج اتصالاً بالإنترنت ومفتاح API. [↗ العربية](i18n/README.ar.md)
+صف ما تحتاج إليه بكلماتك. على الأجهزة المتوافقة يمكنك متابعة مهام متزامنة على شاشات افتراضية منفصلة وتولّي التحكم في أي منها. ينشره Chongyang بشكل مستقل عن OpenAI. قد يتطلب النموذج اتصالاً بالإنترنت ومفتاح API. [↗ العربية](i18n/README.ar.md)
 
 ### Русский
 
@@ -294,7 +294,7 @@ Décrivez votre demande avec vos propres mots. Sur les appareils compatibles, su
 
 **codex go** · Codex CLI работает прямо на вашем Android-смартфоне
 
-Опишите задачу своими словами. На совместимых устройствах можно следить за несколькими задачами на отдельных виртуальных экранах одновременно и в любой момент взять управление нужным экраном на себя. Независимый издатель codex go не связан с OpenAI. Для работы модели могут понадобиться интернет и ключ API. [↗ Русский](i18n/README.ru.md)
+Опишите задачу своими словами. На совместимых устройствах можно следить за несколькими задачами на отдельных виртуальных экранах одновременно и в любой момент взять управление нужным экраном на себя. Независимый издатель Chongyang не связан с OpenAI. Для работы модели могут понадобиться интернет и ключ API. [↗ Русский](i18n/README.ru.md)
 
 ### Português
 
@@ -302,7 +302,7 @@ Décrivez votre demande avec vos propres mots. Sur les appareils compatibles, su
 
 **codex go** · O Codex CLI roda diretamente no seu celular Android
 
-Descreva a tarefa com suas palavras. Em aparelhos compatíveis, acompanhe várias tarefas ao mesmo tempo em telas virtuais separadas e assuma o controle de qualquer uma delas. codex go publica o aplicativo de forma independente, sem vínculo com a OpenAI. O modelo pode exigir acesso à internet e uma chave de API. [↗ Português](i18n/README.pt.md)
+Descreva a tarefa com suas palavras. Em aparelhos compatíveis, acompanhe várias tarefas ao mesmo tempo em telas virtuais separadas e assuma o controle de qualquer uma delas. Chongyang publica o aplicativo de forma independente, sem vínculo com a OpenAI. O modelo pode exigir acesso à internet e uma chave de API. [↗ Português](i18n/README.pt.md)
 
 ### Bahasa Indonesia
 
@@ -310,7 +310,7 @@ Descreva a tarefa com suas palavras. Em aparelhos compatíveis, acompanhe vária
 
 **codex go** · Codex CLI berjalan langsung di ponsel Android Anda
 
-Jelaskan tugas dengan kata-kata Anda sendiri. Di ponsel yang mendukung, pantau beberapa tugas sekaligus di layar virtual terpisah dan ambil alih layar mana pun saat dibutuhkan. codex go menerbitkannya secara independen tanpa afiliasi dengan OpenAI. Model mungkin memerlukan internet dan kunci API. [↗ Bahasa Indonesia](i18n/README.id.md)
+Jelaskan tugas dengan kata-kata Anda sendiri. Di ponsel yang mendukung, pantau beberapa tugas sekaligus di layar virtual terpisah dan ambil alih layar mana pun saat dibutuhkan. Chongyang menerbitkannya secara independen tanpa afiliasi dengan OpenAI. Model mungkin memerlukan internet dan kunci API. [↗ Bahasa Indonesia](i18n/README.id.md)
 
 ### हिन्दी
 
@@ -318,7 +318,7 @@ Jelaskan tugas dengan kata-kata Anda sendiri. Di ponsel yang mendukung, pantau b
 
 **codex go** · Codex CLI सीधे आपके Android फ़ोन पर चलता है
 
-अपने शब्दों में बताइए कि आप क्या करना चाहते हैं। संगत फ़ोन पर अलग-अलग वर्चुअल स्क्रीन में कई काम एक साथ होते देखिए और ज़रूरत पड़ने पर किसी भी स्क्रीन का नियंत्रण अपने हाथ में लीजिए। codex go इसे OpenAI से स्वतंत्र रूप से प्रकाशित करते हैं। मॉडल के लिए इंटरनेट और API कुंजी की ज़रूरत पड़ सकती है। [↗ हिन्दी](i18n/README.hi.md)
+अपने शब्दों में बताइए कि आप क्या करना चाहते हैं। संगत फ़ोन पर अलग-अलग वर्चुअल स्क्रीन में कई काम एक साथ होते देखिए और ज़रूरत पड़ने पर किसी भी स्क्रीन का नियंत्रण अपने हाथ में लीजिए। Chongyang इसे OpenAI से स्वतंत्र रूप से प्रकाशित करते हैं। मॉडल के लिए इंटरनेट और API कुंजी की ज़रूरत पड़ सकती है। [↗ हिन्दी](i18n/README.hi.md)
 
 ## Historical materials
 

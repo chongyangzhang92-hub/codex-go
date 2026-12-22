@@ -18,7 +18,7 @@
       sign:"Install on Android 10 or later. Sign in or create an account. Follow the prompts to grant the permissions your task needs.",
       models:"In Models, choose Profiles. Add your own model or activate the hosted service and select Use for chat. Usage may incur fees.",
       price:"Model pricing",send:"Paste a task into a new chat. You can watch the virtual screens and take over at any time.",
-      publisher:"Independently published by codex go. No affiliation with OpenAI. The public source covers earlier releases."
+      publisher:"Independently published by Chongyang. No affiliation with OpenAI. The public source covers earlier releases."
     },
     zh: {
       lang:"语言",title:"在安卓手机上试试 codex go",download:"下载",headline:"两个应用，",accent:"一句话安排。",
@@ -36,7 +36,7 @@
       sign:"在 Android 10 或更高版本上安装。注册或登录后，按引导授权任务所需的权限。",
       models:"打开侧栏「模型设置」里的「模型配置」。可以添加自己的模型，也可以开通模型服务，选择「用于对话」并确认。使用模型可能产生费用。",
       price:"查看模型价格",send:"新建聊天并粘贴任务。用到虚拟屏时，你可以查看执行过程，随时接管。",
-      publisher:"由codex go独立发行，与 OpenAI 无隶属关系。公开源码对应早期版本。"
+      publisher:"由 codex go 独立发行，与 OpenAI 无隶属关系。公开源码对应早期版本。"
     },
     ja: {
       lang:"言語",title:"Android で codex go を試す",download:"ダウンロード",headline:"2つのアプリに、",accent:"ひとことで。",
@@ -90,7 +90,7 @@
       sign:"Instala la app en Android 10 o posterior. Inicia sesión o crea una cuenta y concede los permisos que necesite tu tarea.",
       models:"En Modelos, abre Perfiles. Añade tu propio modelo o activa el servicio y selecciona Usar en el chat. Pueden aplicarse cargos por uso.",
       price:"Precios de los modelos (en inglés)",send:"Pega la tarea en un chat nuevo. Puedes observar las pantallas virtuales y tomar el control cuando quieras.",
-      publisher:"codex go publica codex go de forma independiente, sin afiliación con OpenAI. El código público corresponde a versiones anteriores."
+      publisher:"Chongyang publica codex go de forma independiente, sin afiliación con OpenAI. El código público corresponde a versiones anteriores."
     },
     pt: {
       lang:"Idioma",title:"Experimente o codex go no Android",download:"Baixar",headline:"Dois apps.",accent:"Um só pedido.",
@@ -108,7 +108,7 @@
       sign:"Instale o app no Android 10 ou superior. Entre na sua conta ou cadastre-se e autorize as permissões necessárias para a tarefa.",
       models:"Em Modelos, abra Perfis. Adicione o seu modelo ou ative o serviço e escolha Usar no chat. O uso pode gerar cobranças.",
       price:"Preços dos modelos (em inglês)",send:"Cole a tarefa em um novo chat. Você pode acompanhar as telas virtuais e assumir o controle a qualquer momento.",
-      publisher:"Publicado de forma independente por codex go, sem vínculo com a OpenAI. O código público corresponde a versões anteriores."
+      publisher:"Publicado de forma independente por Chongyang, sem vínculo com a OpenAI. O código público corresponde a versões anteriores."
     }
   };
 

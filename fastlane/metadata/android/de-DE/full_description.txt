@@ -4,6 +4,6 @@ Bitte codex go, die Angebote zweier Shops zu vergleichen und Preise für einzeln
 
 Melde dich an, erteile die nötigen Berechtigungen und wähle ein Modell. Du kannst deinen Anbieter behalten oder den integrierten Modelldienst aktivieren. Manche Modelle benötigen Internetzugang und können Kosten verursachen. Aufladungen werden manuell geprüft und verlängern sich nicht automatisch.
 
-codex go veröffentlicht die App unabhängig von OpenAI.
+Chongyang veröffentlicht die App unabhängig von OpenAI.
 
 https://solnext.app/

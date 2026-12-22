@@ -187,9 +187,9 @@ object SolSocialSquareClient {
         return listOf(
             SocialPost(
                 id = "seed_sol_welcome",
-                authorUid = "uid_codex_go",
-                authorName = "codex go · Sol 创作者",
-                authorHandle = "@codex go",
+                authorUid = "uid_chongyang",
+                authorName = "Chongyang · Sol 创作者",
+                authorHandle = "@chongyang",
                 authorBio = "Building Sol Next — Open-Source Android Native Agent OS",
                 authorVerified = true,
                 authorBadge = "官方",

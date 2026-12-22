@@ -17,7 +17,7 @@ Build 1066 requires sign-in. Choose which device permissions to grant and which 
 **Application:** Sol Next (`ai.sol.next`)  
 **Version Covered:** v0.3.3 (Build 1014) and subsequent releases, including v0.3.7 (Build 1043)
 **Developer / Data Controller:** codex go  
-**Contact Email:** [https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions)  
+**Contact Email:** [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com)  
 **Public Privacy Policy URL:** https://solnext.app/privacy.html
 
 ---
@@ -98,7 +98,7 @@ Every permission in Sol Next is requested just-in-time for the specific feature 
 - **Server-Side Account Deletion (`DELETE /v1/auth/account`):** If you created an optional cloud account, you may permanently delete your account and all associated server-side data at any time via:
   1. **In-App:** Open Sol Next → **Settings → Account → Delete Account** (triggers an authenticated `DELETE /v1/auth/account` request).
   2. **Authenticated API Call:** Send an authenticated `DELETE /v1/auth/account` request using your active account bearer token to immediately purge your account profile, auth sessions, and credit ledger.
-  3. **Email Request:** Email [https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions) with the subject `Account Deletion Request — Sol Next` from your registered address.
+  3. **Email Request:** Email [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com) with the subject `Account Deletion Request — Sol Next` from your registered address.
 
 Account deletion via `DELETE /v1/auth/account` is executed immediately upon verification (and within 30 days maximum for any manual email request). No personal identifiers are retained after deletion except where strictly required by mandatory law.
 
@@ -119,7 +119,7 @@ Regardless of where you live — including the **European Economic Area (EEA)**,
 ## 8. Children's Privacy & Public-Welfare Compute Grants
 
 Sol Next does not knowingly collect personal data from children under 13 (or the applicable age of digital consent in your jurisdiction, such as 16 in certain EEA member states) without verifiable parental or guardian consent.  
-For our global public-welfare compute grant program supporting underprivileged children under 16, teachers, and students worldwide, applications submitted by a parent, guardian, or teacher to `https://solnext.app` are used solely to review and provision the grant and are never shared or used for marketing.
+For our global public-welfare compute grant program supporting underprivileged children under 16, teachers, and students worldwide, applications submitted by a parent, guardian, or teacher to `chongyangzhang92@gmail.com` are used solely to review and provision the grant and are never shared or used for marketing.
 
 ---
 
@@ -139,7 +139,7 @@ If we make material updates to this Privacy Policy, we will update the "Last Upd
 For privacy questions, security reports, GDPR/APPI/CCPA requests, or deletion assistance, contact:
 
 - **Developer:** codex go
-- **Email:** [https://solnext.app](https://github.com/chongyangzhang92-hub/codex-go/discussions)
+- **Email:** [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com)
 - **Repository:** https://github.com/chongyangzhang92-hub/codex-go
 
 

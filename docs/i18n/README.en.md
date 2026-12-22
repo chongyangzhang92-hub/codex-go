@@ -87,7 +87,7 @@ Many mobile projects claiming "strongest mobile Skydive" simply hook into **Chat
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by codex go; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -158,7 +158,7 @@ Many mobile projects claiming "strongest mobile Skydive" simply hook into **Chat
 
 <p>New and existing accounts can opt into hosted models. Top-ups are verified manually, with no automatic renewal. You can also use your own models through CC Switch.</p>
 
-<p><sub>The app is now called codex go and uses the Codex icon. Its package name and signing identity are unchanged. codex go publishes it independently of OpenAI. Your model may require internet access and an API key.</sub></p>
+<p><sub>The app is now called codex go and uses the Codex icon. Its package name and signing identity are unchanged. Chongyang publishes it independently of OpenAI. Your model may require internet access and an API key.</sub></p>
 
 <p align="center"><a href="https://dl.solnext.app/fast/">Download · Android 0.3.8 · ARM64</a>　·　<a href="https://solnext.app/demo.html">Earlier demos</a></p>
 

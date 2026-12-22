@@ -142,7 +142,7 @@ class SolEcosystemPrivacyAndTokenTest {
         val card = SolSocialSquareClient.BumpFriendCard(
             uid = "sol_u12345",
             displayName = "codex go",
-            handle = "@codex go",
+            handle = "@chongyang",
             bio = "Sol Next Creator",
             featuredPluginId = "dev.sol.quad-price-hunter",
             featuredPluginName = "四屏比价猎手",
@@ -153,7 +153,7 @@ class SolEcosystemPrivacyAndTokenTest {
         assertNotNull(parsed)
         assertEquals("sol_u12345", parsed!!.uid)
         assertEquals("codex go", parsed.displayName)
-        assertEquals("@codex go", parsed.handle)
+        assertEquals("@chongyang", parsed.handle)
         assertEquals("nfc", parsed.via)
 
         val tags = SolSocialSquareClient.extractHashtags("Check out #SolNext and #开源插件 today!")

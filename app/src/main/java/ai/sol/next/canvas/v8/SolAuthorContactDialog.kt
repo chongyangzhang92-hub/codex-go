@@ -99,7 +99,7 @@ fun SolAuthorContactDialog(
         SolLanguage.AR -> "تواصل مع المؤلف · القنوات العالمية"
         else -> "Contact Author · Global & Direct"
     }
-    val subtitle = if (isZh) "codex go · 欢迎全球用户反馈建议、Bug 或商务合作" else "codex go · Global feedback, bug reports & collaborations welcome"
+    val subtitle = if (isZh) "codex go · 欢迎全球用户反馈建议、Bug 或商务合作" else "Chongyang · Global feedback, bug reports & collaborations welcome"
     val saveQrLabel = when (lang) {
         SolLanguage.ZH_CN -> "保存微信二维码"
         SolLanguage.ZH_TW -> "儲存微信二維碼"
@@ -206,7 +206,7 @@ fun SolAuthorContactDialog(
                     )
                     ContactPillRow(
                         palette = palette,
-                        label = "GitHub: @codex-go",
+                        label = "GitHub: @chongyangzhang92-hub",
                         actionLabel = if (isZh) "打开" else "Open",
                         onTapBody = {
                             copyAndToast("sol_gh", AUTHOR_GITHUB_URL, if (isZh) "已复制 GitHub 主页链接" else "Copied GitHub URL")
@@ -231,10 +231,10 @@ fun SolAuthorContactDialog(
                     // China Domestic Channels (RedNote + WeChat QR)
                     ContactPillRow(
                         palette = palette,
-                        label = if (isZh) "官方网站：https://solnext.app" else "Website: https://solnext.app",
+                        label = if (isZh) "小红书 (RedNote)：871348474" else "RedNote (Xiaohongshu): 871348474",
                         actionLabel = if (isZh) "复制" else "Copy",
-                        onTapBody = { copyAndToast("sol_xhs", "https://solnext.app", i18n.contactCopiedToast) },
-                        onTapAction = { copyAndToast("sol_xhs", "https://solnext.app", i18n.contactCopiedToast) },
+                        onTapBody = { copyAndToast("sol_xhs", "871348474", i18n.contactCopiedToast) },
+                        onTapAction = { copyAndToast("sol_xhs", "871348474", i18n.contactCopiedToast) },
                     )
 
                     Box(
@@ -248,7 +248,7 @@ fun SolAuthorContactDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.ic_launcher_orbit_fg),
+                            painter = painterResource(R.drawable.sol_author_wechat_qr),
                             contentDescription = "WeChat QR",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -392,13 +392,13 @@ private fun ContactPillRow(
     }
 }
 
-const val AUTHOR_EMAIL = "https://solnext.app"
+const val AUTHOR_EMAIL = "chongyangzhang92@gmail.com"
 const val AUTHOR_GITHUB_URL = "https://github.com/chongyangzhang92-hub"
 const val AUTHOR_DISCUSSIONS_URL = "https://github.com/chongyangzhang92-hub/codex-go/discussions"
 const val AUTHOR_WEBSITE_URL = "https://solnext.app/"
 
 private fun saveAuthorQrToGallery(context: Context): Boolean = runCatching {
-    val bmp = BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_orbit_fg) ?: return@runCatching false
+    val bmp = BitmapFactory.decodeResource(context.resources, R.drawable.sol_author_wechat_qr) ?: return@runCatching false
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "SolNext_Author_WeChat_QR.jpg")
         put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")

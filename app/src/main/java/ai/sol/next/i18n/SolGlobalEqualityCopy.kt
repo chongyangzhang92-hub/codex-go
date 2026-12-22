@@ -178,7 +178,7 @@ object SolGlobalEqualityCopy {
             """.trimIndent()
         } else {
             """
-            Hello codex go,
+            Hello Chongyang,
             
             I would like to apply for a Sol Next Public-Welfare Compute Grant.
             - Applicant Category: $groupLabel

@@ -19,7 +19,7 @@
 
 源代码和实现文档适用 Apache-2.0。独立归档的研究论文继续适用其原有版权与访问条件。如您对底层技术原理、工程方法与学术评测感兴趣，欢迎前往加密论文阅览室查阅：
 - **在线加密阅览室**：[https://solnext.app/paper.html](https://solnext.app/paper.html)
-- **申请阅读密码**：请联系原作者 **codex go**（`https://solnext.app` 或 [GitHub Discussions](https://github.com/chongyangzhang92-hub/codex-go/discussions)）
+- **申请阅读密码**：请联系原作者 **codex go**（`chongyangzhang92@gmail.com` 或 [GitHub Discussions](https://github.com/chongyangzhang92-hub/codex-go/discussions)）
 
 ## 许可协议与安全审计说明
 

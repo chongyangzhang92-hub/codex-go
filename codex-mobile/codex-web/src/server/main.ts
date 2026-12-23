@@ -67,6 +67,12 @@ type MainToRendererMessage =
       args: unknown[];
     }
   | {
+      type: "ipc-main-post-message";
+      channel: string;
+      message: unknown;
+      portIds: string[];
+    }
+  | {
       type: "ipc-renderer-invoke-result";
       requestId: string;
       ok: true;
@@ -117,9 +123,16 @@ type MessagePortListener = (...args: unknown[]) => void;
 
 type BridgedMessagePort = {
   close: () => void;
+  off?: (event: string, listener: MessagePortListener) => unknown;
   on: (event: string, listener: MessagePortListener) => unknown;
-  postMessage: (message: unknown) => void;
+  once?: (event: string, listener: MessagePortListener) => unknown;
+  postMessage: (message: unknown, transfer?: BridgedMessagePort[]) => void;
   start: () => void;
+};
+
+type SocketPortBinding = {
+  receiveMessage: (data: unknown) => void;
+  disconnect: () => void;
 };
 
 class WebSocketMessagePort implements BridgedMessagePort {
@@ -261,6 +274,12 @@ type IpcMainBridgeState = {
   sendToRenderer?: (
     webContentsId: number,
     message: MainToRendererMessage,
+  ) => void;
+  postMessageToRenderer?: (
+    webContentsId: number,
+    channel: string,
+    message: unknown,
+    ports: BridgedMessagePort[],
   ) => void;
   handleRendererInvoke?: (
     channel: string,
@@ -522,7 +541,13 @@ async function startIpcBridgeServer(options: ServerOptions): Promise<void> {
   const bridgeState = getIpcMainBridgeState();
   const transport = process.env.SOL_MOBILE === "1" ? openMobileTransport() : await openDesktopTransport();
   const websocketServer = transport.websocketServer;
-  const rendererSockets = new Map<number, WebSocket>();
+  const rendererSockets = new Map<
+    number,
+    {
+      socket: WebSocket;
+      messagePorts: Map<string, SocketPortBinding>;
+    }
+  >();
 
   const rendererWindowFactory = new Promise<() => Promise<RendererWindow>>(
     (resolve) => {
@@ -531,7 +556,7 @@ async function startIpcBridgeServer(options: ServerOptions): Promise<void> {
   );
   rendererWindowFactory.then(() => console.log("SOL_WINDOW_READY"));
   const emitToSocket = (webContentsId: number, message: MainToRendererMessage): void => {
-    const socket = rendererSockets.get(webContentsId);
+    const socket = rendererSockets.get(webContentsId)?.socket;
     if (socket?.readyState === 1) {
       socket.send(JSON.stringify(message));
     }
@@ -547,9 +572,76 @@ async function startIpcBridgeServer(options: ServerOptions): Promise<void> {
     }
     emitToSocket(webContentsId, message);
   };
+  bridgeState.postMessageToRenderer = (
+    webContentsId,
+    channel,
+    message,
+    ports,
+  ): void => {
+    const entry = rendererSockets.get(webContentsId);
+    if (!entry || entry.socket.readyState !== 1) {
+      for (const port of ports) {
+        port.close();
+      }
+      return;
+    }
+    const { socket, messagePorts } = entry;
+    const portIds: string[] = [];
+    for (const port of ports) {
+      const portId = `main_port_${randomUUID()}`;
+      portIds.push(portId);
+      let closed = false;
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        messagePorts.delete(portId);
+      };
+      messagePorts.set(portId, {
+        receiveMessage: (data) => {
+          if (!closed) {
+            port.postMessage(data);
+          }
+        },
+        disconnect: () => {
+          if (closed) return;
+          cleanup();
+          port.close();
+        },
+      });
+      port.on("message", (event: unknown) => {
+        if (closed || socket.readyState !== 1) return;
+        const data = (event as { data?: unknown })?.data;
+        bridgeState.sendToRenderer?.(webContentsId, {
+          type: "message-port-message",
+          portId,
+          data,
+        });
+      });
+      port.on("close", () => {
+        if (closed) return;
+        cleanup();
+        if (socket.readyState === 1) {
+          bridgeState.sendToRenderer?.(webContentsId, {
+            type: "message-port-close",
+            portId,
+          });
+        }
+      });
+    }
+    bridgeState.sendToRenderer?.(webContentsId, {
+      type: "ipc-main-post-message",
+      channel,
+      message,
+      portIds,
+    });
+    for (const port of ports) {
+      port.start();
+    }
+  };
 
   websocketServer.on("connection", (socket) => {
     let rendererWindow: RendererWindow | undefined;
+    const messagePorts = new Map<string, SocketPortBinding>();
     // Each tab is a real registered app view, with its own IPC client and ownership.
     const rendererReady = rendererWindowFactory
       .then(async (createWindow) => {
@@ -560,7 +652,7 @@ async function startIpcBridgeServer(options: ServerOptions): Promise<void> {
           return undefined;
         }
         rendererWindow = window;
-        rendererSockets.set(window.webContents.id, socket);
+        rendererSockets.set(window.webContents.id, { socket, messagePorts });
         return window;
       })
       .catch((error) => {
@@ -568,8 +660,6 @@ async function startIpcBridgeServer(options: ServerOptions): Promise<void> {
         socket.close(1011, "Renderer initialization failed");
         return undefined;
       });
-
-    const messagePorts = new Map<string, WebSocketMessagePort>();
     const dispatchPostMessage = (
       channel: string,
       message: unknown,

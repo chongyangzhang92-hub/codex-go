@@ -64,6 +64,12 @@ type MainToRendererMessage =
       args: unknown[];
     }
   | {
+      type: "ipc-main-post-message";
+      channel: string;
+      message: unknown;
+      portIds: string[];
+    }
+  | {
       type: "ipc-renderer-invoke-result";
       requestId: string;
       ok: true;
@@ -177,13 +183,18 @@ function unimplemented(method: string): never {
   throw new Error(`[electron-stub] ${method} is not implemented`);
 }
 
-export function emitRendererEvent(channel: string, args: unknown[]): void {
+export function emitRendererEvent(
+  channel: string,
+  args: unknown[],
+  ports: MessagePort[] = [],
+): void {
   const listeners = rendererListeners.get(channel);
   if (!listeners || listeners.size === 0) {
+    for (const port of ports) port.close();
     return;
   }
-  const event = { sender: null };
-  for (const listener of listeners) {
+  const event = { sender: null, ports };
+  for (const listener of [...listeners]) {
     listener(event, ...args);
   }
 }
@@ -224,6 +235,32 @@ function handleIncomingMessage(message: MainToRendererMessage): void {
       window.solnextBrowser?.merge(event);
     }
     emitRendererEvent(message.channel, message.args);
+    return;
+  }
+
+  if (message.type === "ipc-main-post-message") {
+    const deliveredPorts = message.portIds.map((portId) => {
+      const channel = new MessageChannel();
+      const bridgePort = channel.port1;
+      const deliveredPort = channel.port2;
+      const existing = messagePorts.get(portId);
+      if (existing) existing.close();
+      messagePorts.set(portId, bridgePort);
+      bridgePort.addEventListener("message", (event) => {
+        enqueueMessage({
+          type: "message-port-message",
+          portId,
+          data: event.data,
+        });
+      });
+      bridgePort.addEventListener("messageerror", () => {
+        messagePorts.delete(portId);
+        enqueueMessage({ type: "message-port-close", portId });
+      });
+      bridgePort.start();
+      return deliveredPort;
+    });
+    emitRendererEvent(message.channel, [message.message], deliveredPorts);
     return;
   }
 
@@ -467,6 +504,8 @@ const buildFlavor: "prod" | "dev" | "agent" | string = "prod";
 Object.assign(globalThis, {
   process: {
     arch: "arm64",
+    argv: [],
+    env: {},
     platform: "darwin",
     versions: {
       electron: "41.2.0",
@@ -646,6 +685,46 @@ export const ipcRenderer = {
     });
   },
   sendSync(channel: string, ..._args: unknown[]): unknown {
+    if (channel === "codex_desktop:get-preload-bootstrap-info") {
+      const widthDip = Math.max(1, Math.round(window.screen?.width || 1440));
+      const heightDip = Math.max(1, Math.round(window.screen?.height || 900));
+      const dpr = window.devicePixelRatio;
+      const scaleFactor = Number.isFinite(dpr) && dpr > 0 ? dpr : 2;
+      return {
+        buildFlavor,
+        displays: [{ widthDip, heightDip, scaleFactor }],
+        sentryInitOptions: {
+          codexAppSessionId: "42626fde-7064-471f-b44d-b1a7ad849c7f",
+          buildFlavor,
+          buildNumber: null,
+          appVersion: __CODEX_APP_VERSION__,
+          enabled: false,
+          initialDesktopTraceSampleRate: 0,
+        },
+        networkOnlineKey: undefined,
+        initialAppearance: {
+          systemThemeVariant: systemTheme(),
+          accents: undefined,
+          contrastVariant: undefined,
+          reducedMotionPreference: "system",
+          opaqueWindowSurfaceEnabled: false,
+        },
+        initialSwitchStatus: null,
+      };
+    }
+
+    if (channel === "codex_desktop:record-meeting-click") {
+      return undefined;
+    }
+
+    if (channel === "codex_desktop:read-dragged-image") {
+      return null;
+    }
+
+    if (channel === "codex_desktop:start-file-drag") {
+      return false;
+    }
+
     if (channel === "codex_desktop:get-sentry-init-options") {
       return {
         codexAppSessionId: "42626fde-7064-471f-b44d-b1a7ad849c7f",

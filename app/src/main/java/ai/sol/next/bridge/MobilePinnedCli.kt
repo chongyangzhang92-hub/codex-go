@@ -271,7 +271,7 @@ internal class MobilePinnedCli(
                 "browser_use_external", "code_mode", "code_mode_host", "multi_agent", "multi_agent_v2", "view_image")) {
                 config("features.$feature=false")
             }
-            // Codex 0.177.4 can hide an MCP namespace when code mode is disabled unless
+            // Codex 0.177.4+ / 0.180.0 can hide an MCP namespace when code mode is disabled unless
             // its direct namespace allow-list is restated after the feature flags.
             // Keep the allow-list scoped to this bound worker so the pinned process can
             // discover exactly one tool.

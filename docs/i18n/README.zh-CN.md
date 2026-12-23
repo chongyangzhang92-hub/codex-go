@@ -20,7 +20,7 @@
 *AI 在独立后台悬浮虚拟屏替你跨 App 干活，主屏照常聊天打字零干扰 —— 集成原生 Codex CLI、实时语音一键转交 Codex 对话、Dot 云电脑主动助理，开箱自带免费体验额度。*
 
 <p>
-  <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://img.shields.io/badge/⚡_高速下载_Android_版-Build_1093_(ARM64)-111827?style=for-the-badge" alt="高速下载 Android 版 Build 1093"></a>
+  <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://img.shields.io/badge/⚡_高速下载_Android_版-Build_1094_(ARM64)-111827?style=for-the-badge" alt="高速下载 Android 版 Build 1094"></a>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/badge/★_点个_Star_支持开源-GitHub-f59e0b?style=for-the-badge" alt="点个 Star 支持开源"></a>
   <a href="https://solnext.app/demo.html"><img src="https://img.shields.io/badge/▶_5.7秒真机一镜到底-DeepSeek实拍-2563eb?style=for-the-badge" alt="5.7秒真机一镜到底"></a>
   <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><img src="https://img.shields.io/badge/💬_加入官方_X_交流群-@sqr5u4-0f172a?style=for-the-badge" alt="加入官方 X 交流群"></a>
@@ -28,13 +28,13 @@
 
 <p>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a>
-  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/最新版本-v0.3.8_Build_1093-16a34a?style=flat-square" alt="最新版本"></a>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/最新版本-v0.3.8_Build_1094-16a34a?style=flat-square" alt="最新版本"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/100%25_源码同步开源-Apache--2.0-2563eb?style=flat-square" alt="100% 源码同步开源"></a>
   <img src="https://img.shields.io/badge/Android_10--17-免Root_·_无电脑-0d9488?style=flat-square" alt="Android 10-17 免Root">
   <a href="#platforms"><img src="https://img.shields.io/badge/iOS_(.ipa)_与_鸿蒙版-同步提供-64748b?style=flat-square" alt="iOS 与鸿蒙版"></a>
 </p>
 
-<sub>普惠大众 · Build 1093 完整源码已随版本 100% 同步公开 · QQ 交流群 <b>1121142613</b> · <a href="#platforms">iOS / 鸿蒙安装指南</a>（注：iOS 和鸿蒙版本暂不支持虚拟屏任务） · <a href="https://solnext.app/media/codex-go-press.pdf">八语媒体资料</a></sub>
+<sub>普惠大众 · Build 1094 完整源码已随版本 100% 同步公开 · QQ 交流群 <b>1121142613</b> · <a href="#platforms">iOS / 鸿蒙安装指南</a>（注：iOS 和鸿蒙版本暂不支持虚拟屏任务） · <a href="https://solnext.app/media/codex-go-press.pdf">八语媒体资料</a></sub>
 
 </div>
 
@@ -45,7 +45,7 @@
 <table>
   <tr>
     <td width="230" align="center">
-      <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><img src="../media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="215" alt="codex go Build 1093 5.7 秒真机无剪辑实录：免 ChatGPT 官方登录，使用 DeepSeek V4.1 Flash 1214 语音一句话秒开后台虚拟屏抖音"></a><br>
+      <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><img src="../media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="215" alt="codex go Build 1094 5.7 秒真机无剪辑实录：免 ChatGPT 官方登录，使用 DeepSeek V4.1 Flash 1214 语音一句话秒开后台虚拟屏抖音"></a><br>
       <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><strong>▶ 国内直连高清 MP4 (0:06)</strong></a> · <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">官网</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">GitHub</a>
     </td>
     <td>
@@ -53,25 +53,24 @@
       • <strong>视频实拍模型</strong>：<strong>DeepSeek V4.1 Flash（1214）</strong>，全程真实安卓手机本地运行，无电脑、无云手机、免 Root、无需 ChatGPT 官方账号。<br>
       • <strong>5.7 秒一镜到底</strong>：实时语音监听中开口说一句「打开抖音」，右侧后台悬浮虚拟屏瞬间拉起抖音并直接播放画面，主屏键盘与对话界面全程零打扰。<br>
       • <strong>全模型自由可用</strong>：开箱自带<strong>内置免费体验额度</strong>（不设并发限制），也可自由接入 DeepSeek、Claude、Gemini、Qwen、OpenAI API 或本地模型（已登录 ChatGPT 官方账号同样原生支持）。<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1093（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
+      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1094（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1094">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
     </td>
   </tr>
 </table>
 
-### Build 1093 重磅升级：实时看屏与实时语音全面跃升、更聪明更凉爽、语音无缝联动 Codex 对话
+### Build 1094 重磅升级：同步官方 Codex CLI 0.180.0 与桌面版 26.1218、全新 17 分页手机设置中心
 
-> **不用 ChatGPT 官方账号、不绑死单一厂商** —— 无论是**内置免费体验额度**，还是你自带的 **DeepSeek、Claude、Gemini、Qwen、OpenAI API 或本地模型**，打开即可享受更跟手、更聪明的 **Skydive 级实时看屏、实时语音指挥与跨 App 自主操控**（已登录 ChatGPT 官方账号同样原生支持）：
-> - **实时度与声画同步全面跃升**：彻底改善语音偶发中断、播报与操作不同步及页面响应迟缓问题；指令下达后目标应用与操作结果在悬浮虚拟屏实时直显，随时开口打断改口，主屏聊天打字零干扰。
-> - **复杂场景更聪明、稳守安全护栏**：面对开屏广告、遮罩弹窗、搜索流程、密集电商页与动态刷新列表一次成功率大幅提升，告别死循环与无效重试；涉及支付、密码与敏感授权始终自动暂停由你亲自确认。
-> - **实时语音 ↔ Codex 对话一键打通**：语音直说 **「交给 Codex …」** 或轻点语音悬浮条新增的 **「转对话」** 按钮，立刻把当前屏幕信息与任务带入 Codex 主对话框继续深度处理。
-> - **全模型继续提速 + 持久运行更凉爽**：进一步提升全系模型交互吞吐，显著降低长时开启实时语音与虚拟屏的机身发热，**不妥协任何识别精度、流畅度与实时速度**。
-
+> **底层双引擎一步同步官方最新 + 免 ChatGPT 官方登录，全模型直享 Skydive 级实时语音与后台虚拟屏**（内置免费体验额度，以及 **DeepSeek、Claude、Gemini、Qwen、OpenAI API 或本地模型** 均开箱即用，已登录 ChatGPT 官方账号同样原生支持）：
+> - **同步官方 Codex CLI `0.180.0`（连跨 3 个版本）**：新增多 Agent 会话指挥中心（`codex agents`）、任务运行中实时排队追加指令（`codex queue`）、一键配置与运行环境诊断（`codex doctor`）以及更稳健的长会话历史管理。
+> - **同步官方 Codex Desktop `26.1218` 工作台**：升级新版流式聊天渲染器与侧边栏，完整落地 **17 个原生设置分页**（钩子 Hooks、导入、设备存储、插件、电脑操控、浏览器、Worktrees / 环境 / Git、迷你界面与智能伙伴）与全局设置搜索。
+> - **手机端设置界面深度打磨**：全新顶部单行导航 + 横向分类条 + 下拉全部设置展开 + 手机端专属快捷入口，17 个设置分页窄屏零遮挡、零溢出，退出设置一步干净回对话。
+> - **包体直减近 30 MiB（`560.2 MiB`）+ 完整保留 1093 全部实时优势**：延续声画操作精准同步、复杂场景高成功率、实时语音一键转交 Codex 对话与低发热省电体验。
 
 #### 为什么 `codex go` 远超“仅靠 ChatGPT 官方登录”的手机端 Skydive 竞品？
 
 目前市面上不少宣称“手机端最强 Skydive”的竞品，本质上主要依赖 **ChatGPT 官方登录与官方实时协议**——只要绑定官方账号，谁都能接上，并没有真正打破门槛，反而把绝大多数没有或不想绑死 ChatGPT 官方账号的普通用户挡在门外。**为了真正普惠大众**，`codex go` 彻底拿掉了 ChatGPT 官方登录限制——**哪怕用轻量级模型 DeepSeek V4.1 Flash（1214），在真机上也能跑出和 Skydive 一致的实时语音与后台虚拟屏体验**（上方 5.7 秒无剪辑原片就是实证）：
 
-| 对比维度 | 仅靠 ChatGPT 官方登录的竞品 | **codex go（Build 1093）** |
+| 对比维度 | 仅靠 ChatGPT 官方登录的竞品 | **codex go（Build 1094）** |
 | --- | --- | --- |
 | **是否强绑 ChatGPT 官方登录** | ❌ **强依赖官方账号与官方实时协议**，门槛高、锁死单一生态 | ✅ **无需 ChatGPT 官方登录（普惠大众）**，同时如果你有官方账号也照样原生支持 |
 | **轻量模型 / 多模型能力** | ❌ 锁死 ChatGPT 官方模型，普通用户用不起或用不了 | ✅ **连轻量模型 DeepSeek V4.1 Flash (1214) 都能跑出同级实时体验**，同时自由支持 Claude / Gemini / Qwen / OpenAI API / 本地模型 + **内置免费体验额度**（不设并发限制） |
@@ -83,18 +82,18 @@
 <table align="center">
   <tr>
     <td align="center">
-      <strong>全球宣发双语合集（中英字幕）</strong><br><sub>v0.3.8 · Build 1093 · ▶ 0:52</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="../media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go 全球宣发双语合集 · Codex CLI + 手机里的 Skydive 虚拟屏内核 · Build 1093"></a><br>
+      <strong>全球宣发双语合集（中英字幕）</strong><br><sub>v0.3.8 · Build 1094 · ▶ 0:52</sub><br>
+      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="../media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go 全球宣发双语合集 · Codex CLI + 手机里的 Skydive 虚拟屏内核 · Build 1094"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ 官网播放</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">国内直连</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>实录一：戳穿拆机卡并当场砍价</strong><br><sub>万家优选 · 原片无剪辑 · ▶ 0:20</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="实录一：后台虚拟屏戳穿标题全新未拆却发拆机卡并砍到54500 · Build 1093"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="实录一：后台虚拟屏戳穿标题全新未拆却发拆机卡并砍到54500 · Build 1094"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ 官网播放</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">国内直连</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>实录二：秒算含税加9点并还价</strong><br><sub>图威企业店 · 原片无剪辑 · ▶ 0:32</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="实录二：后台虚拟屏秒算56999加9个点含税超6.2万并发出49000还价 · Build 1093"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="实录二：后台虚拟屏秒算56999加9个点含税超6.2万并发出49000还价 · Build 1094"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ 官网播放</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">国内直连</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
     </td>
   </tr>
@@ -194,15 +193,15 @@
 
 <p>输入 /assist 使用 17 项个人助理工具，输入 /circle 选中要查的区域。执行中可以补充要求，查看用量与缓存命中。多个独立任务是否分屏由你决定，兼容设备最多支持四屏。</p>
 
-## 下载 · v0.3.8 · ARM64 Build 1093
+## 下载 · v0.3.8 · ARM64 Build 1094
 
-[ARM64 · 589.8 MiB](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1093/Sol-Next-v0.3.8-build.1093-arm64.apk) · [Universal · ARM64 + x86_64 · 旧版 1059 · 779.7 MiB · 仅手动更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 560.2 MiB](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1094/Sol-Next-v0.3.8-build.1094-arm64.apk) · [Universal · ARM64 + x86_64 · 旧版 1059 · 779.7 MiB · 仅手动更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>已有正式版请直接覆盖安装。部分功能取决于系统权限、服务账号、语言包和模型配置。</p>
 
 Android 10+ · ARM64 APK 1082 · [Apache-2.0 · Build 1043](../../LICENSE) · [codex go](https://solnext.app/)
 
-[版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093) · [实测与限制](../guides/v036-verification.md) · [社区](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1094) · [实测与限制](../guides/v036-verification.md) · [社区](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>旧版演示档案</summary>

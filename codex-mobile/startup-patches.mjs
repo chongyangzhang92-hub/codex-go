@@ -3,10 +3,10 @@
 // reproduced and the exact source guard stays visible in tests.
 import {createHash} from "node:crypto";
 
-const titleFile = "early-bootstrap-815-e030c49be4b9c405.js";
-const streamFile = "early-bootstrap-339-cb7e73ca5a71df7c.js";
-const titleDigest = "7561062c072b0baafcdc59aabbc87e27e07d802a869bf689a752b6bd67ae829b";
-const streamDigest = "2dd5cefc9452ffdce9b41e7e8463204b444202d7821b049b71dd6f3ac22783de";
+const titleFile = "app-server-host-816-2264cb0fd84206d7.js";
+const streamFile = "app-server-host.js";
+const titleDigest = "8abd64aad9352635432194118c62ef146c9cd26990dba28df257209ef5e8fb13";
+const streamDigest = "8cbd50709c3317689d615476772f2d31742f39a861bc28494ed4f1c425aed882";
 
 // Accept exactly the pinned mobile source or its complete, byte-identical
 // upgrade. Never mix a new bootstrap with a partially applied old patch.
@@ -34,12 +34,12 @@ function applyPinned(source, digest, edits) {
  */
 export function deferInitialTitle(source) {
   const before =
-    's=b??h,null!=s?Promise.resolve().then(async()=>{await s({conversationId:et,cwd:en??null})}).catch(t=>{e.logger.warning("First turn ready callback failed",{safe:{},sensitive:{error:t}})}):t.runtimeSettings.onFirstTurnReady?.({conversationId:et,cwd:en??null,startParams:r});let m=E.flatMap';
+    'i=S??g,null!=i?Promise.resolve().then(async()=>{await i({conversationId:ei,cwd:eo??null,prewarm:eu})}).catch(t=>{e.logger.warning("First turn ready callback failed",{safe:{},sensitive:{error:t}})}):t.runtimeSettings.onFirstTurnReady?.({conversationId:ei,cwd:eo??null,startParams:r});let f=w.flatMap';
   const after =
-    's=b??h;try{let m=E.flatMap';
-  const tail = 'A??u);return{status:"accepted",turnId:I.turn.id}}catch(e){';
+    'i=S??g;try{let f=w.flatMap';
+  const tail = 'x??m);return{status:"accepted",turnId:I.turn.id}}catch(e){';
   const deferredTail =
-    'A??u);return{status:"accepted",turnId:I.turn.id}}finally{Promise.resolve().then(()=>null!=s?s({conversationId:et,cwd:en??null}):t.runtimeSettings.onFirstTurnReady?.({conversationId:et,cwd:en??null,startParams:r})).catch(t=>{e.logger.warning("First turn ready callback failed",{safe:{},sensitive:{error:t}})})}}catch(e){';
+    'x??m);return{status:"accepted",turnId:I.turn.id}}finally{Promise.resolve().then(()=>null!=i?i({conversationId:ei,cwd:eo??null,prewarm:eu}):t.runtimeSettings.onFirstTurnReady?.({conversationId:ei,cwd:eo??null,startParams:r})).catch(t=>{e.logger.warning("First turn ready callback failed",{safe:{},sensitive:{error:t}})})}}catch(e){';
   return applyPinned(source, titleDigest, [[before, after], [tail, deferredTail]]);
 }
 
@@ -103,8 +103,8 @@ export function patchMobileBootstrap(file, source) {
   if (name === titleFile) return deferInitialTitle(source);
   if (name !== streamFile) throw Error("Unknown mobile bootstrap " + name);
   return applyPinned(source, streamDigest, [[
-    "this.incomingLineProcessor=new tP.d({logger:this.logger,decodePayload:rx,",
-    "this.incomingLineProcessor=(" + burstProcessorSource + ")(tP.d,this,{logger:this.logger,decodePayload:rx,",
+    "this.incomingLineProcessor=new cV.d({logger:this.logger,decodePayload:pf,",
+    "this.incomingLineProcessor=(" + burstProcessorSource + ")(cV.d,this,{logger:this.logger,decodePayload:pf,",
   ]]);
 }
 

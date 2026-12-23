@@ -1,5 +1,9 @@
+import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
 import { inspect } from "node:util";
 import { NetRequest } from "./net-request";
 import { mobileDirectory } from "../mobile-directories";
@@ -8,9 +12,13 @@ import { mobileConfig } from "../mobile-config";
 type StubFunction = (...args: unknown[]) => unknown;
 type StubListener = (...args: unknown[]) => void;
 type StubMessagePort = {
+  addListener?: (event: string, listener: StubListener) => unknown;
   close: () => void;
+  off?: (event: string, listener: StubListener) => unknown;
   on: (event: string, listener: StubListener) => unknown;
-  postMessage: (message: unknown) => void;
+  once?: (event: string, listener: StubListener) => unknown;
+  postMessage: (message: unknown, transfer?: StubMessagePort[]) => void;
+  removeListener?: (event: string, listener: StubListener) => unknown;
   start: () => void;
 };
 type StubWebContents = {
@@ -23,6 +31,11 @@ type StubWebContents = {
   off: (event: string, listener: StubListener) => unknown;
   on: (event: string, listener: StubListener) => unknown;
   once: (event: string, listener: StubListener) => unknown;
+  postMessage: (
+    channel: string,
+    message: unknown,
+    transfer?: StubMessagePort[],
+  ) => void;
   removeListener: (event: string, listener: StubListener) => unknown;
   send: (channel: string, ...args: unknown[]) => void;
 };
@@ -41,11 +54,24 @@ type IpcMainEvent = {
 type IpcMainBridgeState = {
   sendToRenderer?: (
     webContentsId: number,
-    message: {
-      type: "ipc-main-event";
-      channel: string;
-      args: unknown[];
-    },
+    message:
+      | {
+          type: "ipc-main-event";
+          channel: string;
+          args: unknown[];
+        }
+      | {
+          type: "ipc-main-post-message";
+          channel: string;
+          message: unknown;
+          portIds: string[];
+        },
+  ) => void;
+  postMessageToRenderer?: (
+    webContentsId: number,
+    channel: string,
+    message: unknown,
+    ports: StubMessagePort[],
   ) => void;
   handleRendererInvoke?: (
     channel: string,
@@ -109,6 +135,10 @@ function createDeepStub(pathLabel: string): StubFunction {
         return undefined;
       }
 
+      if (prop === "bind") {
+        return () => createDeepStub(pathLabel);
+      }
+
       if (prop === Symbol.toPrimitive) {
         return () => pathLabel;
       }
@@ -169,21 +199,132 @@ function createEmitterStub(label: string): {
   return api;
 }
 
-function createMessagePortStub(label: string): {
-  on: (event: string, listener: StubListener) => unknown;
-  postMessage: (...args: unknown[]) => void;
-  start: () => void;
-} {
-  const emitter = createEmitterStub(label);
-  return {
-    on: emitter.on,
-    postMessage(...args: unknown[]): void {
-      log(`${label}.postMessage`, args);
-    },
-    start(): void {
-      log(`${label}.start`, []);
-    },
-  };
+type PortQueueItem =
+  | { kind: "message"; event: { data: unknown; ports: StubMessagePort[] } }
+  | { kind: "close" };
+
+class InProcessMessagePort implements StubMessagePort {
+  peer: InProcessMessagePort | null = null;
+  private readonly listeners = new Map<string, Set<StubListener>>();
+  private readonly queue: PortQueueItem[] = [];
+  private closed = false;
+  private flushScheduled = false;
+
+  on(event: string, listener: StubListener): this {
+    const set = this.listeners.get(event) ?? new Set<StubListener>();
+    set.add(listener);
+    this.listeners.set(event, set);
+    if (event === "message" && this.queue.length > 0) {
+      this.scheduleFlush();
+    }
+    return this;
+  }
+
+  addListener(event: string, listener: StubListener): this {
+    return this.on(event, listener);
+  }
+
+  once(event: string, listener: StubListener): this {
+    const wrapped: StubListener = (...args: unknown[]) => {
+      this.off(event, wrapped);
+      listener(...args);
+    };
+    return this.on(event, wrapped);
+  }
+
+  off(event: string, listener: StubListener): this {
+    this.listeners.get(event)?.delete(listener);
+    return this;
+  }
+
+  removeListener(event: string, listener: StubListener): this {
+    return this.off(event, listener);
+  }
+
+  postMessage(data: unknown, transfer?: StubMessagePort[]): void {
+    if (this.closed || !this.peer || this.peer.closed) {
+      return;
+    }
+    const ports = Array.isArray(transfer) ? [...transfer] : [];
+    this.peer.enqueue({ kind: "message", event: { data, ports } });
+  }
+
+  start(): void {
+    if (this.queue.length > 0) {
+      this.scheduleFlush();
+    }
+  }
+
+  close(): void {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.queue.length = 0;
+    const peer = this.peer;
+    this.peer = null;
+    this.emitEvent("close");
+    if (peer) {
+      peer.peer = null;
+      peer.enqueue({ kind: "close" });
+    }
+  }
+
+  private enqueue(item: PortQueueItem): void {
+    if (this.closed) {
+      return;
+    }
+    this.queue.push(item);
+    this.scheduleFlush();
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushScheduled) {
+      return;
+    }
+    this.flushScheduled = true;
+    queueMicrotask(() => {
+      this.flushScheduled = false;
+      this.drain();
+    });
+  }
+
+  private drain(): void {
+    while (this.queue.length > 0) {
+      const head = this.queue[0]!;
+      if (head.kind === "close") {
+        this.queue.shift();
+        if (!this.closed) {
+          this.closed = true;
+          this.peer = null;
+          this.emitEvent("close");
+        }
+        return;
+      }
+      if (this.closed) {
+        this.queue.length = 0;
+        return;
+      }
+      const messageListeners = this.listeners.get("message");
+      if (!messageListeners || messageListeners.size === 0) {
+        return;
+      }
+      this.queue.shift();
+      for (const listener of [...messageListeners]) {
+        listener(head.event);
+      }
+    }
+  }
+
+  private emitEvent(event: string, ...args: unknown[]): void {
+    const set = this.listeners.get(event);
+    if (!set || set.size === 0) {
+      return;
+    }
+    for (const listener of [...set]) {
+      listener(...args);
+    }
+  }
 }
 
 // Android creates primary Electron windows with show:false. A live inbound
@@ -310,6 +451,7 @@ const appBase = {
   ...createEmitterStub("app"),
   name: "Codex",
   isPackaged: false,
+  dock: undefined,
   getName(): string {
     log("app.getName", []);
     return "Codex";
@@ -484,6 +626,7 @@ class BrowserWindow {
         getOSProcessId: () => -1,
         mainFrame: {
           url: "",
+          ipc: createEmitterStub(`BrowserWindow#${this.id}.webContents.mainFrame.ipc`),
         },
         getURL: (): string => {
           log(`BrowserWindow#${this.id}.webContents.getURL`, []);
@@ -519,6 +662,26 @@ class BrowserWindow {
               channel,
               args,
             },
+          );
+        },
+        postMessage: (
+          channel: string,
+          message: unknown,
+          transfer?: StubMessagePort[],
+        ): void => {
+          log(`BrowserWindow#${this.id}.webContents.postMessage`, [
+            channel,
+            message,
+            transfer?.length ?? 0,
+          ]);
+          if (typeof channel !== "string") {
+            return;
+          }
+          getIpcMainBridgeState().postMessageToRenderer?.(
+            this.webContents.id as number,
+            channel,
+            message,
+            Array.isArray(transfer) ? transfer : [],
           );
         },
       } as Record<string, unknown>,
@@ -961,6 +1124,7 @@ if (process.env.SOL_MOBILE === "1") {
 const nativeTheme = {
   ...createEmitterStub("nativeTheme"),
   shouldUseDarkColors: false,
+  shouldUseDarkColorsForSystemIntegratedUI: false,
   shouldUseHighContrastColors: false,
   shouldUseInvertedColorScheme: false,
   themeSource: "system",
@@ -1097,6 +1261,8 @@ function createSessionStub(label: string): {
   setPermissionCheckHandler: (...args: unknown[]) => void;
   setPermissionRequestHandler: (...args: unknown[]) => void;
   setPermissionPromptHandler: (...args: unknown[]) => void;
+  setOpenURLHandler: (...args: unknown[]) => void;
+  setWebContentsActivationHandler: (...args: unknown[]) => void;
   setPreferredLanguages: (languages: string[]) => void;
   setWebsiteReportingEnabled: (enabled: boolean) => void;
   webRequest: {
@@ -1155,6 +1321,12 @@ function createSessionStub(label: string): {
     setPermissionPromptHandler(...args: unknown[]): void {
       log(`${label}.setPermissionPromptHandler`, args);
     },
+    setOpenURLHandler(...args: unknown[]): void {
+      log(`${label}.setOpenURLHandler`, args);
+    },
+    setWebContentsActivationHandler(...args: unknown[]): void {
+      log(`${label}.setWebContentsActivationHandler`, args);
+    },
     setPreferredLanguages(languages: string[]): void {
       log(`${label}.setPreferredLanguages`, [languages]);
     },
@@ -1189,8 +1361,140 @@ const session = {
     return partitionSession;
   },
 };
-const utilityProcess = {
-  fork: undefined,
+let nextUtilityPid = 900001;
+const isolatedUtilityProcessEvents = new Set([
+  "exit",
+  "beforeExit",
+  "uncaughtException",
+  "unhandledRejection",
+  "SIGTERM",
+  "SIGINT",
+]);
+
+function forkInProcessUtility(
+  modulePath: string,
+  args: string[] = [],
+  options?: { serviceName?: string },
+): EventEmitter & {
+  pid: number;
+  postMessage: (message: unknown, transfer?: StubMessagePort[]) => void;
+  kill: () => boolean;
+} {
+  const resolvedPath = path.resolve(modulePath);
+  const pid = nextUtilityPid++;
+  const parentEmitter = new EventEmitter();
+  const childProcessEvents = new EventEmitter();
+  const channel = new MessageChannelMain();
+  const hostPort = channel.port1;
+  const childPort = channel.port2;
+  let exited = false;
+
+  // Electron's UtilityProcess emits raw message data on the parent side,
+  // whereas process.parentPort emits { data, ports } inside the utility module.
+  hostPort.on("message", (event: unknown) => {
+    if (exited) return;
+    const payload = (event as { data?: unknown })?.data;
+    parentEmitter.emit("message", payload);
+  });
+  hostPort.start();
+
+  const terminate = (code = 0): boolean => {
+    if (exited) return false;
+    exited = true;
+    hostPort.close();
+    childPort.close();
+    childProcessEvents.emit("exit", code);
+    queueMicrotask(() => {
+      parentEmitter.emit("exit", code);
+    });
+    return true;
+  };
+
+  const utilityHandle = Object.assign(parentEmitter, {
+    pid,
+    postMessage(message: unknown, transfer?: StubMessagePort[]): void {
+      if (exited) return;
+      hostPort.postMessage(message, transfer);
+    },
+    kill(): boolean {
+      return terminate(0);
+    },
+  });
+
+  const childArgv = [process.execPath, resolvedPath, ...args];
+  const childProcess = new Proxy(process as unknown as Record<string, unknown>, {
+    get(target, prop) {
+      if (prop === "parentPort") return childPort;
+      if (prop === "type") return "utility";
+      if (prop === "pid") return pid;
+      if (prop === "argv") return childArgv;
+      if (prop === "exit") return (code = 0) => terminate(code);
+      if (
+        prop === "on" ||
+        prop === "once" ||
+        prop === "addListener" ||
+        prop === "off" ||
+        prop === "removeListener" ||
+        prop === "prependListener"
+      ) {
+        return (event: string, listener: StubListener) => {
+          if (isolatedUtilityProcessEvents.has(event)) {
+            (childProcessEvents[prop] as (e: string, l: StubListener) => unknown)(
+              event,
+              listener,
+            );
+            return childProcess;
+          }
+          (target[prop] as (e: string, l: StubListener) => unknown).call(
+            target,
+            event,
+            listener,
+          );
+          return childProcess;
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+
+  log("utilityProcess.fork", [resolvedPath, options?.serviceName]);
+  queueMicrotask(() => {
+    if (exited) return;
+    parentEmitter.emit("spawn");
+    try {
+      const source = fs.readFileSync(resolvedPath, "utf8");
+      const childRequire = createRequire(resolvedPath);
+      const childModule: { exports: Record<string, unknown> } = { exports: {} };
+      const compiled = vm.compileFunction(
+        source,
+        ["exports", "require", "module", "__filename", "__dirname", "process"],
+        { filename: resolvedPath },
+      );
+      compiled(
+        childModule.exports,
+        childRequire,
+        childModule,
+        resolvedPath,
+        path.dirname(resolvedPath),
+        childProcess,
+      );
+    } catch (error) {
+      console.error(
+        `[electron-main-stub] utilityProcess(${options?.serviceName ?? path.basename(resolvedPath)}) failed`,
+        error,
+      );
+      terminate(1);
+    }
+  });
+
+  return utilityHandle;
+}
+
+const utilityProcess: {
+  fork: typeof forkInProcessUtility;
+} = {
+  fork: forkInProcessUtility,
 };
 const webContents = {
   fromId(id: number): Record<string, unknown> | undefined {
@@ -1209,8 +1513,15 @@ const webContents = {
   },
 };
 class MessageChannelMain {
-  port1 = createMessagePortStub("MessageChannelMain.port1");
-  port2 = createMessagePortStub("MessageChannelMain.port2");
+  port1: InProcessMessagePort;
+  port2: InProcessMessagePort;
+
+  constructor() {
+    this.port1 = new InProcessMessagePort();
+    this.port2 = new InProcessMessagePort();
+    this.port1.peer = this.port2;
+    this.port2.peer = this.port1;
+  }
 }
 
 const shell = new Proxy({

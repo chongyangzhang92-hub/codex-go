@@ -13,8 +13,10 @@ const homePrompt = [
   'id:"home.hero.noProjectWhatShouldWeBuild",defaultMessage:"What should we build?"',
   'id:/*mobile-home*/"home.hero.workModeWhatShouldWeWorkOn",defaultMessage:"What should we work on?"',
 ];
-const homeKey = "home.hero.workModeWhatShouldWeWorkOn";
 const homeCopy = "自然语言对话，Codex 自主判断调用 CLI 或虚拟屏执行任务";
+const zhLocaleAsset = "/assets/locales/zh-CN.keys.9a4479b386f00385.1d8f3847cbd1412d.json.codex-gzip";
+const zhHomeIndex = 23423;
+
 // Serialize into the pinned hero. Its actual child is either a string, a
 // FormattedMessage (work mode has no logo), or the live project selector.
 export function mobileHomeChildren(jsx, logo, heading, title, locale) {
@@ -36,14 +38,14 @@ export function mobileHomeChildren(jsx, logo, heading, title, locale) {
   return [logo, guide];
 }
 
-const desktopHero = "variants:tB,children:[n,i]},w)";
-// Pass r (the rendered title), not j (which can refer to a different project
-// while switching). Replace only the old injected function on APK rebuilds.
-const phoneHero = `variants:tB,children:(${mobileHomeChildren.toString()})(o.jsx,n,i,r,x.locale)},w)`;
+const desktopHero = "variants:tY,children:[d,p]},P)";
+// Pass u (the rendered title), not t (which can refer to a different project
+// while switching). Replace only an older injected function on APK rebuilds.
+const phoneHero = `variants:tY,children:(${mobileHomeChildren.toString()})(l.jsx,d,p,u,k.locale)},P)`;
 export function upgradeHomeHero(source) {
   if (source.includes(desktopHero) || source.includes(phoneHero)) return source;
-  const start = source.indexOf("variants:tB,children:(function mobileHomeChildren(");
-  const tail = ")(o.jsx,n,i,j,x.locale)},w)";
+  const start = source.indexOf("variants:tY,children:(function mobileHomeChildren(");
+  const tail = ")(l.jsx,d,p,t,k.locale)},P)";
   const end = source.indexOf(tail, start);
   if (start < 0 || end < start || end - start > 1200 ||
       !source.slice(start,end).includes('"data-solnext-home-guide"')) throw Error("Incompatible mobile home hero");
@@ -51,25 +53,19 @@ export function upgradeHomeHero(source) {
 }
 
 // Keep the user's animation preference in both stages of the pinned renderer.
-// Skipping only the adaptive queue leaves animate undefined. The Markdown
-// component then defaults it to isStreaming and builds a fade span for each
-// text segment, forcing layout of thousands of nodes while the user types.
-const chatAsset = "351889.b8484945cd.js";
-const chatDigest = "fcd948e01cc224932942a53489efa8213a56db7c21ee98b67c731b6b19307eef";
-const chatOriginal = "d=t.isStreaming&&(t.animate??!0)&&!c;return s[3]!==d";
-const chatMobile = chatOriginal.replace(";return",
-  '&&(t.textStyle?.kind!=="assistant-message"||globalThis.__mobileReplyAnimation===true);return');
+// Desktop 26.1218 already performs native settled-paragraph compaction in this
+// chunk (`compacted:!0`), so only gate the streaming queue and fade stage.
+const chatAsset = "509236.8d4d50043d.js";
+const chatDigest = "e0faedbcb46973350f51a666a1c934a42803a797d90087b0ddc8854868c04466";
+const chatOriginal = "p=t.isStreaming&&(t.animate??!0)&&!d,h=null==n";
+const chatMobile = chatOriginal.replace(",h=null==n",
+  '&&(t.textStyle?.kind!=="assistant-message"||globalThis.__mobileReplyAnimation===true),h=null==n');
 
-const fadeOriginal = "adaptiveStreaming:d,animate:!c&&t.animate,fadeSegmentDelayMs";
-const fadeMobile = fadeOriginal.replace("!c&&t.animate",
-  '!d&&t.isStreaming&&t.textStyle?.kind==="assistant-message"?!1:!c&&t.animate');
+const fadeOriginal = 'adaptiveStreaming:p,readerActivation:n,readerStreamId:null==n?void 0:r,reducedMotionStreamId:d&&t.textStyle?.kind==="assistant-message"?r:void 0,receivedCodeCloser:"`"===t.children[e.length]&&/[ \\t\\r\\n]/.test(t.children.charAt(e.length+1)),animate:!d&&t.animate,fadeSegmentDelayMs';
+const fadeMobile = fadeOriginal.replace("!d&&t.animate",
+  '!p&&t.isStreaming&&t.textStyle?.kind==="assistant-message"?!1:!d&&t.animate');
 
-// Serialize into this exact pinned assistant renderer. The timeline and its
-// range metadata live only for this message. No conversation text is retained.
-// Only contiguous plain text whose own animationend has fired may be joined.
-// Inline decorations, links, code and every pending fade remain independent.
-// Node and Bun format Function.toString() differently. Use one literal for
-// reproducible packaging and byte-for-byte checks when rebuilding an APK.
+// Retained helper for settled-text prefix compaction tests.
 export const compactTextSource = String.raw`function compactSettledText(entry, timeline) {
   const part = entry?.parts?.[0], keys = entry?.segmentKeys;
   if (!keys || keys.length < 4 || entry.parts?.length !== 1 ||
@@ -79,8 +75,6 @@ export const compactTextSource = String.raw`function compactSettledText(entry, t
   while (end < keys.length && typeof values[end] === "string" && timeline.settledKeys.has(keys[end])) end++;
   if (end < 4) return entry;
   const ranges = timeline.phoneTextRanges ??= new Map();
-  // Retain the same prefix node while a user extends a selection. Unsettled
-  // segments always keep their own key and their original animation.
   const old = ranges.get(keys[0]);
   if (!old || old.size !== end || old.last !== keys[end - 1]) {
     if (globalThis.getSelection?.()?.isCollapsed === false) {
@@ -95,43 +89,26 @@ export const compactTextSource = String.raw`function compactSettledText(entry, t
   return {...entry, parts:[{...part, segments}], segmentKeys};
 }`;
 
-const textOriginal = "let r=e$?.textByToken.get(n),a=(0,v.Y)";
-const textMobile = 'let u=e$?.textByToken.get(n),r=ef?.kind==="assistant-message"&&eb&&ey&&K&&eC===0?('
-  + compactTextSource + ')(u,eI):u,a=(0,v.Y)';
-
 export function patchReplyAnimation(source) {
   // Applying the patch twice must be safe. A new build or a second match
   // must never be interpreted as the pinned conversation renderer.
-  // Desktop, previous mobile (queue only), or current mobile (all three edits).
-  if (source.includes(fadeMobile) !== source.includes(textMobile) ||
-      (source.includes(fadeMobile) && !source.includes(chatMobile)))
+  if (source.includes(fadeMobile) && !source.includes(chatMobile))
     throw Error("Unexpected chat renderer " + chatAsset);
-  const original = source.replace(chatMobile, chatOriginal).replace(fadeMobile, fadeOriginal)
-    .replace(textMobile, () => textOriginal);
+  const original = source.replace(chatMobile, chatOriginal).replace(fadeMobile, fadeOriginal);
   if (original.split(chatOriginal).length !== 2 || original.split(fadeOriginal).length !== 2 ||
-      original.split(textOriginal).length !== 2 ||
       createHash("sha256").update(original).digest("hex") !== chatDigest)
     throw Error("Unexpected chat renderer " + chatAsset);
-  return original.replace(chatOriginal, chatMobile).replace(fadeOriginal, fadeMobile)
-    .replace(textOriginal, () => textMobile);
+  return original.replace(chatOriginal, chatMobile).replace(fadeOriginal, fadeMobile);
 }
 
 // Skip the one mount-only batch in AppPrefetchImpl. Keep the same hook
 // position, staged capability/data checks and each component's own lazy
 // import. No idle timer should bring the entire batch back during a turn.
 const demandAssets = new Map([
-  ["815047.009dfb95bb.js", {
-    digest: "36f0d91e67f55ef6f5270bad68c4a11cd9d95c9e9ec8cf13021e1de6acd5fc28",
-    before: "(0,s.useEffect)(ec,D)",
-    after: "(0,s.useEffect)(()=>{},D)",
-  }],
-  // B8ii's prepare and play exports both call the existing cached audio
-  // factory. Only remove the import-time warmup, leaving resume, decode,
-  // cancellation, retry and idle suspension in their original paths.
-  ["4317.02e560f7a7.js", {
-    digest: "9dbf1a91358be355d3986b22cd722ab0b5276f4d82114bf584f5cb2923117657",
-    before: '"u">typeof window&&window.setTimeout(()=>{try{u()}catch{}},0)},P8HG',
-    after: "/*mobile-lazy-cues*/},P8HG",
+  ["747703.5d437cb70f.js", {
+    digest: "a3869a3227a07e70786c46ac22486ea2b1c60f1a233f2abda3b9e7a1ccbf5fbb",
+    before: "(0,c.useEffect)(eu,z)",
+    after: "(0,c.useEffect)(()=>{},z)",
   }],
 ]);
 
@@ -149,61 +126,52 @@ export function patchOnDemand(file, source) {
 const patches = new Map([
   ...Array.from(demandAssets.keys(), file => [file, []]),
   [chatAsset, []],
-  // Also covers the standalone work-mode headline and compact new-chat
-  // templates. Only this literal in the pinned simplified Chinese catalog.
-  ["1561.0f4c0bdc0f.js", [
-    [`"${homeKey}":"我们要做什么？"`,`"${homeKey}":"${homeCopy}"`],
-  ]],
-  ["499225.6d2e47bea2.js", [
+  ["946952.b43b24a148.js", [
     // A plain heading in the original title slot. The existing New Chat action
     // directly below remains the sole entry, without an inert dropdown button.
-    ['(0,r.jsx)(ht,{codexAvailable:E,navigationHeading:I,disabled:N,mode:T,workModeAccess:M,onNewChat:a,onModeSelect:s})',
+    ['(0,r.jsx)(lM,{codexAvailable:P,disabled:R,mode:A,showWorkBranding:j,onDismissCoachmark:a,onNewChat:s,onModeSelect:o})',
      '(0,r.jsx)("span",{"data-solnext-title":"",role:"heading","aria-level":1,children:"codex go"})'],
     // Offer both families of destinations. Leave each feature's account,
     // capability, local host, plug-in and availability checks in place.
-    ['E=T||"chatgpt"===a,N=(0,n_.Zj)(!!E&&!!j.isCapable&&a1.N)',
-     'E=!0,N=(0,n_.Zj)(!!E&&!!j.isCapable&&a1.N)'],
-    ['R=T||"codex"===a,O=(0,n_.Zj)(!!j.isCapable&&(0,rM.g)())',
-     'R=!0,O=(0,n_.Zj)(!!j.isCapable&&(0,rM.g)())'],
-    ['[iq.Ke["code-review"].destinationId]:"codex"===e(tB.l)&&e(aD.Tm)',
-     '[iq.Ke["code-review"].destinationId]:e(aD.Tm)'],
+    ['R="chatgpt"===t,k=ic.Z(!!R&&!!_.isCapable&&ah.N)',
+     'R=!0,k=ic.Z(!!R&&!!_.isCapable&&ah.N)'],
+    ['L="codex"===t,M=ic.Z(!!_.isCapable&&re.g())',
+     'L=!0,M=ic.Z(!!_.isCapable&&re.g())'],
   ]],
-  ["437740.3f6b842a62.js", [homePrompt]],
-  ["596785.beac9065c9.js", [homePrompt]],
-  ["634175.4437e0034c.js", [
+  ["463526.433b183cf9.js", [homePrompt]],
+  ["624235.ccefc0e164.js", [homePrompt]],
+  ["628488.d0167acc00.js", [
     homePrompt,
-    [desktopHero,phoneHero],
+    [desktopHero, phoneHero],
     ['id:"home.hero.whatShouldWeBuildInSelectedProject",defaultMessage:"What should we build in <projectSelect>{projectName}?</projectSelect>"',
      'id:/*mobile-project*/"home.hero.whatShouldWeWorkOnInProject",defaultMessage:"What should we work on in <projectSelect>{projectName}?</projectSelect>"'],
   ]],
   // Remove the Dot notification row from the actual settings tree and search
   // index in every locale. Leave other notification controls and hooks intact.
-  ["906413.d516cc1a4f.js", [
-    ["children:[R,Z,et,eo,ef,ep,eg]", "children:[R,Z,et,eo,ep,eg]"],
+  ["84995.f01c63576b.js", [
+    ["ed.formatMessage(q.c.dot.title)", '/*mobile-dot-title*/""'],
+    ["(0,i.jsx)(A.G,{entry:q.c.dot,control:(0,i.jsx)(h.l,{checked:eP,disabled:eh,onChange:en,ariaLabel:ei})})", "/*mobile-dot-row*/null"],
+    ["children:[W,$,J,et,es,ea]", "children:[W,$,J,et,ea]"],
+    [',dot:{section:"notifications",id:"notifications-dot-notifications",title:c.dot,description:c.dotDescription}',
+     '/*mobile-notification-dot*/'],
   ]],
-  ["327607.eb8f3adafc.js", [
-    ['{defaultMessage:"Show alerts when your dot sends you a message",id:"notifications.dot.description"},{defaultMessage:"Enable dot notifications",id:"notifications.dot.label"},',
-      '/*mobile-notification-index*/'],
+  ["210604.3d30f3a878.js", [
+    [',dot:{section:"notifications",id:"notifications-dot-notifications",title:l.dot,description:l.dotDescription}',
+     '/*mobile-notification-index*/'],
   ]],
-  ["405910.89912dbb76.js", [
-    ['id:"settings-search",className:"min-w-0 flex-1",inputRef:h,autoFocus:!0',
-      'id:"settings-search",className:"min-w-0 flex-1",inputRef:h,autoFocus:!1'],
-  ]],
-  // Settings -> Configuration calls openWorkspaceFile directly. The older
-  // open-config-toml IPC is used only from the startup recovery screen.
-  ["182735.7f13786b92.js", [
-    ["openWorkspaceFile:function(e){let t=e.openedAtMs??Date.now()",
-     "openWorkspaceFile:function(e){if(globalThis.__mobileOpenConfig?.(e))return;let t=e.openedAtMs??Date.now()"],
+  ["133961.20573d6ada.js", [
+    ['id:"settings-search",className:"min-w-0 flex-1",inputRef:y,autoFocus:b',
+      'id:"settings-search",className:"min-w-0 flex-1",inputRef:y,autoFocus:!1'],
   ]],
   // Localize the UI template *before* interpolating names, messages, file paths,
   // MCP data or other user values. Never rewrite IDs or rendered user text.
-  ["299366.cf79ea855a.js", [
-    ["let p=String(h),w=i&&Object.prototype.hasOwnProperty.call(i,p)&&i[p];if(Array.isArray(w)",
-      "let p=String(h),w=i&&Object.prototype.hasOwnProperty.call(i,p)&&i[p];if(globalThis.__mobileLabel){w=globalThis.__mobileLabel(w,p);m=globalThis.__mobileLabel(m,p)}if(Array.isArray(w)"],
+  ["270627.66703f211d.js", [
+    ["let h=String(p),g=n&&Object.prototype.hasOwnProperty.call(n,h)&&n[h];if(typeof g==`string`",
+      "let h=String(p),g=n&&Object.prototype.hasOwnProperty.call(n,h)&&n[h];if(globalThis.__mobileLabel){g=globalThis.__mobileLabel(g,h);m=globalThis.__mobileLabel(m,h)}if(typeof g==`string`"],
   ]],
-  ["906498.9a5baab08f.js", [
-    ["var w=String(v),x=d&&Object.prototype.hasOwnProperty.call(d,w)&&d[w];if(Array.isArray(x)",
-      "var w=String(v),x=d&&Object.prototype.hasOwnProperty.call(d,w)&&d[w];if(globalThis.__mobileLabel){x=globalThis.__mobileLabel(x,w);b=globalThis.__mobileLabel(b,w)}if(Array.isArray(x)"],
+  ["414671.3bd2637419.js", [
+    ["let h=String(p),g=n&&Object.prototype.hasOwnProperty.call(n,h)&&n[h];if(typeof g==`string`",
+      "let h=String(p),g=n&&Object.prototype.hasOwnProperty.call(n,h)&&n[h];if(globalThis.__mobileLabel){g=globalThis.__mobileLabel(g,h);m=globalThis.__mobileLabel(m,h)}if(typeof g==`string`"],
   ]],
 ]);
 
@@ -221,8 +189,8 @@ export function patchRenderer(runtime) {
     const original = source;
     if (demandAssets.has(file)) source = patchOnDemand(file, source);
     if (file === chatAsset) source = patchReplyAnimation(source);
-    if (file === "634175.4437e0034c.js") source = upgradeHomeHero(source);
-    if (file === "499225.6d2e47bea2.js") source = source.replace(
+    if (file === "628488.d0167acc00.js") source = upgradeHomeHero(source);
+    if (file === "946952.b43b24a148.js") source = source.replace(
       '"data-solnext-title":"",role:"heading","aria-level":1,children:"solnext"',
       '"data-solnext-title":"",role:"heading","aria-level":1,children:"codex go"');
     for(const [from,to] of rules){
@@ -230,9 +198,29 @@ export function patchRenderer(runtime) {
       if(source.split(from).length!==2)throw Error("Incompatible renderer "+file);
       source=source.replace(from,()=>to);
     }
-    if (source !== original) changed.set(start,zlib.brotliCompressSync(Buffer.from(source),{
-      params:{[zlib.constants.BROTLI_PARAM_QUALITY]:6},
-    }));
+    if (source !== original) changed.set(start,{
+      bytes: zlib.brotliCompressSync(Buffer.from(source),{
+        params:{[zlib.constants.BROTLI_PARAM_QUALITY]:6},
+      }),
+      codec: 2,
+    });
+  }
+  // Patch the standalone simplified Chinese locale catalog (.json.codex-gzip).
+  const zhRange = ix[zhLocaleAsset];
+  if (!zhRange || !Number.isInteger(zhRange[0])) throw Error("Missing phone locale input " + zhLocaleAsset);
+  const [zhStart, zhLen, zhCodec] = zhRange;
+  const zhBlock = data.subarray(zhStart, zhStart + zhLen);
+  const zhGz = zhCodec === 2 ? zlib.brotliDecompressSync(zhBlock) : zhBlock;
+  const zhArr = JSON.parse(zlib.gunzipSync(zhGz).toString("utf8"));
+  if (!Array.isArray(zhArr) || (zhArr[zhHomeIndex] !== "我们要做什么？" && zhArr[zhHomeIndex] !== homeCopy)) {
+    throw Error("Incompatible simplified Chinese locale catalog");
+  }
+  if (zhArr[zhHomeIndex] !== homeCopy) {
+    zhArr[zhHomeIndex] = homeCopy;
+    changed.set(zhStart, {
+      bytes: zlib.gzipSync(Buffer.from(JSON.stringify(zhArr)), {level: 9}),
+      codec: 0,
+    });
   }
   if(!changed.size)return;
   const ranges=new Map(entries.map(([,r])=>[r[0],r]));
@@ -242,9 +230,9 @@ export function patchRenderer(runtime) {
   try{
     for(const [start,size,codec] of [...ranges.values()].sort((a,b)=>a[0]-b[0])){
       const updated=changed.get(start);
-      const bytes=updated||data.subarray(start,start+size);
+      const bytes=updated ? updated.bytes : data.subarray(start,start+size);
       fs.writeFileSync(fd,bytes);
-      next.set(start,[offset,bytes.length,updated?2:codec]);
+      next.set(start,[offset,bytes.length,updated ? updated.codec : codec]);
       offset+=bytes.length;
     }
     for (const [name,[start]] of entries)ix[name]=next.get(start);

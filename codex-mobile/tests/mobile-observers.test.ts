@@ -94,3 +94,89 @@ test("mobile retains keyboard resizing and schedules shell changes", () => {
   f.change(f.root, f.node("[data-app-shell-tabs]"));
   expect(f.frames).toHaveLength(1);
 });
+
+test("mobile does not attach drawer overlay to Settings rail and closes sidebar on exit", () => {
+  const frames: Function[] = [];
+  const watches = new Map<any, Function>();
+  const rootAttrs = new Set<string>();
+  const asideAttrs = new Set<string>();
+  let settingsMounted = true;
+  let sidebarExpanded = true;
+  let toggleClicks = 0;
+
+  const toggleBtn = {
+    disabled: false,
+    closest: () => null,
+    click() {
+      toggleClicks++;
+      sidebarExpanded = false;
+    },
+  };
+  const host = {
+    append() {},
+    removeAttribute() {},
+  };
+  const aside: any = {
+    nodeType: 1,
+    isConnected: true,
+    parentElement: host,
+    closest: (s: string) => (s.includes("aside.app-shell-left-panel") ? aside : null),
+    querySelector: (s: string) => (s === "#settings-search" && settingsMounted ? { id: "settings-search" } : null),
+    setAttribute: (k: string) => asideAttrs.add(k),
+    removeAttribute: (k: string) => asideAttrs.delete(k),
+    append() {},
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const sidebar = {
+    closest: (s: string) => (s.includes("aside.app-shell-left-panel") ? aside : null),
+  };
+  const root: any = {
+    nodeType: 1,
+    isConnected: true,
+    style: { setProperty() {} },
+    setAttribute: (k: string) => rootAttrs.add(k),
+    removeAttribute: (k: string) => rootAttrs.delete(k),
+    toggleAttribute: (k: string, on: boolean) => (on ? rootAttrs.add(k) : rootAttrs.delete(k)),
+  };
+  runInNewContext(readFileSync(new URL("../android/mobile.js", import.meta.url), "utf8"), {
+    document: {
+      documentElement: root,
+      readyState: "complete",
+      hidden: false,
+      addEventListener() {},
+      getElementById: (id: string) => (id === "app-shell-sidebar" ? sidebar : id === "settings-search" && settingsMounted ? { id } : null),
+      querySelector: () => null,
+      querySelectorAll: (s: string) => (sidebarExpanded && s.includes("aria-expanded") ? [toggleBtn] : []),
+      createElement: () => ({ setAttribute() {}, addEventListener() {}, append() {}, remove() {}, style: { removeProperty() {} } }),
+      createElementNS: () => ({ setAttribute() {}, append() {} }),
+    },
+    window: { addEventListener() {}, visualViewport: { width: 390, height: 844, scale: 1, offsetTop: 0, addEventListener() {} } },
+    innerHeight: 844,
+    innerWidth: 390,
+    Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    requestAnimationFrame: (fn: Function) => frames.push(fn),
+    MutationObserver: class {
+      constructor(private notify: Function) {}
+      observe(el: any) { watches.set(el, this.notify); }
+    },
+  });
+  const flush = () => { for (const fn of frames.splice(0)) fn(); };
+  flush();
+  expect(asideAttrs.has("data-codex-mobile-drawer")).toBe(false);
+  expect(rootAttrs.has("data-codex-drawer-open")).toBe(false);
+
+  // Leave Settings -> leftover expanded sidebar must be collapsed rather than opening a drawer
+  settingsMounted = false;
+  watches.get(root)!([{
+    type: "childList",
+    target: root,
+    addedNodes: [],
+    removedNodes: [{ nodeType: 1, childElementCount: 0, matches: (s: string) => s.includes("#settings-search") }],
+  }]);
+  flush();
+  expect(toggleClicks).toBe(1);
+  expect(asideAttrs.has("data-codex-mobile-drawer")).toBe(false);
+  expect(rootAttrs.has("data-codex-drawer-open")).toBe(false);
+});

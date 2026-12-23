@@ -16,6 +16,9 @@ const require = createRequire(path.resolve(process.env.CODEX_WEB_MODULES || path
 const fromApk = process.argv.includes("--from-apk");
 const asar = fromApk ? null : require("@electron/asar");
 const input = path.resolve(process.env.CODEX_DESKTOP_ASAR || "");
+const webviewInput = path.resolve(
+  process.env.CODEX_DESKTOP_WEBVIEW_ASAR || (input ? path.join(path.dirname(input), "webview.asar") : ""),
+);
 const dest = path.resolve(process.argv[2] || path.join(dir,"../build/mobile"));
 const stage = path.join(dest,"stage");
 const runtime = path.join(dest,"runtime");
@@ -25,50 +28,85 @@ const mkdir = p => fs.mkdirSync(p,{recursive:true});
 const save = (name, value) => { mkdir(path.dirname(name)); fs.writeFileSync(name,value) };
 const copy = (from,to) => fs.cpSync(from,to,{recursive:true,force:true});
 const digest = b => createHash("sha256").update(b).digest("hex");
-const expected = "a77588b2dcfa9b394d722dd8c2c8b13d3a09bacd49c839cc715245742dba6048";
+const expected = "570cb30a72896ff474fc12611ad51dbea549ceeed23e26ccd1a69ce8877bd067";
+const expectedWebview = "f04021257ee168f138eaf327a37da2ec86663c97db4a6248baafbbc2e2fd2134";
 if (!fromApk && (!fs.statSync(input).isFile() || digest(fs.readFileSync(input))!==expected))
-  throw new Error("Expected the user's unmodified desktop app.asar 26.1103.60933");
+  throw new Error("Expected the user's unmodified desktop app.asar 26.1218.42203");
+if (!fromApk && (!fs.statSync(webviewInput).isFile() || digest(fs.readFileSync(webviewInput))!==expectedWebview))
+  throw new Error("Expected the user's unmodified desktop webview.asar 26.1218.42203");
 const read = key => fromApk ? fs.readFileSync(path.join(app,key)) : asar.extractFile(input,key);
+const readWeb = key => fromApk ? fs.readFileSync(path.join(app,key)) : asar.extractFile(webviewInput,key);
 const meta = JSON.parse(read("package.json"));
-if(meta.version !== "26.1103.60933") throw Error("Unexpected desktop version");
+if(meta.version !== "26.1218.42203") throw Error("Unexpected desktop version");
 function patch(key, content) {
   let s = content.toString("utf8").replaceAll('encodingLevel="structuredClonable"','encodingLevel="jsonCompatible"');
   function swap(a,b) {
     if(s.split(a).length !== 2) throw Error("Unexpected desktop build: "+key+" "+a.slice(0,30));
     s=s.replace(a,()=>b);
   }
-  if(key.endsWith("early-bootstrap-815-e030c49be4b9c405.js"))
-    swap('setWindowContext:e=>{for(let t of(Z=e,er.BrowserWindow.getAllWindows()))','setWindowContext:e=>{globalThis.__codexElectronIpcBridge?.setRendererWindowFactory(()=>X.createPrimaryWindow({show:!1}));for(let t of(Z=e,er.BrowserWindow.getAllWindows()))');
-  if(key.endsWith("early-bootstrap-815-e030c49be4b9c405.js")){
-    // Electron utilityProcess is not part of Bun. Use the bundled worker_threads path.
-    swap('if("git"===this.id){let n=new er.MessageChannelMain','if("git"===this.id&&typeof er.utilityProcess?.fork==="function"){let n=new er.MessageChannelMain');
+  if(key.endsWith("early-bootstrap-601-fa8b2e9b87ed57f8.js")) {
+    swap(
+      'setWindowContext:e=>{for(let t of(I=e,tA.BrowserWindow.getAllWindows()))',
+      'setWindowContext:e=>{globalThis.__codexElectronIpcBridge?.setRendererWindowFactory(()=>x.createPrimaryWindow({show:!1}));for(let t of(I=e,tA.BrowserWindow.getAllWindows()))',
+    );
+    swap(':"/tmp/codex-app-tools";',':process.env.TMPDIR+"/codex-app-tools";');
+  }
+  if(key.endsWith("app-server-host-442-d30cc5894bc70594.js") ||
+     key.endsWith("app-server-host-699-32807453351f844d.js")) {
     swap(':"/tmp/codex-app-tools";',':process.env.TMPDIR+"/codex-app-tools";');
   }
   // Keep AF_UNIX names below 108 bytes. Android cannot use the desktop /tmp fallback.
-  if(key.endsWith("early-bootstrap-824-8c6252e0131a7fe3.js"))
-    swap('let e=o.join((0,l.D)(),"ipc"),t=o.join(e,"ipc.sock")','let e=process.env.SOL_WEB_IPC_DIR||o.join((0,l.D)(),"ipc"),t=o.join(e,"ipc.sock")');
-  if(key===".vite/build/preload.js")
-    swap('isDeviceCheckSupported:()=>"darwin"===process.platform&&"arm64"===process.arch','isDeviceCheckSupported:()=>false');
-  if(key.endsWith("182735.7f13786b92.js")){
-    // The Electron-only Git port cannot be transferred across the mobile IPC
-    // transport. Use the same registered channel as the other native workers.
-    swap('"git"!==e&&window.electronBridge?.subscribeToWorkerMessages?.(this.workerId','window.electronBridge?.subscribeToWorkerMessages?.(this.workerId');
-    swap('async sendMessage(e){if("git"===e.workerId){null==this.directConnection','async sendMessage(e){if("git"===e.workerId&&!window.__ELECTRON_SHIM__){null==this.directConnection');
-    swap('if("git"===this.workerId?!a?.connectGitWorker:!a?.sendWorkerMessageFromView)','if(!a?.sendWorkerMessageFromView)');
+  if(key.endsWith("early-bootstrap-12-7c13704caaf6358e.js"))
+    swap('let e=o.join(a.D(),"ipc"),t=o.join(e,"ipc.sock")','let e=process.env.SOL_WEB_IPC_DIR||o.join(a.D(),"ipc"),t=o.join(e,"ipc.sock")');
+  // sqlite-writer runs in a worker_threads Worker where main.ts's process.versions.electron is absent.
+  if(key.endsWith("sqlite-writer.js") && !s.includes('Object.defineProperty(process.versions,"electron"'))
+    s = 'if(!process.versions.electron)Object.defineProperty(process.versions,"electron",{value:"41.2.0",configurable:!0,enumerable:!0});' + s;
+  if(key.endsWith("953835.37b8cf3858.js")) {
     // Bind the existing picker and download adapter before the renderer caches
     // the desktop services. Keep the renderer's file chips and commands intact.
-    swap('(0,J.setAppServices)(await J.appHost.services)', '(0,J.setAppServices)(window.__OPENBLUE_NATIVE_COMPAT__(await J.appHost.services))');
-    s=s.replace("urlConfig:this._initializeUrlConfig,data:n,retries:2,isStatsigEncodable:!0,priority:i","urlConfig:this._initializeUrlConfig,data:n,retries:0,isStatsigEncodable:!0,priority:i")
-      .replace('enableLiveValuesAutoRefresh:!0,...!0===e&&!(0,L.l)()?{}:{disableStorage:!0,loggingEnabled:"disabled"}','enableLiveValuesAutoRefresh:!0,loggingEnabled:"disabled"')
-      .replace('enqueue(e){if(!this._shouldLogEvent(e))return;', 'enqueue(e){if("disabled"===this._loggingEnabled||!this._shouldLogEvent(e))return;');
-    swap('return e=new p(m),n=(t=(0,s.aE)','return e=new p(m??[window.__ELECTRON_SHIM__.initialRoute]),n=(t=(0,s.aE)');
-    swap('{router:y,history:E}=v;return d[2]', '{router:y,history:E}=v;(0,a.useEffect)(()=>y.subscribe(state=>window.__ELECTRON_SHIM__.onMemoryNavigationChanged({action:state.historyAction,location:state.location})),[y]);return d[2]');
-    swap('let M=t,L=x?.get("locale_source","IDE")','let M=true,L=x?.get("locale_source","IDE")');
-    swap('let t={...nA,enableLiveValuesAutoRefresh:!0','let t={...nA,overrideAdapter:window.__ELECTRON_SHIM__.overrideAdapter,enableLiveValuesAutoRefresh:!0');
+    swap(
+      'a.setAppServices(r.M(await t.services,"public"))',
+      'a.setAppServices(window.__OPENBLUE_NATIVE_COMPAT__(r.M(await t.services,"public")))',
+    );
+  }
+  if(key.endsWith("182679.594c9523ce.js")) {
+    swap(
+      'urlConfig:this._initializeUrlConfig,data:d,retries:2,isStatsigEncodable:!0,priority:a',
+      'urlConfig:this._initializeUrlConfig,data:d,retries:0,isStatsigEncodable:!0,priority:a',
+    );
+    swap(
+      'enqueue(e){if(!this._shouldLogEvent(e))return;',
+      'enqueue(e){if("disabled"===this._loggingEnabled||!this._shouldLogEvent(e))return;',
+    );
+  }
+  if(key.endsWith("509236.8d4d50043d.js")) {
+    swap(
+      'let t={...rh,enableLiveValuesAutoRefresh:!0,...!0===e&&!es.l()?{}:{disableStorage:!0,loggingEnabled:"disabled"}}',
+      'let t={...rh,overrideAdapter:window.__ELECTRON_SHIM__.overrideAdapter,enableLiveValuesAutoRefresh:!0,loggingEnabled:"disabled"}',
+    );
+    swap(
+      'return e=new m(S,e=>v.U(x,e)),n=(t=l.S(',
+      'return e=new m(S??[window.__ELECTRON_SHIM__.initialRoute],e=>v.U(x,e)),n=(t=l.S(',
+    );
+    swap(
+      'let[R]=(0,o.useState)(t),{router:N,history:M}=R;if(w[3]!==N',
+      'let[R]=(0,o.useState)(t),{router:N,history:M}=R;(0,o.useEffect)(()=>N.subscribe(state=>window.__ELECTRON_SHIM__.onMemoryNavigationChanged({action:state.historyAction,location:state.location})),[N]);if(w[3]!==N',
+    );
+    swap(
+      'let L=t,U=D?.get("locale_source","IDE")',
+      'let L=true,U=D?.get("locale_source","IDE")',
+    );
+    // Settings -> Configuration calls openWorkspaceFile directly. The older
+    // open-config-toml IPC is used only from the startup recovery screen.
+    swap(
+      'function V(e,t,i){let o=e.openedAtMs??Date.now()',
+      'function V(e,t,i){if(globalThis.__mobileOpenConfig?.(e))return;let o=e.openedAtMs??Date.now()',
+    );
   }
   return Buffer.from(s);
 }
 const files = fromApk ? [] : asar.listPackage(input).map(k=>k.slice(1)).filter(k=>!asar.statFile(input,k).files);
+const webFiles = fromApk ? [] : asar.listPackage(webviewInput).map(k=>k.slice(1)).filter(k=>!asar.statFile(webviewInput,k).files);
 mkdir(stage); mkdir(assets); mkdir(app);
 if (fromApk && fs.existsSync(path.join(runtime,"skills.sha256"))) {
   if (!fs.existsSync(path.join(runtime,"skills")) || !fs.existsSync(path.join(runtime,"marketplace"))) {
@@ -117,8 +155,13 @@ for (const file of mobileBootstraps) {
 // The whole webview is indexed. Only bridge files are rebuilt when iterating.
 const pack = path.join(runtime,"web.pack"), index = path.join(runtime,"web.index.json");
 const stamp=path.join(dest,"web-input.sha256");
-const buildKey=expected+"-"+digest(fs.readFileSync(fileURLToPath(import.meta.url)))+
+const buildKey=expected+"-"+expectedWebview+"-"+digest(fs.readFileSync(fileURLToPath(import.meta.url)))+
   "-"+digest(fs.readFileSync(path.join(dir,"web-pack.mjs")));
+const patchedWebAssets = new Set([
+  "953835.37b8cf3858.js",
+  "182679.594c9523ce.js",
+  "509236.8d4d50043d.js",
+]);
 if(fromApk) {
   // The renderer in a trusted APK is already patched. Upgrade its storage
   // once, without applying the desktop code patches a second time.
@@ -126,10 +169,10 @@ if(fromApk) {
 } else if(!fs.existsSync(pack) || !fs.existsSync(index) || !fs.existsSync(stamp) ||
   fs.readFileSync(stamp,"utf8")!==buildKey || process.argv.includes("--repack")){
   function* rendererAssets(){
-    for(const key of files) {
+    for(const key of webFiles) {
       if(!key.startsWith("webview/")||key==="webview/index.html")continue;
-      let bytes=read(key);
-      if(key.endsWith(".js") && (key.endsWith("182735.7f13786b92.js") || bytes.includes('encodingLevel="structuredClonable"')))bytes=patch(key,bytes);
+      let bytes=readWeb(key);
+      if(key.endsWith(".js") && (patchedWebAssets.has(path.basename(key)) || bytes.includes('encodingLevel="structuredClonable"')))bytes=patch(key,bytes);
       yield [key.slice(7),bytes];
     }
   }
@@ -140,7 +183,7 @@ patchRenderer(runtime);
 const view=path.join(app,"webview");
 fs.rmSync(path.join(view,"assets"),{recursive:true,force:true});
 mkdir(path.join(view,"assets"));
-let html=read("webview/index.html").toString();
+let html=readWeb("webview/index.html").toString();
 if(!fromApk) html=html.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/,'')
  .replace('<!-- PROD_BASE_TAG_HERE -->','<base href="/" /><script src="/session.js"></script><script src="/boot-connection.js"></script><script defer src="/personal.js"></script><script defer src="/native-browser.js"></script><script type="module" src="/assets/preload.js"></script>')
  .replace('</head>','<link rel="stylesheet" href="/mobile.css"><script defer src="/mobile.js"></script><link rel="stylesheet" href="/identity.css"><script defer src="/identity.js"></script><link rel="stylesheet" href="/phone.css"><script defer src="/phone.js"></script></head>')
@@ -174,6 +217,7 @@ for(const name of ["boot.cjs","access.cjs","sqlite.cjs","pty.cjs"])copy(path.joi
 save(path.join(runtime,"node_modules/@parcel/watcher/index.js"),"module.exports = require('../../../src/server/electron/parcel-watcher.ts');");
 save(path.join(runtime,"node_modules/node-pty/index.js"),"module.exports = require('../../pty.cjs');");
 save(path.join(runtime,"node_modules/electron/index.js"),"module.exports = require('../../src/server/electron/index.ts');");
+save(path.join(runtime,"node_modules/original-fs/index.js"),"module.exports = require('node:fs');");
 save(path.join(runtime,"node_modules/better-sqlite3/index.js"),"module.exports = require('../../sqlite.cjs');");
 if (!process.argv.includes("--dev")) {
   const out=path.join(assets,"desktop.zip");

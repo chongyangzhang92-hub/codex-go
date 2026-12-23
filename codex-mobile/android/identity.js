@@ -99,13 +99,13 @@
     /^(?:默认情况下，.+ 可以读取和编辑|当 .+ 以完整访问权限运行时|在 .+ 运行任务时|压缩较早的本地聊天历史记录|允许 .+ 使用已安装的插件|在 .+ 运行时将后续消息|设置 .+ 完成后何时|选择 .+ (?:何时请求批准|运行命令时的权限范围|访问网络的方式|回复包含细节的详细程度|总结其推理的方式|合并 Pull Request 的方式)|(?:启用 |删除 (?:.+ 上的全部 )?)?(?:Codex|ChatGPT(?: Work)?) (?:记忆(?:功能)?|指令)$|配置 .+ 在 .+ 上管理记忆的方式|管理 .+ 如何使用你电脑上的其他应用程序|截图可帮助 .+ 更好地理解和处理评论|.+ 创建新分支时使用的前缀|从 .+ (?:推送时使用 --force-with-lease|创建 PR 时默认使用草稿 Pull Request)|本地环境用于指导 .+ 如何为项目设置工作树|(?:Codex|ChatGPT) (?:设置|依赖项)$|编辑后重启 .+ 以应用更改|启用 .+ 依赖项$|(?:允许|选择) .+ (?:安装并提供随附的|在计划模式之外提问|发现并调用网站提供的工具|在网站上的访问权限|编辑文件时使用工作树的方式)|用于 .+ 的指令，会在桌面端和网页端同步|在 .+ 中开启自定义，即可编辑|(?:无法加载|正在加载|未能更新) .+ 通知设置$|(?:Allow|Choose how|Choose when) (?:ChatGPT|Codex) (?:to use installed plugins|to ask questions|to install and provide|asks for approval|accesses the web|summarizes|merges pull requests)|Restart (?:ChatGPT|Codex) after editing|(?:ChatGPT|Codex) (?:instructions|memories|dependencies|settings)$)/;
   let activeRail;
   function updateRail(nav) {
-    const rail = nav?.closest("aside.app-shell-left-panel");
+    const rail = nav?.closest("aside.app-shell-left-panel, .settings-dialog-sidebar");
     if (activeRail === rail && (!rail || rail.querySelector("[data-settings-all]"))) return;
     activeRail?.removeAttribute("data-codex-settings-rail");
     activeRail?.removeAttribute("data-settings-expanded");
     rail?.setAttribute("data-codex-settings-rail", "");
     activeRail = rail;
-    const header = rail?.querySelector("nav > div > div:first-child");
+    const header = rail?.querySelector("[data-sidebar-primary-navigation], nav > div > div:first-child");
     if (!header || header.querySelector("[data-settings-all]")) return;
     const more = document.createElement("button");
     more.type = "button";
@@ -129,7 +129,9 @@
   function clearSearch(rail) {
     const input = rail.querySelector("#settings-search");
     if (!input?.value) return false;
-    const clear = input.closest("nav")?.querySelector("nav > div > div:first-child > div button");
+    const clear =
+      input.closest("[data-sidebar-header-search]")?.querySelector("button") ||
+      input.closest("nav")?.querySelector("[data-sidebar-primary-navigation] > div button, nav > div > div:first-child > div button");
     if (!clear) return false;
     clear.click();
     input.blur();
@@ -148,7 +150,7 @@
   },true);
   document.addEventListener("click", e => {
     if (!activeRail || !matchMedia("(max-width:768px)").matches ||
-        !e.target.closest?.("[data-codex-settings-rail] nav .overflow-y-auto button")) return;
+        !e.target.closest?.("[data-codex-settings-rail] :is([data-settings-nav-scroll-container], nav .overflow-y-auto) button")) return;
     const rail = activeRail;
     if (rail.hasAttribute("data-settings-expanded") || rail.querySelector("#settings-search")?.value)
       requestAnimationFrame(() => { if (activeRail === rail && !clearSearch(rail)) expandSettings(rail,false); });
@@ -158,12 +160,12 @@
     if (!rail?.isConnected) return false;
     if (clearSearch(rail)) return true;
     if (rail.hasAttribute("data-settings-expanded")) { expandSettings(rail,false); return true; }
-    const back = rail.querySelector('nav > div > div:first-child > button[role="link"]');
+    const back = rail.querySelector('[data-sidebar-primary-navigation] > button[role="link"], nav > div > div:first-child > button[role="link"]');
     back?.click();
     return !!back;
   };
   function updateSettings(page) {
-    const heading = page.querySelector("header h1")?.textContent;
+    const heading = page.querySelector("header h1, .settings-dialog-panel-header h1")?.textContent;
     if (heading === "外观" || heading === "Appearance") {
       for (const el of page.querySelectorAll(theme + " span.truncate")) label(el);
     }
@@ -176,7 +178,7 @@
       }
     }
     for (const el of page.querySelectorAll(
-      "div.text-secondary,div.text-default,div.text-secondary > div.select-none,div.text-wrap > div > div:not([class])",
+      "div.text-secondary,p.text-secondary,span.text-secondary,.text-codex-description,div.text-default,div.text-secondary > div.select-none,div.text-wrap > div > div:not([class])",
     )) {
       if (el.closest(privateContent)) continue;
       label(el, settingsText);

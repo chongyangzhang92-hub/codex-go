@@ -10,7 +10,12 @@ runtime="$home/releases/native-26.1103.60933/runtime"
 if [[ -d "$PWD/codex-mobile/components/skills" && -d "$PWD/codex-mobile/components/openai-plugins" ]]; then
   runtime="$PWD/codex-mobile/components"
 fi
-export CODEX_DESKTOP_ASAR="${CODEX_DESKTOP_ASAR:-$base/scratch/ChatGPT.app/Contents/Resources/app.asar}"
+default_asar="$base/scratch/ChatGPT.app/Contents/Resources/app.asar"
+if [[ -f /Applications/ChatGPT.app/Contents/Resources/app.asar && -f /Applications/ChatGPT.app/Contents/Resources/webview.asar ]]; then
+  default_asar=/Applications/ChatGPT.app/Contents/Resources/app.asar
+fi
+export CODEX_DESKTOP_ASAR="${CODEX_DESKTOP_ASAR:-$default_asar}"
+export CODEX_DESKTOP_WEBVIEW_ASAR="${CODEX_DESKTOP_WEBVIEW_ASAR:-$(dirname "$CODEX_DESKTOP_ASAR")/webview.asar}"
 export CODEX_4096_SKILLS="${CODEX_4096_SKILLS:-$runtime/skills}"
 export CODEX_4096_PLUGINS="${CODEX_4096_PLUGINS:-$runtime/openai-plugins}"
 export CODEX_WEB_MODULES="${CODEX_WEB_MODULES:-$base/node_modules}"

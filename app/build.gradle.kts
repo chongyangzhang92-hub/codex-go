@@ -86,7 +86,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = when {
-            mobileRelease == "public" -> 1093
+            mobileRelease == "public" -> 1094
             mobileRelease == "dev" -> 1070
             codexWebAssets != null -> 1069
             aurora -> 1050

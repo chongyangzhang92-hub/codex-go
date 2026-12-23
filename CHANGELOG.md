@@ -1,3 +1,13 @@
+## v0.3.8 (Build 1094) — 2026-12-23
+
+[Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1094)
+
+- **同步官方 Codex CLI `0.180.0`（原 `0.177.4`）**：原生带来 `codex agents` 多会话指挥中心、`codex queue` 运行中排队追加指令、`codex doctor` 环境诊断以及分页会话历史管理，全面对齐最新前后端协议。
+- **同步官方 Codex Desktop `26.1218`（原 `26.1103`）**：升级新版流式聊天渲染器与侧边栏工作台，完整落地 17 个设置分页（含钩子 Hooks、导入、设备存储、插件、电脑操控、浏览器、Worktrees / 环境 / Git、迷你界面与智能伙伴）与全局设置搜索。
+- **手机端设置界面深度适配**：全新顶部单行导航（返回应用 + 搜索 + 全部设置展开）与横向分类条，彻底修复窄屏下的抽屉遮挡、标题栏图标重叠、竖线与通知页异常，退出设置一步干净回到对话页。
+- **包体减重近 30 MiB，完整保留 1093 全部实时能力**：安装包由 589.8 MiB 缩减至 `560.2 MiB`，继续免 ChatGPT 官方登录畅享全模型实时语音、后台虚拟屏与语音一键转交 Codex 对话。
+- Release tag: `v0.3.8-build.1094` · `Sol-Next-v0.3.8-build.1094-arm64.apk` (`587,398,718` bytes, SHA-256 `8b8d8cc119dcec5f0bc904d4bcc177a0091e8bd79317753437ac03c1a85225cf`) · 增量补丁 `351.7 MiB`（Build 1093 → 1094）
+
 ## v0.3.8 (Build 1093) — 2026-12-23
 
 [Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093)

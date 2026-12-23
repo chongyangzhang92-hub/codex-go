@@ -8,7 +8,7 @@ After each virtual screen action, the next frame wakes the task. Build 1064 also
 
 虚拟屏操作后，新画面一到就会唤醒任务。1064 版改进了异常等待处理和复杂页面上的控件定位。直接用自然语言说出需求，codex go 会自行判断调用 CLI 或者虚拟屏。你可以让 AI 接打电话，也可以在共享屏幕时通过悬浮窗提问。从 1066 版起，新老账号登录后均可自愿开通托管模型服务。充值由人工核账，不自动续费。你仍可在 CC Switch 中使用自行配置的模型。
 
-Full Build 1093 source code is continuously synced on GitHub under Apache-2.0 with every release. The v0.3.8-build.1083 tag does not include all the source code for Build 1083. The new interface and components are distributed under their respective licenses.
+Full Build 1094 source code is continuously synced on GitHub under Apache-2.0 with every release. The v0.3.8-build.1083 tag does not include all the source code for Build 1083. The new interface and components are distributed under their respective licenses.
 
 - Six earlier phone recordings https://solnext.app/demo.html
 - Compare prices on Taobao https://solnext.app/media/v030/demo-v030-taobao.mp4

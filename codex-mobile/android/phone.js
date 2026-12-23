@@ -102,7 +102,8 @@
   }
   function syncSettings(){
     settingsQueued=false;
-    const host=document.getElementById?.("settings-search")?.closest("[data-app-shell-workspace]")||null;
+    const searchEl=document.getElementById?.("settings-search");
+    const host=searchEl?.closest("[data-app-shell-workspace]")||searchEl?.closest(".settings-dialog")||null;
     if(settingsHost!==host){
       settingsChanges.disconnect();
       settingsHost=host;
@@ -111,7 +112,8 @@
     }
     const slug=host?.querySelector(selectedPanel)?.dataset.settingsPanelSlug;
     const actions=settingsActions.get(slug);
-    const heading=actions && host.querySelector('[class~="group/settings"] header h1')?.closest("header");
+    const heading=actions && (host.querySelector('[class~="group/settings"] header h1')?.closest("header") ||
+      host.querySelector('.settings-dialog-panel-header'));
     if(heading && settingsRow?.dataset.phoneSettings===slug && settingsRow.previousElementSibling===heading)return;
     settingsRow?.remove();
     settingsRow=null;

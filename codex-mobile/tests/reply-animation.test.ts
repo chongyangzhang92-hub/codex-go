@@ -6,9 +6,9 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { compactTextSource, patchReplyAnimation } from "../renderer-patches.mjs";
 const compactSettledText = Function("return (" + compactTextSource + ")")();
 
-const stock = "d=t.isStreaming&&(t.animate??!0)&&!c;return s[3]!==d";
+const stock = "p=t.isStreaming&&(t.animate??!0)&&!d,h=null==n";
 test("an unrelated renderer with a similar or ambiguous adaptive queue fails closed", () => {
-  for (const input of ["", stock, stock + stock, stock.replace("!c", "!r"), "async " + stock]) {
+  for (const input of ["", stock, stock + stock, stock.replace("!d", "!r"), "async " + stock]) {
     expect(() => patchReplyAnimation(input)).toThrow("Unexpected chat renderer");
   }
 });
@@ -17,7 +17,7 @@ test("an unrelated renderer with a similar or ambiguous adaptive queue fails clo
 const runtime = process.env.CODEX_WEB_TEST_RUNTIME;
 test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the old patch and supports repacks", () => {
   const index = JSON.parse(readFileSync(join(runtime!, "web.index.json"), "utf8"));
-  const [start, size, codec] = index["/assets/async/351889.b8484945cd.js"];
+  const [start, size, codec] = index["/assets/async/509236.8d4d50043d.js"];
   const fd = openSync(join(runtime!, "web.pack"), "r");
   const bytes = Buffer.alloc(size);
   try { expect(readSync(fd, bytes, 0, size, start)).toBe(size) } finally { closeSync(fd) }
@@ -26,21 +26,18 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
   expect(patchReplyAnimation(patched)).toBe(patched);
   expect(() => patchReplyAnimation(patched + " ")).toThrow();
   expect(() => patchReplyAnimation(original + stock)).toThrow();
-  const expression = patched.match(/d=(t\.isStreaming[^;]+);return s\[3\]!==d/)![1];
-  const queue = Function("t", "c", "globalThis", "return " + expression);
-  const fade = patched.match(/adaptiveStreaming:d,animate:([^,]+),fadeSegmentDelayMs/)![1];
-  const animateText = Function("t", "c", "d", "return " + fade);
-  const both = patched.replace(/let u=e\$\?\.textByToken\.get\(n\),r=[\s\S]*?\)\(u,eI\):u,a=\(0,v\.Y\)/,
-    () => "let r=e$?.textByToken.get(n),a=(0,v.Y)");
-  expect(both).not.toBe(patched);
-  expect(() => patchReplyAnimation(both)).toThrow();
-  const queueOnly = both.replace(fade, "!c&&t.animate");
-  const unmodified = queueOnly.replace("d=" + expression + ";return s[3]!==d", stock);
+  const expression = patched.match(/p=(t\.isStreaming[^,]+),h=null==n/)![1];
+  const queue = Function("t", "d", "globalThis", "return " + expression);
+  const fade = patched.match(/receivedCodeCloser:"`"===t\.children\[e\.length\]&&\/\[ \\t\\r\\n\]\/\.test\(t\.children\.charAt\(e\.length\+1\)\),animate:([^,]+),fadeSegmentDelayMs/)![1];
+  const animateText = Function("t", "d", "p", "return " + fade);
+  const queueOnly = patched.replace(",animate:" + fade + ",fadeSegmentDelayMs", ",animate:!d&&t.animate,fadeSegmentDelayMs");
+  expect(queueOnly).not.toBe(patched);
+  const unmodified = queueOnly.replace("p=" + expression + ",h=null==n", stock);
   expect(unmodified).not.toBe(queueOnly);
   expect(patchReplyAnimation(unmodified)).toBe(patched);
   expect(patchReplyAnimation(queueOnly)).toBe(patched);
-  expect(() => patchReplyAnimation(unmodified.replace("adaptiveStreaming:d,animate:!c&&t.animate,",
-    "adaptiveStreaming:d,animate:" + fade + ","))).toThrow();
+  expect(() => patchReplyAnimation(unmodified.replace(",animate:!d&&t.animate,fadeSegmentDelayMs",
+    ",animate:" + fade + ",fadeSegmentDelayMs"))).toThrow();
   for (const kind of [undefined, "assistant-message", "user-message", "other"]) {
     for (const isStreaming of [false, true]) for (const animate of [undefined, false, true]) {
       for (const reduce of [false, true]) for (const pref of [false, true, undefined, "true"]) {

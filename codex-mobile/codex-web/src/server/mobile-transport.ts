@@ -182,6 +182,16 @@ export function openMobileTransport() {
               if(!bytesRead)return error(500);
               cursor+=bytesRead;
             }
+            if(name.startsWith("/assets/learning-block/") && name.endsWith(".json.codex-gzip")) {
+              headers["Content-Type"]="application/json";
+              headers["Vary"]="Accept-Encoding";
+              const gz=compressed===2?await decompressBr(bytes):bytes;
+              if(accepts(req.headers.get("accept-encoding"),"gzip")){
+                headers["Content-Encoding"]="gzip";
+                return new Response(gz,{headers});
+              }
+              return new Response(await decompressGzip(gz),{headers});
+            }
             if(compressed) {
               const coding=compressed===2?"br":"gzip";
               headers["Vary"]="Accept-Encoding";

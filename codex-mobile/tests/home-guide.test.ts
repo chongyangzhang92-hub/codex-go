@@ -38,12 +38,12 @@ test("keep pending, interactive project, custom and non-simplified headings unch
   }
 });
 test("migrate only the legacy injected hero, keeping unrelated strings and project controls", () => {
-  const stock = "variants:tB,children:[n,i]},w)";
+  const stock = "variants:tY,children:[d,p]},P)";
   const unrelated = 'children:"我们要做什么？",projectSelect:button';
   for (const brand of ["solnext","codex go"]) {
-    const old = 'variants:tB,children:(function mobileHomeChildren(jsx, logo, heading, title, locale) {\n' +
+    const old = 'variants:tY,children:(function mobileHomeChildren(jsx, logo, heading, title, locale) {\n' +
       'const copy = "直接用自然语言说出需求，' + brand + ' 会自行判断调用cli或者虚拟屏";\n' +
-      'return jsx("p",{"data-solnext-home-guide":""});\n})(o.jsx,n,i,j,x.locale)},w)';
+      'return jsx("p",{"data-solnext-home-guide":""});\n})(l.jsx,d,p,t,k.locale)},P)';
     const result = upgradeHomeHero(unrelated+old+unrelated);
     expect(result).toBe(unrelated+stock+unrelated);
     expect(upgradeHomeHero(result)).toBe(result);

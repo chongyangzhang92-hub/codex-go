@@ -82,7 +82,7 @@ test("oversized and non-stdio or pre-initialization traffic retains original mes
 
 test("unexpected bootstrap names and partial input fail closed", () => {
   for (const name of [...mobileBootstraps, "unrelated.js"])
-    expect(() => patchMobileBootstrap(name, "s=b??h;try{let m=E.flatMap")).toThrow();
+    expect(() => patchMobileBootstrap(name, "i=S??g;try{let f=w.flatMap")).toThrow();
 });
 
 const runtime = process.env.CODEX_WEB_TEST_RUNTIME;
@@ -94,9 +94,9 @@ test.skipIf(!runtime)("pinned mobile bootstraps parse, repack identically and re
     expect(patchMobileBootstrap(name, patched)).toBe(patched);
     expect(() => patchMobileBootstrap(name, patched + " ")).toThrow();
     expect(() => patchMobileBootstrap(name, input + " ")).toThrow();
-    if (name.includes("815")) {
+    if (name.includes("816")) {
       expect(patched).toContain('turnId:I.turn.id}}finally{Promise.resolve()');
-      expect(() => patchMobileBootstrap(name, patched.replace("s=b??h;try{let m=E.flatMap", ""))).toThrow();
+      expect(() => patchMobileBootstrap(name, patched.replace("i=S??g;try{let f=w.flatMap", ""))).toThrow();
     } else expect(patched).toContain(burstProcessorSource);
   }
 });

@@ -22,6 +22,9 @@ export function installModuleAliasHook(): void {
         "src/server/electron/index.js",
       ), parent, isMain);
     }
+    if (request === "original-fs") {
+      return originalLoad.call(this, "node:fs", parent, isMain);
+    }
 
     return originalLoad.call(this, request, parent, isMain);
   };

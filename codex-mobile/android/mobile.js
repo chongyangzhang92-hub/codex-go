@@ -20,6 +20,8 @@
     rightSelector,
     sideButton,
     "#app-shell-sidebar",
+    "#settings-search",
+    "nav.sidebar-navigation",
     "[data-app-shell-tabs]",
     "[data-app-shell-workspace-layout-toggle]",
   ].join(",");
@@ -66,6 +68,18 @@
   // No simulated keystrokes, closing tabs, submit buttons, or permission actions.
   function closeDrawer() {
     if (!drawer?.panel.isConnected) return false;
+    const target = hideSidebar();
+    if (!target) return false;
+    target.click();
+    scheduleSync();
+    return true;
+  }
+
+  function closeSidebarOnNav() {
+    if (closeDrawer()) return true;
+    // Leaving Settings returns to the chat route while the desktop sidebar
+    // remains expanded; close it cleanly so the drawer does not pop back open.
+    if (!phone.matches || document.getElementById("settings-search")) return false;
     const target = hideSidebar();
     if (!target) return false;
     target.click();
@@ -369,10 +383,24 @@
     return panel ? attach(panel, right) : null;
   }
 
+  let inSettings = false;
   function sync() {
     syncPending = false;
     const side = phone.matches && document.getElementById("app-shell-sidebar")?.closest(leftSelector);
-    const nextSide = usable(side) && hideSidebar() ? side : null;
+    const isSettingsRail = !!side?.querySelector("#settings-search");
+    if (isSettingsRail) {
+      inSettings = true;
+    } else if (inSettings) {
+      inSettings = false;
+      const toggleBtn = phone.matches && usable(side) ? hideSidebar() : null;
+      if (toggleBtn) {
+        drawer = reconcile(drawer, null, false);
+        toggleBtn.click();
+        scheduleSync();
+        return;
+      }
+    }
+    const nextSide = !isSettingsRail && usable(side) && hideSidebar() ? side : null;
     const right =
       compact.matches &&
       [...document.querySelectorAll(rightSelector)].find(
@@ -383,7 +411,7 @@
     preview = reconcile(preview, nextRight, true);
     // The upstream browser shim calls this on user navigation from the drawer.
     const shim = window.__ELECTRON_SHIM__;
-    if (shim && !shim.closeSidebar) shim.closeSidebar = closeDrawer;
+    if (shim && shim.closeSidebar !== closeSidebarOnNav) shim.closeSidebar = closeSidebarOnNav;
   }
   function scheduleSync() {
     if (syncPending) return;

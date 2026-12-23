@@ -142,7 +142,7 @@ internal object SolWebModelCatalog {
         return JsonObject(body + ("model" to JsonPrimitive(model)))
     }
 
-    // Unmodified OpenAI Codex 0.177.4 models-manager/{models.json,prompt.md}
+    // Unmodified OpenAI Codex 0.180.0 models-manager/{models.json,prompt.md}
     // ship only in the mobile edition. Native Responses models retain their
     // actual templates. The proxy adapter supplies the custom-model capabilities.
     fun install(

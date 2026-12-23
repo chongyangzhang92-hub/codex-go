@@ -106,10 +106,11 @@ class SolTouchGuardOverlay(private val service: SolOsAccessibilityService) {
                     handbackSeq = takeover.handbackSeq,
                 )
             }
+            val settings = app.awaitSettings()
             combine(
                 taskFlow,
-                app.settings.keepScreenOnDuringTask,
-                app.settings.touchGuardDuringTask,
+                settings.keepScreenOnDuringTask,
+                settings.touchGuardDuringTask,
             ) { surface, keepOn, touchGuard ->
                 GuardRenderState(surface, keepOn, touchGuard)
             }.collect { st ->

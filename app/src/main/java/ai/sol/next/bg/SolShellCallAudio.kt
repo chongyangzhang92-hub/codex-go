@@ -795,6 +795,7 @@ internal class SolShellCallAudio(private val context: Context) {
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(mask).build()
 
         private fun nonBlocking(fd: FileDescriptor) {
+            if (android.os.Build.VERSION.SDK_INT < 30) throw UnsupportedOperationException("Non-blocking audio requires API 30")
             val flags = Os.fcntlInt(fd, OsConstants.F_GETFL, 0)
             Os.fcntlInt(fd, OsConstants.F_SETFL, flags or OsConstants.O_NONBLOCK)
         }

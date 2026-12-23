@@ -108,7 +108,7 @@
     <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1062/Sol-Next-v0.3.8-build.1062-arm64.apk" title="ARM64 APK on GitHub" />
     <id>tag:solnext.app,2026-12-16:v0.3.8-build.1062</id>
     <updated>2026-12-16T01:59:36Z</updated>
-    <summary>After each virtual screen action, the next frame wakes the task. This update also improves handling of stalled tasks and helps locate controls on crowded pages. Only ARM64 receives automatic updates. 虚拟屏操作后，新画面一到就会唤醒任务。本次更新还改进了异常等待处理和复杂页面上的控件定位。仅 ARM64 版支持自动更新。默认在 Wi-Fi 和移动数据下自动检查并下载更新，可在设置中关闭自动下载。安装前需要你确认。 GitHub retains the previously published source code under Apache-2.0. The v0.3.8-build.1062 tag does not include all the source code for Build 1062. The new interface and components are distributed under their respective licenses.</summary>
+    <summary>After each virtual screen action, the next frame wakes the task. This update also improves handling of stalled tasks and helps locate controls on crowded pages. Only ARM64 receives automatic updates. 虚拟屏操作后，新画面一到就会唤醒任务。本次更新还改进了异常等待处理和复杂页面上的控件定位。仅 ARM64 版支持自动更新。默认在 Wi-Fi 和移动数据下自动检查并下载更新，可在设置中关闭自动下载。安装前需要你确认。 Full Build 1093 source code is continuously synced on GitHub under Apache-2.0 with every release. The v0.3.8-build.1062 tag does not include all the source code for Build 1062. The new interface and components are distributed under their respective licenses.</summary>
   </entry>
   <entry>
     <title>codex go 0.3.8 for Android · Build 1059 · Ask in your own words</title>
@@ -119,7 +119,7 @@
     <link rel="related" href="https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk" title="Universal APK for manual installation" length="817590278" />
     <id>tag:solnext.app,2026-12-15:v0.3.8-build.1059</id>
     <updated>2026-12-15T10:12:09Z</updated>
-    <summary>Describe what you need in your own words. codex go decides whether to use a virtual screen. You can also make and answer calls with AI or ask questions from a floating window while sharing your screen. Choose models as needed in CC Switch. 直接用自然语言说出需求，codex go 会自行判断是否需要调用虚拟屏。你可以让 AI 接打电话，也可以在共享屏幕时通过悬浮窗提问。按需在 CC Switch 中配置模型。 仅 ARM64 版支持自动更新。默认在 Wi-Fi 和移动数据下自动检查并下载更新，可能消耗手机流量，可在设置中关闭自动下载。安装前需要你确认。通用包请从官网手动更新。 GitHub retains the previously published source code under Apache-2.0. The v0.3.8-build.1059 tag does not include all the source code for Build 1059. The new interface and components are distributed under their respective licenses.</summary>
+    <summary>Describe what you need in your own words. codex go decides whether to use a virtual screen. You can also make and answer calls with AI or ask questions from a floating window while sharing your screen. Choose models as needed in CC Switch. 直接用自然语言说出需求，codex go 会自行判断是否需要调用虚拟屏。你可以让 AI 接打电话，也可以在共享屏幕时通过悬浮窗提问。按需在 CC Switch 中配置模型。 仅 ARM64 版支持自动更新。默认在 Wi-Fi 和移动数据下自动检查并下载更新，可能消耗手机流量，可在设置中关闭自动下载。安装前需要你确认。通用包请从官网手动更新。 Full Build 1093 source code is continuously synced on GitHub under Apache-2.0 with every release. The v0.3.8-build.1059 tag does not include all the source code for Build 1059. The new interface and components are distributed under their respective licenses.</summary>
   </entry>
   <entry>
     <title>codex go 0.3.7 for Android · Build 1043 · Precision touch grounding, fast execution &amp; guaranteed reports</title>

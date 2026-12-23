@@ -1308,7 +1308,7 @@ class SolOmniCompetitorEngine(private val app: SolNextApp) {
             if (!app.ccSwitch.isProfileConfigured(active)) continue
             val apiKey = active.apiKey.trim()
             val baseUrl = active.baseUrl.trim()
-            val model = active.chatModel.trim().ifBlank { "deepseek-chat" }
+            val model = ai.sol.next.core.net.SolProviderGateway.enforceDeepSeekV41Flash(active.chatModel.trim().ifBlank { "deepseek-flash" }, active.baseUrl)
             val normBase = SolProviderGateway.normalizeGatewayBaseUrl(baseUrl).ifBlank { baseUrl.trimEnd('/') }
             val endpoint = if (normBase.endsWith("/chat/completions")) normBase else "$normBase/chat/completions"
             val payload = buildJsonObject {

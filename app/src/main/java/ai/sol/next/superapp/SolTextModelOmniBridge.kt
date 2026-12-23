@@ -7,6 +7,7 @@ package ai.sol.next.superapp
 
 import ai.sol.next.SolNextApp
 import ai.sol.next.core.net.SolProviderGateway
+import ai.sol.next.core.net.SolSharedHttp
 import ai.sol.next.os.SolOsAccessibilityService
 import ai.sol.next.vision.OcrBox
 import ai.sol.next.vision.SolVisionEngine
@@ -129,7 +130,7 @@ class SolTextModelOmniBridge(private val app: SolNextApp) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val http = OkHttpClient.Builder()
+    private val http = SolSharedHttp.newBuilder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .writeTimeout(12, TimeUnit.SECONDS)

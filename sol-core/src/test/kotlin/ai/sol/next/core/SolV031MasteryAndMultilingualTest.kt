@@ -127,6 +127,10 @@ class SolV031MasteryAndMultilingualTest {
         assertTrue(explicit!!.candidate.profileId == "p_flash")
         assertTrue(explicit.effort == "high")
 
+        val blocked = candidates.first().copy(profileId = "blocked", modelId = "deepseek-pro")
+        assertTrue(ai.sol.next.core.hyper.SolBuilderModelSelector.selectForSoftwareBuilder(
+            "blocked", "high", candidates + blocked) == null)
+
         // Generated runtime TOML has full permissions + max reasoning + wired media bridges
         val toml = ai.sol.next.core.hyper.SolBuilderModelSelector.buildRuntimeConfigToml(
             selected = auto,

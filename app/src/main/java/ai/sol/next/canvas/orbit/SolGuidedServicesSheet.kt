@@ -826,7 +826,7 @@ internal fun SolGuidedServicesSheet(
                                                                         baseUrl = resolvedBase,
                                                                         modelId = modelToUse,
                                                                         apiKey = cleanToken,
-                                                                        effort = "low",
+                                                                        effort = ai.sol.next.settings.defaultChatEffort,
                                                                         activateNow = true,
                                                                         authMode = "api_key",
                                                                         subscriptionProvider = spec.id,

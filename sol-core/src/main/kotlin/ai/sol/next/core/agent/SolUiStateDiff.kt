@@ -167,7 +167,7 @@ object SolUiStateDiff {
      * (e.g. multiple "加入购物车" or "开启" controls on the same page): compares ONLY labels
      * that occur uniquely once in both [before] and [after].
      */
-    private fun hasSubstantialBoundsShift(before: List<UiElement>, after: List<UiElement>): Boolean {
+    internal fun hasSubstantialBoundsShift(before: List<UiElement>, after: List<UiElement>): Boolean {
         if (before.isEmpty() || after.isEmpty()) return false
         val beforeUnique = before
             .filter { it.label.isNotBlank() }

@@ -60,6 +60,7 @@ class SolConversationStore(private val storeFile: File) {
         /** Blank means pre-migration. Missing evidence is not a verified outcome. */
         val taskState:String="",
         val ownerKey:String="",
+        val exitCode: Int? = null,
     )
 
     @Serializable

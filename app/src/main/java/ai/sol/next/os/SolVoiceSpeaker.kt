@@ -683,6 +683,7 @@ class SolVoiceSpeaker(
                 engine = engine,
                 targetLocale = targetLocale,
                 preferMale = effectiveSid == SolLocalNeuralTts.SID_ZH_MALE_CALM,
+                offlineOnly = cfg?.engineMode == ai.sol.next.voice.SolVoiceEngineMode.LOCAL_ONLY,
             )
             val appliedVoiceOk = selected.voice != null && engine.setVoice(selected.voice) == TextToSpeech.SUCCESS
             if (!appliedVoiceOk) {

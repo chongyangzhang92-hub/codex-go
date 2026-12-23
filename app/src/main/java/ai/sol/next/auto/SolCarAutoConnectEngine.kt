@@ -735,8 +735,8 @@ object SolCarAutoConnectEngine {
             val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             val adapter: BluetoothAdapter = mgr?.adapter ?: return ""
             if (!adapter.isEnabled) return ""
-            val a2dpConn = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
-            val hfpConn = adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+            val a2dpConn = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == android.bluetooth.BluetoothAdapter.STATE_CONNECTED
+            val hfpConn = adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == android.bluetooth.BluetoothAdapter.STATE_CONNECTED
             if (!a2dpConn && !hfpConn) return ""
             adapter.bondedDevices.orEmpty()
                 .mapNotNull { runCatching { it.name?.trim() }.getOrNull() }

@@ -41,6 +41,17 @@ class SolGoalGraphEngine(
         milestones.firstOrNull()?.let { it.status = MilestoneStatus.ACTIVE }
     }
 
+    /** Only resume unambiguous milestones recorded by this turn. Notes and proposed
+     * steps alone are not evidence of completion. */
+    internal fun restoreCompleted(completed: List<String>) {
+        if (completed.isEmpty() || !isMultiMilestone()) return
+        for (description in completed) {
+            val match = milestones.singleOrNull { it.description == description } ?: continue
+            match.status = MilestoneStatus.DONE
+        }
+        activeMilestone()
+    }
+
     fun isMultiMilestone(): Boolean = milestones.size >= 2
 
     fun completedCount(): Int = milestones.count { it.status == MilestoneStatus.DONE }

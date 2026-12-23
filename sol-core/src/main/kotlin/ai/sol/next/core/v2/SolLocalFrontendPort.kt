@@ -99,8 +99,8 @@ class SolLocalFrontendPort(
                 ),
                 models = listOf(
                     ModelConfigView(
-                        id = "deepseek-chat",
-                        label = "DeepSeek",
+                        id = ai.sol.next.core.net.SolProviderGateway.DEEPSEEK_V41_FLASH_MODEL,
+                        label = "DeepSeek V4.1 Flash",
                         baseUrl = "https://api.deepseek.com/v1",
                         protocol = "openai",
                         tier = "fast",

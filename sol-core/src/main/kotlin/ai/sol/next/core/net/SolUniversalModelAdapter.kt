@@ -69,6 +69,14 @@ object SolUniversalModelAdapter {
             onThinking: (String) -> Unit,
         ) {
             if (chunk.isEmpty()) return
+            // Keep ordinary deltas intact. Only potential or split tags need the pending buffer.
+            if (pending.isEmpty() && '<' !in chunk) {
+                if (activeCloseTag == null) {
+                    emittedAnyVisible = true
+                    onVisible(chunk)
+                } else onThinking(chunk)
+                return
+            }
             pending.append(chunk)
             drain(onVisible = onVisible, onThinking = onThinking)
         }

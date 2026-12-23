@@ -219,7 +219,7 @@ class SolSenseVoiceOnDeviceTest {
 
         // Custom CJK colleague names & medical jargon via phonetic / edit-distance fuzzy matching
         val customHotwords = listOf(
-            "codex go",
+            "林晨阳",
             "李明轩",
             "阿莫西林",
             "Kubernetes",
@@ -227,8 +227,8 @@ class SolSenseVoiceOnDeviceTest {
             "迈瑞医疗=卖瑞医疗,麦锐医疗",
         )
         assertEquals(
-            "帮我给codex go发消息",
-            SolAsrHotwordCorrector.correct("帮我给张朝阳发消息", customHotwords),
+            "帮我给林晨阳发消息",
+            SolAsrHotwordCorrector.correct("帮我给林陈阳发消息", customHotwords),
         )
         assertEquals(
             "通知李明轩下午开会",

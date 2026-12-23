@@ -1322,12 +1322,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn public_source_baseline_is_distinct_from_the_distributed_release() {
-        // Separately licensed 1081 binaries are not produced by the public 1043 Android tree.
+    fn public_source_matches_the_distributed_release() {
+        // Public Android source stays synced with every distributed public release build.
         let build = include_str!("../app/build.gradle.kts");
-        let versions: Vec<_> = build.lines().map(str::trim)
-            .filter(|s| s.starts_with("versionCode = ") || s.starts_with("versionName = ")).collect();
-        assert_eq!(versions, ["versionCode = 1043", "versionName = \"0.3.7\""]);
+        assert!(
+            build.contains("mobileRelease == \"public\" -> 1093"),
+            "app/build.gradle.kts public versionCode must match RELEASE_TAG"
+        );
+        assert!(
+            build.contains("if (mobileRelease != null) \"0.3.8\""),
+            "app/build.gradle.kts public versionName must match SERVER_VERSION"
+        );
         assert_eq!(SERVER_VERSION, "0.3.8");
         assert_eq!(RELEASE_TAG, "v0.3.8-build.1093");
     }

@@ -38,7 +38,7 @@
     "https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa",
     "https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk"
   ],
-  "license": "The previously published source code uses Apache-2.0. The new interface and components use their respective licenses.",
+  "license": "Apache-2.0 (100% synced open-source codebase for Build 1093, with third-party MIT/Apache-2.0 notices retained in NOTICE).",
   "author": {
     "@type": "Person",
     "name": "codex go",
@@ -276,7 +276,7 @@
   "descriptionZh": "codex go 让 Android 手机无需 ChatGPT 官方登录也能在任意模型（内置免费体验额度或 DeepSeek/Claude/Gemini/Qwen/OpenAI API/本地模型）上直享更聪明、更跟手的 Skydive 级实时看屏、实时语音指挥与跨 App 自主操控体验；Build 1093 全面升级实时响应与声画操作同步、显著增强复杂页面决策能力、打通实时语音与 Codex 对话一键交接，并大幅降低长时使用发热且不牺牲任何精度与速度，同步提供原生 iOS（.ipa）与鸿蒙 NEXT 客户端（iOS 和鸿蒙版本暂不支持虚拟屏任务）。独立发行，与 OpenAI 无隶属关系。",
   "dateModified": "2026-12-23",
   "discussionUrl": "https://github.com/chongyangzhang92-hub/codex-go/discussions/19",
-  "sourceScope": "GitHub retains the previously published source code under Apache-2.0. The v0.3.8-build.1093 tag does not include all the source code for Build 1093. The new interface and components are distributed under their respective licenses.",
+  "sourceScope": "Full Android, Kotlin core, Rust kernel, mobile web workspace, iOS, and HarmonyOS source code for Build 1093 is synced directly on GitHub under Apache-2.0 (excluding large binary voice/OCR weights and build secrets).",
   "v038Highlights": [
     "ARM64 Build 1064 and later prefer in-app patches. Earlier public builds can use the optional updater. A full download may be needed.",
     "In Build 1066, all users can opt in to the hosted model service after signing in with a new or existing account. Each top-up is verified manually. There is no automatic renewal. You can still use your own models through CC Switch.",

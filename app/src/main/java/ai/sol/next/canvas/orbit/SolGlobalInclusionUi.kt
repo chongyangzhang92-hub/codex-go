@@ -381,14 +381,11 @@ internal fun OrbitGlobalLanguagePickerDialog(
                     }
                     items(filtered, key = { it.code }) { lang ->
                         val selected = !isAuto && activeLang == lang
-                        val subtitleParts = buildList {
-                            add(lang.englishName)
-                            if (lang.isRtl) add("RTL")
-                        }
+                        val subtitle = if (lang.isRtl) "${lang.englishName} · RTL" else lang.englishName
                         LanguageOptionRow(
                             palette = palette,
                             title = lang.nativeName,
-                            subtitle = subtitleParts.joinToString(" · "),
+                            subtitle = subtitle,
                             selected = selected,
                             onClick = {
                                 onSelectLanguage(lang.code)
@@ -420,6 +417,8 @@ private fun LanguageOptionRow(
         shape = RoundedCornerShape(14.dp),
         color = if (selected) palette.blueContainer else palette.surface,
         border = BorderStroke(0.7.dp, if (selected) palette.blue.copy(alpha = 0.4f) else palette.hairline),
+        // LazyColumn places each item in a layer already. Keep the Surface clip,
+        // border and ripple without another RenderNode around every moving row.
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(

@@ -40,7 +40,6 @@ object SolModelCredentials {
     const val ROUTER_CODE = "sol-code"
     const val ROUTER_PRO = "sol-pro"
     const val DECISION_MODEL = "jev-1.13"
-    const val DECISION_URL = "https://www.codex2api.com/v1/systemone"
 
     data class CatalogModel(
         val id: String,

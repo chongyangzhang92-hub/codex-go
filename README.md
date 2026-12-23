@@ -1,29 +1,44 @@
-**[English](README.md) · [简体中文](README.zh-CN.md)**
+<div align="center">
+
+**[English](README.md) · [简体中文](README.zh-CN.md)** · <a href="docs/i18n/README.ja.md">日本語</a> · <a href="docs/i18n/README.ko.md">한국어</a> · <a href="docs/i18n/README.es.md">Español</a> · <a href="docs/i18n/README.fr.md">Français</a> · <a href="docs/i18n/README.de.md">Deutsch</a>
 
 <details>
-<summary>Read in 26 languages</summary>
+<summary>All 26 languages</summary>
 
 <a href="docs/i18n/README.en.md">English</a> · <a href="docs/i18n/README.zh-CN.md">简体中文</a> · <a href="docs/i18n/README.zh-TW.md">繁體中文</a> · <a href="docs/i18n/README.ja.md">日本語</a> · <a href="docs/i18n/README.ko.md">한국어</a> · <a href="docs/i18n/README.es.md">Español</a> · <a href="docs/i18n/README.fr.md">Français</a> · <a href="docs/i18n/README.de.md">Deutsch</a> · <a href="docs/i18n/README.pt.md">Português</a> · <a href="docs/i18n/README.it.md">Italiano</a> · <a href="docs/i18n/README.ru.md">Русский</a> · <a href="docs/i18n/README.ar.md">العربية</a> · <a href="docs/i18n/README.hi.md">हिन्दी</a> · <a href="docs/i18n/README.id.md">Bahasa Indonesia</a> · <a href="docs/i18n/README.vi.md">Tiếng Việt</a> · <a href="docs/i18n/README.th.md">ไทย</a> · <a href="docs/i18n/README.tr.md">Türkçe</a> · <a href="docs/i18n/README.nl.md">Nederlands</a> · <a href="docs/i18n/README.pl.md">Polski</a> · <a href="docs/i18n/README.ms.md">Bahasa Melayu</a> · <a href="docs/i18n/README.uk.md">Українська</a> · <a href="docs/i18n/README.sv.md">Svenska</a> · <a href="docs/i18n/README.bn.md">বাংলা</a> · <a href="docs/i18n/README.ur.md">اردو</a> · <a href="docs/i18n/README.fa.md">فارسی</a> · <a href="docs/i18n/README.fil.md">Filipino</a>
 
 </details>
 
-<img align="right" src="docs/media/codex-go.png" width="68" height="68" alt="codex go">
+<br>
+
+<img src="docs/media/codex-go.png" width="84" height="84" alt="codex go">
 
 # codex go
 
-[Download for Android](https://dl.solnext.app/fast/?lang=en) · [**iOS (.ipa) & HarmonyOS Guide**](#platforms) · [Watch demos](https://solnext.app/demo.html) · [**☆ Star on GitHub**](https://github.com/chongyangzhang92-hub/codex-go/stargazers) · [**💬 Join X User Group**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [Press kit in 8 languages](https://solnext.app/media/codex-go-press.pdf) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19)
+### **Skydive-grade real-time voice & isolated background virtual screens on Android — works with ANY model, zero ChatGPT login required.**
 
-> **Enjoying `codex go`?** Built independently by [@chongyangzhang92-hub](https://github.com/chongyangzhang92-hub) ([@sqr5u4](https://x.com/sqr5u4) on X) — free, BYOK, and no root required. If it saves you time or turns your phone into a real dev workstation, **please tap ★ Star in the top-right corner** to support the project, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** to swap workflows, report bugs, and preview new builds!
+*Run cross-app tasks in a floating background screen while your main screen stays 100% free — plus native on-device Codex CLI, one-tap Voice-to-Codex chat handoff, Dot cloud companion, and built-in free trial credit.*
 
-**Built for everyone — Skydive-grade real-time mobile voice & background virtual screens WITHOUT requiring an official ChatGPT login.** Many mobile apps claiming "strongest mobile Skydive" simply hook into ChatGPT's official login and official realtime stream — locking out everyday users without a paid ChatGPT account. `codex go` removes that barrier completely: even a lightweight model like **DeepSeek V4.1 Flash (1214)** runs live real-time voice & isolated Android virtual screens on-device (no PC, no cloud phone, no root), while also natively supporting official ChatGPT login, Claude, Gemini, Qwen, local models, **built-in free trial credit** (no concurrency limits), on-device Codex CLI, Dot cloud-computer companion, and bundled self-compiling source (`codex-go-source`). Also ships native **iOS (SwiftUI · `.ipa`)** and **HarmonyOS NEXT (ArkTS)** editions (**Note: iOS and HarmonyOS versions do not support virtual-screen tasks yet / `iOS 和鸿蒙版本暂不支持虚拟屏任务`** — see the [Multi-Platform Download & Install Guide](#platforms)).
+<p>
+  <a href="https://dl.solnext.app/fast/?lang=en"><img src="https://img.shields.io/badge/⚡_Download_Android_APK-Build_1093_(ARM64)-111827?style=for-the-badge" alt="Download Android APK Build 1093"></a>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/badge/★_Star_on_GitHub-Support_Open_Source-f59e0b?style=for-the-badge" alt="Star on GitHub"></a>
+  <a href="https://solnext.app/demo.html"><img src="https://img.shields.io/badge/▶_Watch_Real--Phone_Demos-5.7s_Uncut-2563eb?style=for-the-badge" alt="Watch Real-Phone Demos"></a>
+  <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><img src="https://img.shields.io/badge/💬_Join_X_User_Group-@sqr5u4-0f172a?style=for-the-badge" alt="Join X User Group"></a>
+</p>
 
-### NEW in Build 1093: Next-Level Real-Time Voice & Visual Experience, Smarter Execution & Seamless Voice-to-Codex Handoff
+<p>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/Release-v0.3.8_Build_1093-16a34a?style=flat-square" alt="Latest Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/100%25_Source_Synced-Apache--2.0-2563eb?style=flat-square" alt="100% Source Synced Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/Android_10--17-No_Root_·_No_PC-0d9488?style=flat-square" alt="Android 10-17 No Root">
+  <a href="#platforms"><img src="https://img.shields.io/badge/iOS_(.ipa)_%26_HarmonyOS-Available-64748b?style=flat-square" alt="iOS and HarmonyOS"></a>
+</p>
 
-> **Skydive-grade real-time mobile control & live voice on ANY model — with zero ChatGPT official login required** (built-in free trial credit, **DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models**, plus native support when signed in to ChatGPT):
-> - **Tighter Real-Time Responsiveness & Voice-Action Sync**: Eliminates intermittent voice dropouts and delayed page feedback — launched apps and live actions appear immediately in the floating virtual screen while your main display stays 100% free.
-> - **Smarter on Complex Real-World Apps**: Higher first-pass accuracy across splash ads, popups, search flows, dense shopping screens, and dynamic layouts — fewer wasted steps, automatic recovery from stalls, and strict confirmation guards for payments and passwords.
-> - **Seamless Live Voice ↔ Codex Chat Handoff**: Say **"Hand off to Codex..."** during live voice control or tap the new **"Send to Chat"** shortcut to send your task and live screen context straight into the Codex workspace.
-> - **Faster Throughput & Cooler Extended Sessions**: Even snappier responses across every model with noticeably lower heat during long sessions — with zero compromises on accuracy, smoothness, or real-time speed.
+<sub>Built for everyone · Full Build 1093 source code synced on GitHub · <a href="#platforms">iOS (.ipa) & HarmonyOS Guide</a> (virtual-screen tasks are Android 10–17 only) · <a href="https://solnext.app/media/codex-go-press.pdf">Press kit (8 languages)</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19">Discussions</a></sub>
+
+</div>
+
+---
 
 ### Watch Live (5.7s Uncut Real Phone): Skydive-Grade Real-Time Voice & Virtual Screen — NO ChatGPT Login Needed (DeepSeek V4.1 Flash 1214)
 
@@ -42,6 +57,15 @@
     </td>
   </tr>
 </table>
+
+### NEW in Build 1093: Next-Level Real-Time Voice & Visual Experience, Smarter Execution & Seamless Voice-to-Codex Handoff
+
+> **Skydive-grade real-time mobile control & live voice on ANY model — with zero ChatGPT official login required** (built-in free trial credit, **DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models**, plus native support when signed in to ChatGPT):
+> - **Tighter Real-Time Responsiveness & Voice-Action Sync**: Eliminates intermittent voice dropouts and delayed page feedback — launched apps and live actions appear immediately in the floating virtual screen while your main display stays 100% free.
+> - **Smarter on Complex Real-World Apps**: Higher first-pass accuracy across splash ads, popups, search flows, dense shopping screens, and dynamic layouts — fewer wasted steps, automatic recovery from stalls, and strict confirmation guards for payments and passwords.
+> - **Seamless Live Voice ↔ Codex Chat Handoff**: Say **"Hand off to Codex..."** during live voice control or tap the new **"Send to Chat"** shortcut to send your task and live screen context straight into the Codex workspace.
+> - **Faster Throughput & Cooler Extended Sessions**: Even snappier responses across every model with noticeably lower heat during long sessions — with zero compromises on accuracy, smoothness, or real-time speed.
+
 
 #### Why `codex go` Beats ChatGPT-Login-Only Mobile Skydive Wrappers
 

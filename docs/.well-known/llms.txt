@@ -1,6 +1,6 @@
 # codex go for Android · v0.3.8 · Build 1083
 
-codex go runs Codex CLI on your Android phone and uses virtual screens to work in apps. Watch each step or take over. Published independently by Chongyang, with no affiliation with OpenAI. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged. Models can run on a configured server or use an online provider.
+codex go runs Codex CLI on your Android phone and uses virtual screens to work in apps. Watch each step or take over. Published independently by codex go, with no affiliation with OpenAI. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged. Models can run on a configured server or use an online provider.
 
 codex go 把 Codex 搬进手机，并加入虚拟屏任务能力。Codex CLI 在安卓手机本机运行，你能看到应用操作过程，随时接手。由 codex go 独立发行，与 OpenAI 无隶属关系。包名 ai.sol.next、应用签名和域名 solnext.app 保持不变。模型推理由所配置的服务提供。
 

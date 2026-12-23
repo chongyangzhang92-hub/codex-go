@@ -1,6 +1,6 @@
 # codex go
 
-## Build 1086 Global Launch Demos · Codex CLI + On-Device Skydive Engine
+## Build 1093 Global Launch Demos · Codex CLI + On-Device Skydive Engine
 
 > **EN:** Bring Codex to your phone — with a built-in, on-device Skydive-class virtual-screen engine (a drop-in phone alternative to Skydive, running locally on Android with zero PC and zero cloud VM).
 >
@@ -9,18 +9,18 @@
 <table align="center">
   <tr>
     <td align="center">
-      <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1086 · ▶ 0:52</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1086"></a><br>
+      <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1093 · ▶ 0:52</sub><br>
+      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1093"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Catches Pulled-Card Contradiction</strong><br><sub>Store #1 · Unedited · ▶ 0:20</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1086"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1093"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Hidden 9% Tax Counter-Offer</strong><br><sub>Store #2 · Unedited · ▶ 0:32</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1086"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1093"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
     </td>
   </tr>
@@ -41,7 +41,7 @@
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -199,21 +199,21 @@ With /circle, check a selection and choose an offline lookup or an online search
 
 [Eight-language media kit](https://solnext.app/media/codex-go-media.zip) · [Read the press brief](https://solnext.app/media/codex-go-press.pdf) · [Build 1066 on Android](https://solnext.app/media/codex-go-1066-en.png)
 
-**Android 10+ · ARM64 Build 1086 · `ai.sol.next`**
+**Android 10+ · ARM64 Build 1093 · `ai.sol.next`**
 
 The public repository includes the Android source through Build 1043 under Apache-2.0. The current APK includes separately licensed components. Its release tag does not contain all the source needed to reproduce that APK.
 
-[Website](https://solnext.app/) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [Press room](https://solnext.app/press.html) · [Release · 0.3.8](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086) · [Source](https://github.com/chongyangzhang92-hub/codex-go) · [English guide](guides/v037-en.md) · [中文指南](guides/v037.md)
+[Website](https://solnext.app/) · [Launch announcement](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [Press room](https://solnext.app/press.html) · [Release · 0.3.8](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093) · [Source](https://github.com/chongyangzhang92-hub/codex-go) · [English guide](guides/v037-en.md) · [中文指南](guides/v037.md)
 
 For interviews and original assets, contact [Chongyang](mailto:chongyangzhang92@gmail.com) with your outlet, subject and deadline.
 
-## Distribution · Android 0.3.8 (Build 1086)
+## Distribution · Android 0.3.8 (Build 1093)
 
 [Fast ARM64 download](https://dl.solnext.app/fast/)
 
 | APK | Bytes | SHA-256 |
 | --- | ---: | --- |
-| [ARM64 · 584.0 MiB](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1086-arm64.apk) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/Sol-Next-v0.3.8-build.1086-arm64.apk) | 612355234 | `dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0` |
+| [ARM64 · 589.8 MiB](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1093-arm64.apk) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1093/Sol-Next-v0.3.8-build.1093-arm64.apk) | 618458487 | `8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19` |
 | [Universal · Legacy Build 1059 · 779.7 MiB](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) | 817590278 | `7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773` |
 
 Choose ARM64 for most recent Android phones. Universal includes ARM64 and x86_64 and requires manual updates. Verify the file against the [release checksums](../SHA256SUMS.txt). For an update, install over the existing public version.

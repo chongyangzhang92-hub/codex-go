@@ -3,9 +3,21 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-21T22:48:48Z</updated>
+  <updated>2026-12-23T00:18:32Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1093 · Upgraded Real-Time Voice &amp; Visual Experience, Smarter Execution &amp; Voice-to-Codex Handoff · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1093-arm64.apk" length="618458487" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1093/Sol-Next-v0.3.8-build.1093-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-23:v0.3.8-build.1093</id>
+    <updated>2026-12-23T00:18:32Z</updated>
+    <summary>Upgrades real-time visual responsiveness and voice-action synchronization across every model without requiring ChatGPT official sign-in, boosts intelligence on complex real-world apps, adds seamless Voice-to-Codex chat handoff (spoken command &amp; one-tap Send to Chat), reduces extended-session heat with zero speed or accuracy compromises, and ships a 37.3 MiB binary delta from Build 1086 (93.7% smaller).</summary>
+  </entry>
   <entry>
     <title>codex go · Zero-ChatGPT Mobile Skydive Real-Time Control &amp; Voice, Major Speedup &amp; Zero-Jank UI · Build 1086 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086" />

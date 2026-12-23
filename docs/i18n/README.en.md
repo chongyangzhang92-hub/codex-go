@@ -1,32 +1,33 @@
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1086</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.8 · Build 1093</sub></p>
 
 <p align="center"><strong>Run Codex CLI directly on your Android phone</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Multi-Platform & Built-In Free Trial Speed (Build 1086)**
+> **Multi-Platform & Built-In Free Trial Speed (Build 1093)**
 > - **Built-in free trial credit**: ready out of the box — live optimized telemetry reaches **~709ms TTFT**, **up to 268.6 tok/s** streaming speed, and **no concurrency limits** ([live benchmark](../media/v038/codex-go-latency-tps-benchmark.jpg) · BYOK via CC Switch also supported).
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.8-build.1086-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.8-build.1093-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
-### NEW in Build 1086: Full Mobile Skydive Experience — No ChatGPT Official Sign-In Required
+### NEW in Build 1093: Next-Level Real-Time Voice & Visual Experience, Smarter Execution & Seamless Voice-to-Codex Handoff
 
-> **Same real-time Skydive mobile control & live voice on ANY model** — built-in free trial credit, **DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models** (official ChatGPT sign-in is also natively supported):
-> - **No Account Lock-In, True Real-Time Piloting**: Speak naturally, interrupt or redirect anytime, and run continuous multi-step cross-app tasks in an isolated background virtual screen with its own virtual phone home — while your main screen stays 100% free.
-> - **Pinpoint Accuracy & Smart Safety**: Hits tiny controls accurately, scrolls smoothly without overshooting, automatically handles unexpected popups or ads, protects sensitive actions like payments and passwords, and stops instantaneously on demand.
-> - **Major Speedup Across All Models & Silky Zero-Jank UI**: Dramatically faster response and streaming throughput across every model provider, buttery-smooth scrolling and typing even during active tasks, and lightweight live voice that never slows down your phone.
+> **Skydive-grade real-time mobile control & live voice on ANY model — with zero ChatGPT official login required** (built-in free trial credit, **DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models**, plus native support when signed in to ChatGPT):
+> - **Tighter Real-Time Responsiveness & Voice-Action Sync**: Eliminates intermittent voice dropouts and delayed page feedback — launched apps and live actions appear immediately in the floating virtual screen while your main display stays 100% free.
+> - **Smarter on Complex Real-World Apps**: Higher first-pass accuracy across splash ads, popups, search flows, dense shopping screens, and dynamic layouts — fewer wasted steps, automatic recovery from stalls, and strict confirmation guards for payments and passwords.
+> - **Seamless Live Voice ↔ Codex Chat Handoff**: Say **"Hand off to Codex..."** during live voice control or tap the new **"Send to Chat"** shortcut to send your task and live screen context straight into the Codex workspace.
+> - **Faster Throughput & Cooler Extended Sessions**: Even snappier responses across every model with noticeably lower heat during long sessions — with zero compromises on accuracy, smoothness, or real-time speed.
 
 ### Watch Live (5.7s Uncut Real Phone): Skydive-Grade Real-Time Voice & Virtual Screen — NO ChatGPT Login Needed (DeepSeek V4.1 Flash 1214)
 
 <table>
   <tr>
     <td width="230" align="center">
-      <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><img src="../media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="215" alt="codex go Build 1086 uncut 5.7s real-phone demo: Skydive-grade real-time voice &amp; virtual-screen control without ChatGPT official sign-in, running on DeepSeek V4.1 Flash (1214)"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><img src="../media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="215" alt="codex go Build 1093 uncut 5.7s real-phone demo: Skydive-grade real-time voice &amp; virtual-screen control without ChatGPT official sign-in, running on DeepSeek V4.1 Flash (1214)"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><strong>▶ Watch HD MP4 (0:06)</strong></a> · <a href="https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4">GitHub</a>
     </td>
     <td>
@@ -34,7 +35,7 @@
       • <strong>Model shown in this uncut clip</strong>: <strong>DeepSeek V4.1 Flash (1214)</strong> running live on a physical Android phone — no PC, no cloud phone, no root, no ChatGPT account required.<br>
       • <strong>What happens in 5.7 seconds</strong>: Live voice is listening on <code>deepseek-flash</code>; say <em>"Open Douyin"</em> and the isolated floating virtual screen instantly launches Douyin and starts playing while the keyboard and chat composer stay 100% undisturbed on the main screen.<br>
       • <strong>Works with ANY model</strong>: Start immediately with <strong>built-in free trial credit</strong> (no concurrency limits), or bring DeepSeek, Claude, Gemini, Qwen, OpenAI API, or local models — official ChatGPT login is also natively supported.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1086 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1093 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -43,7 +44,7 @@
 
 Many mobile projects claiming "strongest mobile Skydive" simply hook into **ChatGPT's official login and official realtime protocol** — anyone with an official ChatGPT login can wrap that, while locking out everyday users without a paid ChatGPT account. **To democratize this experience for everyone**, `codex go` removes the ChatGPT login barrier completely — even a lightweight, ultra-affordable model like **DeepSeek V4.1 Flash (1214)** achieves the exact same real-time Skydive voice & background virtual-screen experience on a real Android phone (as shown in the 5.7s uncut clip above):
 
-| Capability | ChatGPT-Login-Only Wrappers | **codex go (Build 1086)** |
+| Capability | ChatGPT-Login-Only Wrappers | **codex go (Build 1093)** |
 | --- | --- | --- |
 | **ChatGPT Official Sign-In** | Required (wraps official login/protocol; locks out non-subscribers) | **Not required** — built for everyone, while also natively supporting official ChatGPT login |
 | **Works on Lightweight / Any Model** | Locked to official ChatGPT models | **Even DeepSeek V4.1 Flash (1214) runs live real-time Skydive**, plus Claude, Gemini, Qwen, OpenAI API, local models & **built-in free trial credit** (no concurrency limits) |
@@ -55,18 +56,18 @@ Many mobile projects claiming "strongest mobile Skydive" simply hook into **Chat
 <table align="center">
   <tr>
     <td align="center">
-      <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1086 · ▶ 0:52</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="../media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1086"></a><br>
+      <strong>Global Launch Reel (EN/ZH)</strong><br><sub>v0.3.8 · Build 1093 · ▶ 0:52</sub><br>
+      <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><img src="../media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="220" alt="codex go Global Launch Reel · Codex CLI + on-device Skydive engine · Build 1093"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-codex-skydive-global-reel.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Catches Pulled-Card Contradiction</strong><br><sub>Store #1 · Unedited · ▶ 0:20</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1086"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="220" alt="Store #1: Catches Brand-New vs pulled-card contradiction on Taobao · Build 1093"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-audit-bargain.mp4">GitHub</a>
     </td>
     <td align="center">
       <strong>Hidden 9% Tax Counter-Offer</strong><br><sub>Store #2 · Unedited · ▶ 0:32</sub><br>
-      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1086"></a><br>
+      <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><img src="../media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="220" alt="Store #2: Calculates hidden 9% tax on RTX 5090 and sends live counter-offer · Build 1093"></a><br>
       <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">▶ HD MP4</a> · <a href="https://dl.solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4">Fast</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1081/demo-v038-taobao-5090-bargain.mp4">GitHub</a>
     </td>
   </tr>
@@ -87,7 +88,7 @@ Many mobile projects claiming "strongest mobile Skydive" simply hook into **Chat
       • <strong>Runs on a real cloud computer</strong>: delegate asynchronous tasks to execute remotely on a cloud computer while your phone stays locked in your pocket.<br>
       • <strong>Bring Your Own Model (BYOK)</strong>: shown running on <code>deepseek-flash</code>, or switch in one tap to OpenAI, Claude, Gemini, OpenRouter, or custom endpoints via CC Switch.<br>
       • <strong>Cloud + On-Device Dual Engine</strong>: cloud computer for persistent remote jobs, paired with native on-device Codex CLI + Skydive-class background Android virtual screens for local phone apps.<br><br>
-      <sub>Independently built open-source project by Chongyang; unaffiliated with OpenAI.</sub>
+      <sub>Independently built open-source project; unaffiliated with OpenAI.</sub>
     </td>
   </tr>
 </table>
@@ -166,15 +167,15 @@ Many mobile projects claiming "strongest mobile Skydive" simply hook into **Chat
 
 <p>Open /assist for 17 personal tools or /circle to select what to look up. Check usage while codex go works and decide whether to split independent tasks across up to four virtual displays on supported devices.</p>
 
-## Download · v0.3.8 · ARM64 Build 1086
+## Download · v0.3.8 · ARM64 Build 1093
 
-[ARM64 · 584.0 MiB](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1086/Sol-Next-v0.3.8-build.1086-arm64.apk) · [Universal · ARM64 + x86_64 · Legacy 1059 · 779.7 MiB · manual updates only](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 589.8 MiB](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1093/Sol-Next-v0.3.8-build.1093-arm64.apk) · [Universal · ARM64 + x86_64 · Legacy 1059 · 779.7 MiB · manual updates only](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>Install over your official version. Some tools require permissions, compatible hardware, language packs or a configured provider.</p>
 
 Android 10+ · ARM64 APK 1082 · [Apache-2.0 · Build 1043](../../LICENSE) · [codex go](https://solnext.app/)
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086) · [Tests and limitations](../guides/v036-verification.md) · [Community](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093) · [Tests and limitations](../guides/v036-verification.md) · [Community](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>Earlier demos</summary>

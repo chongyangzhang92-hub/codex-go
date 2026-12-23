@@ -1,3 +1,13 @@
+## v0.3.8 (Build 1093) — 2026-12-23
+
+[Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1093)
+
+- **实时看屏与实时语音全面跃升（免 ChatGPT 官方登录，全模型一致流畅）**：无需 ChatGPT 官方账号与订阅，内置免费体验额度与 DeepSeek / Claude / Gemini / Qwen / OpenAI API / 本地模型均可直享更高实时度的看屏操控与流畅语音体验（官方登录同样原生支持）；彻底解决偶发语音中断、声画/操作节奏错位及打开应用后右下角悬浮虚拟屏未能即时显示结果的问题。
+- **复杂场景更聪明、稳健安全**：全面提升真实应用里的开屏广告、遮罩弹窗、搜索交互、密集电商页与动态刷新列表的识别与决策成功率，减少无效重复操作，同时严守支付、密码与敏感系统授权确认护栏。
+- **实时语音 ↔ Codex 对话无缝联动**：支持语音直接说「交给 Codex …」或轻点语音悬浮条新增的「转对话」按钮，将实时屏幕信息与任务要求一键带入 Codex 主对话继续深度分析或编程。
+- **全模型继续提速、长时使用更凉爽（零妥协）**：进一步提升全系模型交互吞吐，显著降低长时间开启实时语音与后台虚拟屏的机身发热，同时 100% 保持满血精度、流畅预览与最高实时响应速度。
+- Release tag: `v0.3.8-build.1093` · `Sol-Next-v0.3.8-build.1093-arm64.apk` (`618,458,487` bytes, SHA-256 `8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19`) · 增量补丁 `37.3 MiB`（Build 1086 → 1093 节省 93.7% 流量）
+
 ## v0.3.8 (Build 1086) — 2026-12-22
 
 [Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1086)

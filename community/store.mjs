@@ -55,6 +55,35 @@ export function openStore(options={}) {
       id TEXT PRIMARY KEY, project TEXT NOT NULL, comment TEXT NOT NULL, reporter TEXT NOT NULL REFERENCES users,
       reason TEXT NOT NULL, created INTEGER NOT NULL, resolved INTEGER,
       UNIQUE(project,comment,reporter));
+    CREATE INDEX IF NOT EXISTS project_reactions ON reactions(project,kind);
+    CREATE INDEX IF NOT EXISTS quota ON uploads(owner);
+    CREATE TABLE IF NOT EXISTS forks(
+      project TEXT PRIMARY KEY REFERENCES projects ON DELETE CASCADE,
+      parent TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
+      owner TEXT NOT NULL REFERENCES users, baseline TEXT NOT NULL REFERENCES releases ON DELETE CASCADE,
+      UNIQUE(parent,owner));
+    CREATE TABLE IF NOT EXISTS threads(
+      project TEXT NOT NULL REFERENCES projects ON DELETE CASCADE, number INTEGER NOT NULL, kind TEXT NOT NULL,
+      author TEXT NOT NULL REFERENCES users, title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
+      created INTEGER NOT NULL, updated INTEGER NOT NULL, source TEXT, base TEXT, head TEXT, ancestor TEXT,
+      merged TEXT, PRIMARY KEY(project,number));
+    CREATE INDEX IF NOT EXISTS thread_activity ON threads(project,kind,state,updated DESC,number DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS open_pull ON threads(project,source) WHERE state='open' AND kind='pulls';
+    CREATE TABLE IF NOT EXISTS replies(
+      id TEXT PRIMARY KEY, project TEXT NOT NULL, number INTEGER NOT NULL, author TEXT NOT NULL REFERENCES users,
+      created INTEGER NOT NULL, body TEXT NOT NULL,
+      FOREIGN KEY(project,number) REFERENCES threads(project,number) ON DELETE CASCADE);
+    CREATE INDEX IF NOT EXISTS thread_replies ON replies(project,number,created);
+    CREATE TABLE IF NOT EXISTS chat(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL REFERENCES users,
+      created INTEGER NOT NULL, body TEXT, nonce TEXT, removed INTEGER,
+      UNIQUE(author,nonce));
+    CREATE INDEX IF NOT EXISTS active_messages ON chat(id DESC) WHERE body IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS chat_reports(
+      id TEXT PRIMARY KEY, message INTEGER NOT NULL REFERENCES chat ON DELETE CASCADE,
+      reporter TEXT NOT NULL REFERENCES users, reason TEXT NOT NULL, created INTEGER NOT NULL, resolved INTEGER,
+      UNIQUE(message,reporter));
+    CREATE TABLE IF NOT EXISTS chat_mutes(user TEXT PRIMARY KEY REFERENCES users, created INTEGER NOT NULL);
   `);
   db.function('fold', {deterministic:true}, s=>String(s).normalize('NFKC').toLowerCase());
   const get=(sql,...args)=>db.prepare(sql).get(...args);
@@ -69,6 +98,9 @@ export function openStore(options={}) {
   const owned=(id,uid)=>get('SELECT * FROM projects WHERE id=? AND owner=? AND hidden=0',id,uid) || fail('notFound',404);
   const columns=`p.id,u.name AS author,r.id AS release,r.title,r.summary,r.kind,r.tags,r.version,r.license,r.updated,r.published,
     (SELECT count(*) FROM reactions WHERE project=p.id AND kind='like') likes,
+    (SELECT count(*) FROM forks f JOIN projects branch ON f.project=branch.id WHERE f.parent=p.id AND branch.hidden=0) forks,
+    (SELECT count(*) FROM threads WHERE project=p.id AND kind='issues' AND state='open') issues,
+    (SELECT count(*) FROM threads WHERE project=p.id AND kind='pulls' AND state='open') pulls,
     (SELECT count(*) FROM reactions WHERE project=p.id AND kind='save') saves,
     (SELECT count(*) FROM comments WHERE project=p.id) discussion,
     (SELECT count(*) FROM attachments WHERE release=r.id) fileCount,
@@ -78,9 +110,10 @@ export function openStore(options={}) {
   function list(q,uid){
     const tab=q.get('tab')||'discover',draft=tab==='drafts';
     const terms=['p.hidden=0'], args=[uid,uid,uid];
-    if(['drafts','mine','saved'].includes(tab) && !uid)fail('signIn',401);
+    if(['drafts','mine','saved','starred'].includes(tab) && !uid)fail('signIn',401);
     if(draft||tab==='mine'){terms.push('p.owner=?');args.push(uid)}
     if(tab==='saved'){terms.push("EXISTS(SELECT 1 FROM reactions WHERE project=p.id AND kind='save' AND user=?)");args.push(uid)}
+    if(tab==='starred'){terms.push("EXISTS(SELECT 1 FROM reactions WHERE project=p.id AND kind='like' AND user=?)");args.push(uid)}
     if(q.get('kind')){terms.push('r.kind=?');args.push(q.get('kind'))}
     if(q.get('author')){terms.push('u.name=?');args.push(q.get('author'))}
     for(const word of field(q.get('q'),120).split(/\s+/).filter(Boolean).slice(0,8)){
@@ -99,6 +132,10 @@ export function openStore(options={}) {
       uid,uid,uid,id,draft?p.draft:(release||p.current),uid);
     if(!row || (!draft&&!row.published))fail('notFound',404);
     row.current=p.current;
+    row.parent=get(`SELECT p.id,u.name AS author,r.title FROM forks f JOIN projects p ON p.id=f.parent
+      JOIN users u ON u.id=p.owner JOIN releases r ON r.id=p.current WHERE f.project=? AND p.hidden=0`,id)??null;
+    row.myFork=get(`SELECT f.project AS id FROM forks f JOIN projects p ON f.project=p.id
+      WHERE f.parent=? AND f.owner=? AND p.hidden=0`,id,uid)?.id??null;
     if(row.mine)row.draft=p.draft;
     row.files=all(`SELECT f.id,f.name,f.size,f.digest,f.downloads FROM uploads f JOIN attachments a ON a.file=f.id WHERE a.release=? ORDER BY a.rowid`,row.release);
     row.versions=all('SELECT id,version,published FROM releases WHERE project=? AND published IS NOT NULL ORDER BY published DESC,rowid DESC',id);
@@ -116,7 +153,7 @@ export function openStore(options={}) {
       field(input.kind,20,true),field(input.tags,120),field(input.license,32,true),field(input.version,40,publish),field(input.notes,5000)];
     if(!kinds.includes(values[3])||!licenses.includes(values[5]))fail('invalid');
     const ids=input.files;
-    if(!Array.isArray(ids)||ids.length>12||ids.some(id=>typeof id!=='string')||new Set(ids).size!==ids.length)fail('invalid');
+    if(!Array.isArray(ids)||ids.length>100||ids.some(id=>typeof id!=='string')||new Set(ids).size!==ids.length)fail('invalid');
     if(publish && !ids.length && !values[2])fail('content');
     if(input.id && typeof input.id!=='string')fail('invalid');
     const id=input.id || randomUUID(),rid=randomUUID(),now=Date.now();
@@ -126,9 +163,22 @@ export function openStore(options={}) {
       if(p.current!==(input.current??null)||p.draft!==(input.draft??null))fail('conflict',409);
       if(publish && get('SELECT 1 FROM releases WHERE project=? AND published IS NOT NULL AND version=? COLLATE NOCASE',id,values[6]))fail('versionUsed',409);
       run('INSERT INTO releases VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',rid,id,...values,now,publish?now:null);
+      const paths=new Set();
       for(const file of ids){
-        if(!get('SELECT 1 FROM uploads WHERE id=? AND owner=?',file,uid))fail('fileMissing',404);
+        // A fork or merged release may retain files already attached to this project.
+        // Knowing a foreign upload UUID never grants attachment rights.
+        const record=get(`SELECT name FROM uploads WHERE id=? AND (owner=? OR EXISTS(
+          SELECT 1 FROM attachments a JOIN releases r ON a.release=r.id
+          WHERE a.file=uploads.id AND r.project=? AND r.published IS NOT NULL))`,file,uid,id);
+        if(!record)fail('fileMissing',404);
+        if(paths.has(record.name))fail('duplicatePath',409);
+        paths.add(record.name);
         run('INSERT INTO attachments VALUES(?,?)',rid,file);
+      }
+      for(const path of paths){
+        for(let i=path.indexOf('/');i>=0;i=path.indexOf('/',i+1)){
+          if(paths.has(path.slice(0,i)))fail('duplicatePath',409);
+        }
       }
       if(p.draft)run('DELETE FROM releases WHERE id=?',p.draft);
       if(publish)run('UPDATE projects SET current=?,draft=NULL WHERE id=?',rid,id);
@@ -156,5 +206,15 @@ export function openStore(options={}) {
       run('DELETE FROM uploads WHERE id=?',id);
     }
   }
-  return {dir,files,db,get,all,run,tx,visible,owned,list,detail,save,comments,remove,clean};
+  function removeMessage(id,owner=null){
+    tx(()=>{
+      const message=get('SELECT author FROM chat WHERE id=? AND body IS NOT NULL',id);
+      if(!message || (owner!==null && message.author!==owner)) fail('notFound',404);
+      // Keep the original nonce for idempotency. A new sequence number lets
+      // connected readers retract older messages without loading history.
+      run('UPDATE chat SET body=NULL WHERE id=?',id);
+      run('INSERT INTO chat(author,created,removed) VALUES(?,?,?)',message.author,Date.now(),id);
+    });
+  }
+  return {dir,files,db,get,all,run,tx,visible,owned,list,detail,save,comments,remove,clean,removeMessage};
 }

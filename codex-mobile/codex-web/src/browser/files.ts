@@ -116,7 +116,10 @@ export async function uploadFiles(files: File[]): Promise<UploadedFile[]> {
   if (++activeUploads === 1) document.documentElement.setAttribute("data-solnext-uploading", "");
   try {
     if (files.length > 20) throw new FileTransferError(fileLabel("一次最多添加 20 个文件，请重新选择", "Select at most 20 files at a time."));
-    if (files.reduce((sum,file)=>sum + file.size,0) >= mobileByteLimit)
+    const total = files.reduce((sum, file) => sum + file.size, 0);
+    if (sessionStorage.getItem("codex.mobile")) {
+      if (total > mobileBatchSize) throw mobileBatchError();
+    } else if (total >= mobileByteLimit)
       throw new FileTransferError(fileLabel("所选文件合计过大，请分批上传，每批小于 100 MiB", "Select files totaling less than 100 MiB per batch."));
     return await persistFiles(files);
   } catch (error) {
@@ -132,7 +135,103 @@ export async function uploadFiles(files: File[]): Promise<UploadedFile[]> {
   }
 }
 
+const mobileChunkSize = 2 * 1024 * 1024;
+const mobileBatchSize = 2 * 1024 * 1024 * 1024;
+const mobileBatchError = () => new FileTransferError(fileLabel(
+  "所选文件合计不能超过 2 GiB，请分批上传", "Select at most 2 GiB of files per batch.",
+));
+
+// Limit actual HTTP requests across simultaneous pickers, pastes and exports.
+// Leave browser connection slots available for messages and file previews.
+let availableUploads = 3;
+const uploadQueue: Array<() => void> = [];
+async function uploadRequest(url: URL, options: RequestInit) {
+  if (availableUploads) availableUploads--;
+  else await new Promise<void>(resolve => uploadQueue.push(resolve));
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await fetch(url, {...options, signal: controller.signal});
+    if (response.status === 413) throw mobileBatchError();
+    if (response.status === 507) throw new FileTransferError(fileLabel(
+      "存储空间不足，请释放空间后重试", "Insufficient storage. Free some space and try again.",
+    ));
+    if (response.status === 408 || response.status === 429 || response.status >= 500) {
+      throw new Error("Retry upload: " + response.status);
+    }
+    if (response.status === 409 && options.method === "PUT") return await response.json();
+    if (!response.ok) throw new FileTransferError(fileLabel(
+      "上传已中断，请重新选择文件", "Upload interrupted. Select the files again.",
+    ));
+    return response.status === 204 ? null : await response.json();
+  } finally {
+    clearTimeout(timeout);
+    const next = uploadQueue.shift();
+    if (next) next();
+    else availableUploads++;
+  }
+}
+
+async function retryUpload<T>(operation: (attempt: number) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await operation(attempt); }
+    catch (cause) {
+      if (cause instanceof FileTransferError || attempt === 5) throw cause;
+      await new Promise(resolve => setTimeout(resolve, 125 * (2 ** attempt)));
+    }
+  }
+}
+
+async function uploadMobile(files: File[]): Promise<UploadedFile[]> {
+  const url = new URL("/__backend/uploads/" + crypto.randomUUID(), window.location.href);
+  const body = JSON.stringify(files.map(file => ({label: file.name || "upload", size: file.size})));
+  let stopped = false;
+  try {
+    const state = await retryUpload(() => uploadRequest(url, {method: "POST", body}));
+    if (state.files) return state.files;
+    await Promise.all(files.map(async (file, index) => {
+      let offset = state.offsets[index];
+      while (offset < file.size && !stopped) {
+        const end = Math.min(file.size, offset + mobileChunkSize);
+        const chunk = new URL(url.href);
+        chunk.search = "?file=" + index + "&offset=" + offset;
+        await retryUpload(async attempt => {
+          if (stopped) return;
+          if (attempt) {
+            // A dropped reply doesn't mean a dropped write.
+            const current = (await uploadRequest(url, {method: "GET"})).offsets[index];
+            if (current === end) return;
+            if (current !== offset) throw new Error("Unexpected upload offset");
+          }
+          if (stopped) return;
+          const ack = await uploadRequest(chunk, {method: "PUT", body: file.slice(offset, end)});
+          if (ack.offset !== end) throw new Error("Unexpected upload acknowledgement");
+        });
+        offset = end;
+      }
+    }));
+    const finish = new URL(url.href);
+    finish.search = "?finish=1";
+    return (await retryUpload(() => uploadRequest(finish, {method: "POST"}))).files;
+  } catch (cause) {
+    stopped = true;
+    void uploadRequest(url, {method: "DELETE"}).catch(() => {});
+    throw cause;
+  }
+}
+
 async function persistFiles(files: File[], exporting = false): Promise<UploadedFile[]> {
+  const uploaded = sessionStorage.getItem("codex.mobile")
+    ? await uploadMobile(files)
+    : await uploadDesktop(files, exporting);
+  if (!Array.isArray(uploaded) || uploaded.length !== files.length || uploaded.some(file => !file.path?.startsWith("/"))) {
+    throw new Error("The server did not persist all selected files.");
+  }
+  files.forEach((file, index) => uploadedPaths.set(file, uploaded[index]!.path));
+  return uploaded;
+}
+
+async function uploadDesktop(files: File[], exporting: boolean): Promise<UploadedFile[]> {
 
   const uploadUrl = new URL("/__backend/upload", window.location.href);
   const formData = new FormData();
@@ -154,12 +253,7 @@ async function persistFiles(files: File[], exporting = false): Promise<UploadedF
     throw new Error(`Upload failed: ${response.status} ${response.statusText}`);
   }
 
-  const uploaded: UploadedFile[] = (await response.json()).files;
-  if (!Array.isArray(uploaded) || uploaded.length !== files.length || uploaded.some(file => !file.path?.startsWith("/"))) {
-    throw new Error("The server did not persist all selected files.");
-  }
-  files.forEach((file, index) => uploadedPaths.set(file, uploaded[index].path));
-  return uploaded;
+  return (await response.json()).files;
 }
 
 // Keep the native attachment service contract and UI; only replace desktop I/O.
@@ -176,7 +270,7 @@ export function adaptNativeFileServices<T extends object>(services: T): T {
         if (!extension) return null;
         const buffer = Uint8Array.from(bytes).buffer;
         const [file] = await uploadFiles([new File([buffer], `clipboard-${crypto.randomUUID()}.${extension}`, { type: mimeType })]);
-        return file.path;
+        return file!.path;
       };
       return Reflect.get(target, key);
     },
@@ -198,7 +292,7 @@ export function adaptNativeFileServices<T extends object>(services: T): T {
       // through a blob URL would keep a second copy alive after a failed export.
       try {
         const [file] = await persistFiles([new File(parts, name)], true);
-        download("/__backend/download?path=" + encodeURIComponent(file.path), name);
+        download("/__backend/download?path=" + encodeURIComponent(file!.path), name);
       } catch (error) {
         notifyTransferError(error instanceof FileTransferError ? error.message :
           fileLabel("导出失败，请检查连接后重试", "Export failed. Check your connection and try again."));

@@ -86,7 +86,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = when {
-            mobileRelease == "public" -> 1094
+            mobileRelease == "public" -> 1096
             mobileRelease == "dev" -> 1070
             codexWebAssets != null -> 1096
             aurora -> 1050
@@ -523,6 +523,8 @@ val packageSelfSourceArchive by tasks.registering(Tar::class) {
             "**/build/**",
             "**/node_modules/**",
             "rust/target/**",
+            "rust/**/target/**",
+            "rust/**/target-*/**",
             "codex-mobile/upstream/**",
             "app/src/main/assets/tinyclip.onnx",
             "app/src/codexMobile/assets/termux/python312_ensurepip.tar",

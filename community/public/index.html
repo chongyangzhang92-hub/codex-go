@@ -5,14 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1d2430">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="/icon.svg">
+<link rel="icon" href="./icon.svg">
 <title>codex go · Community</title>
-<link rel="stylesheet" href="/app.css">
-<script src="/app.js" defer></script>
+<link rel="stylesheet" href="./app.css">
+<script src="./repository.js" defer></script>
+<script src="./collab.js" defer></script>
+<script src="./chat.js" defer></script>
+<script src="./app.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#main" id="skip"></a>
 <header><div class="wrap top" id="mast"></div></header>
-<main class="wrap" id="main" aria-busy="true"></main>
+<main class="wrap" id="main" tabindex="-1" aria-busy="true"></main>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>JavaScript required · 请启用 JavaScript</noscript>
 </body>

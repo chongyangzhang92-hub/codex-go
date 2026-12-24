@@ -57,7 +57,6 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
-import okio.utf8Size
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -67,7 +66,6 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -187,9 +185,11 @@ class SolEmbeddedAgentRuntime(
     @Volatile
     private var serverSocket: ServerSocket? = null
     private val pool: ExecutorService by lazy {
-        Executors.newCachedThreadPool { r ->
-            Thread(r, "sol-rt-proxy").apply { isDaemon = true }
-        }
+        java.util.concurrent.ThreadPoolExecutor(
+            0, 32, 45, java.util.concurrent.TimeUnit.SECONDS,
+            java.util.concurrent.SynchronousQueue<Runnable>(),
+            java.util.concurrent.ThreadFactory { r -> Thread(r, "sol-rt-proxy").apply { isDaemon = true } },
+        )
     }
     private val activeTurn = AtomicReference<ActiveTurnContext?>(null)
     private fun ownsAccount() = webOwner == null || app.auth.account.value?.let {
@@ -207,16 +207,23 @@ class SolEmbeddedAgentRuntime(
     @Synchronized
     fun ensureProxyStarted(): Int {
         if (proxyRunning.get() && proxyPort > 0) return proxyPort
-        val ss = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
+        val ss = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
         serverSocket = ss
         proxyPort = ss.localPort
         proxyRunning.set(true)
-        pool.execute {
+        // Keep accept independent of saturated handlers and a previous session draining.
+        kotlin.concurrent.thread(isDaemon = true, name = "sol-rt-accept") {
             while (proxyRunning.get() && !ss.isClosed) {
                 try {
                     val sock = ss.accept()
+                    val admitted = synchronized(this) {
+                        ss === serverSocket && proxyRunning.get() && clients.add(sock)
+                    }
+                    if (!admitted) {
+                        sock.close()
+                        break
+                    }
                     runCatching { sock.tcpNoDelay = true }
-                    clients.add(sock)
                     try {
                         pool.execute {
                             try { runCatching { handleSocket(sock) } }
@@ -224,17 +231,23 @@ class SolEmbeddedAgentRuntime(
                         }
                     } catch (e: java.util.concurrent.RejectedExecutionException) {
                         clients.remove(sock)
+                        runCatching {
+                            writeSimpleResponse(sock.getOutputStream(), 429, "Too Many Requests", "application/json",
+                                """{"error":{"type":"local_queue","message":"本机并发请求已满，本次请求尚未发送。"}}""".toByteArray())
+                        }
                         runCatching { sock.close() }
                     }
                 } catch (_: Throwable) {
-                    if (!proxyRunning.get()) break
+                    if (!proxyRunning.get() || ss.isClosed) break
+                    // Brief resource pressure must not spin the accept thread.
+                    java.util.concurrent.locks.LockSupport.parkNanos(25_000_000L)
                 }
             }
         }
         return proxyPort
     }
 
-    fun stopProxy() {
+    @Synchronized fun stopProxy() {
         proxyRunning.set(false)
         activeTurn.get()?.cancelInFlight()
         runCatching { serverSocket?.close() }
@@ -782,29 +795,37 @@ class SolEmbeddedAgentRuntime(
     }
 
     private fun handleSocket(socket: Socket) {
-        socket.use { s ->
+        socket.use { s -> LoopbackHttp.lease().use { lease ->
             // Text deltas are small. Do not wait for a second local packet before dispatch.
             s.tcpNoDelay = true
-            s.soTimeout = 180_000
+            s.soTimeout = 15_000
             val input = BufferedInputStream(s.getInputStream(), 32 * 1024)
             val output = BufferedOutputStream(s.getOutputStream(), 32 * 1024)
             var requestAuth = ""
             val req = try {
-                LoopbackHttp.read(input) { headers ->
+                LoopbackHttp.read(input, lease) { headers ->
                     requestAuth = headers["authorization"].orEmpty()
                     val candidate = activeTurn.get()
-                    candidate != null && ownsAccount() && java.security.MessageDigest.isEqual(
+                    val valid = candidate != null && ownsAccount() && java.security.MessageDigest.isEqual(
                         ("Bearer ${candidate.token}").toByteArray(Charsets.US_ASCII),
                         headers["authorization"].orEmpty().toByteArray(Charsets.US_ASCII),
                     )
+                    if (valid) s.soTimeout = 180_000
+                    valid
                 }
             } catch (failure: LoopbackHttp.Failure) {
                 val status = failure.status
                 val reason = when (status) {
                     401 -> "Unauthorized"
                     413 -> "Payload Too Large"
+                    429 -> "Too Many Requests"
                     431 -> "Request Header Fields Too Large"
                     else -> "Bad Request"
+                }
+                if (status == 429) {
+                    writeSimpleResponse(output, status, reason, "application/json",
+                        """{"error":{"type":"local_queue","message":"大请求正在处理，请稍后再试。本条尚未发送。"}}""".toByteArray())
+                    return
                 }
                 writeSimpleResponse(output, status, reason, "application/json",
                     """{"error":{"type":"invalid_request_error","message":"Invalid local proxy request (HTTP $status)"}}""".toByteArray(Charsets.UTF_8))
@@ -843,7 +864,7 @@ class SolEmbeddedAgentRuntime(
                     writeSimpleResponse(output, 404, "Not Found", "application/json", """{"error":"not_found"}""".toByteArray())
                 }
             }
-        }
+        } }
     }
 
     private fun handleMcpHttp(turn: ActiveTurnContext, bodyText: String, out: OutputStream) {
@@ -1244,7 +1265,8 @@ class SolEmbeddedAgentRuntime(
 
     private fun handleResponsesProxy(turn: ActiveTurnContext, reqBodyStr: String, out: OutputStream) {
         if (activeTurn.get() !== turn || !ownsAccount()) {
-            writeSimpleResponse(out, 503, "Service Unavailable", "application/json", """{"error":"no_active_turn"}""".toByteArray())
+            writeSimpleResponse(out, 409, "Conflict", "application/json",
+                """{"error":{"type":"turn_ended","message":"原会话已结束，请回到当前会话继续。本次请求未发送。"}}""".toByteArray())
             return
         }
         val parsedReq = runCatching { json.parseToJsonElement(reqBodyStr).jsonObject }.getOrNull()
@@ -1336,9 +1358,11 @@ class SolEmbeddedAgentRuntime(
                 val expired = e is ai.sol.next.auth.ModelServiceDenied || e is ai.sol.next.auth.ModelServiceOfferChanged
                 if (expired) app.clearManagedModel(consent)
                 if (sendError) {
-                    val reason = if (expired) "请在模型服务中确认可用额度、价格和账号授权" else "模型服务暂时不可用，请稍后再试"
-                    val data = """{"error":{"type":"model_service_unavailable","message":"$reason"}}"""
-                    writeSimpleResponse(out, if (expired) 403 else 503, if (expired) "Forbidden" else "Service Unavailable",
+                    val failure = ai.sol.next.auth.managedFailure(e)
+                    val data = buildJsonObject {
+                        put("error", buildJsonObject { put("type", failure.type); put("message", failure.message) })
+                    }.toString()
+                    writeSimpleResponse(out, failure.code, failure.label,
                         "application/json", data.toByteArray(Charsets.UTF_8))
                 }
             }
@@ -3815,9 +3839,13 @@ class SolEmbeddedAgentRuntime(
                     put("tool_choice", "auto")
                 }
                 SolWebModelCatalog.chatEffort(responsesReq, targetModel, effort)?.let { put("reasoning_effort", it) }
-            }.also { payload ->
-                if (managed && payload.toString().utf8Size() > 1_048_576L)
-                    throw RejectedChatRequest("当前对话和附件超过本次请求大小。请缩小附件或分批发送。")
+            }.let { payload ->
+                if (!managed) return@let payload
+                val wire = ManagedChatRoute.bindService(payload)
+                val fitted = ManagedContextBudget.fit(wire)
+                if (fitted == null)
+                    throw RejectedChatRequest("本轮指令、附件或工具参数过大，精简历史后仍无法发送。请缩小本轮内容，原对话已保留。")
+                fitted
             }
         }
 

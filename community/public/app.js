@@ -11,7 +11,20 @@ const icons={
   latest:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2',
   saved:'M6 3h12v18l-6-4-6 4Z',mine:'M4 20V5Q4 3 6 3h13v18H6q-4-1 0-4h13M8 7h6',
   drafts:'M14 3H5a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9ZM14 3v6h6M8 13h7m-7 4h5',
-  like:'M12 21 3.7 12C-2 5 7 0 12 7c5-7 14-2 8.3 5Z',
+  like:'M12 2l3.05 6.3L22 9.28l-5 4.85 1.17 6.87L12 17.78 5.83 21 7 14.13 2 9.28l6.95-.98Z',
+  code:'M8 6 2 12l6 6m8-12 6 6-6 6m-3-14-2 16',
+  issue:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  pull:'M7 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M7 19a2 2 0 1 0-4 0 2 2 0 1 0 4 0M5 7v10m16 2a2 2 0 1 0-4 0 2 2 0 1 0 4 0M19 17V9q0-4-4-4h-3m3-3-3 3 3 3',
+  fork:'M7 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M21 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0M5 7v2q0 3 3 3h8q3 0 3-3V7m-7 5v5m2 2a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
+  branch:'M7 4v13m2 2a2 2 0 1 1-4 0 2 2 0 1 1 4 0m11-14a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 7c0 10-9 4-11 10',
+  bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4Zm6 3q2 3 4 0',
+  releases:'M2 4q0-2 2-2h8l10 10-10 10L2 12ZM9 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  file:'M5 2h9l5 5v15H5ZM14 2v6h5',
+  folder:'M2 5h8l2 2h10v12H2Z',
+  check:'m5 12 4 4L19 6',
+  copy:'M7 7h14v14H7ZM3 16V3h13',
+  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z',
+  diff:'M2 4h20v16H2ZM6 12h4m4 0h4m-2-2v4',
   chat:'M4 4h16q1 0 1 1v11q0 1-1 1h-9l-6 4v-4H4q-1 0-1-1V5q0-1 1-1Z',
   download:'M12 2v13m-5-5 5 5 5-5M4 16v4h16v-4',
   upload:'M12 16V3M7 8l5-5 5 5M4 16v4h16v-4',back:'M20 12H4m7-7-7 7 7 7',
@@ -34,16 +47,19 @@ const art=`<svg class="art" viewBox="0 0 190 118" fill="none" stroke-linecap="ro
 <path d="m44 57 50 25-16 13-51-25Z" fill="#dcecff"/><path d="m94 82 51-25 17 13-51 25Z" fill="#eef6ff"/>
 </g></svg>`;
 const labels={
-  discover:t('发现','Explore'),latest:t('最新','Latest'),mine:t('我的作品','My projects'),
+  chat:t('全球聊天室','Global chat'),issues:t('议题','Issues'),pulls:t('合并请求','Pull requests'),
+  releases:t('发行版','Releases'),code:t('代码','Code'),star:t('星标','Star'),fork:t('派生','Fork'),
+  open:t('开启','Open'),closed:t('已关闭','Closed'),merged:t('已合并','Merged'),
+  discover:t('发现','Explore'),latest:t('最新','Latest'),mine:t('我的仓库','My repositories'),
   saved:t('收藏','Saved'),drafts:t('草稿','Drafts'),app:t('应用','App'),skill:t('技能','Skill'),
   workflow:t('工作流','Workflow'),tool:t('工具','Tool'),design:t('设计','Design'),other:t('其他','Other'),
   reserved:t('保留所有权利','All rights reserved'),login:t('登录','Sign in'),register:t('注册','Sign up'),
-  new:t('新建作品','New project'),edit:t('编辑草稿','Edit draft'),release:t('发布新版本','New release'),
+  new:t('新建仓库','New repository'),edit:t('编辑草稿','Edit draft'),release:t('发布新版本','New release'),
   account:t('社区账号','Community account'),community:t('社区','Community'),
-  title:t('作品名称','Project name'),summary:t('一句话介绍','Short description'),
+  title:t('仓库名称','Repository name'),summary:t('一句话介绍','Short description'),
   version:t('版本号','Version'),tags:t('标签','Tags'),license:t('许可协议','License'),
-  body:t('作品说明','README'),notes:t('版本说明','Release notes'),files:t('附件','Files'),
-  discussion:t('评论','Discussion'),remove:t('删除','Delete'),report:t('举报','Report'),
+  body:'README',notes:t('版本说明','Release notes'),files:t('附件','Files'),
+  discussion:t('讨论','Discussions'),remove:t('删除','Delete'),report:t('举报','Report'),
   signIn:t('请先登录社区。','Sign in to continue.'),incorrect:t('账号或密码有误。','Incorrect username or password.'),
   credentials:t('请检查用户名及密码长度。','Check your username and password length.'),
   conflict:t('作品已在其他页面更新，请保留本页内容后刷新。','This project changed. Copy your edits before reloading.'),
@@ -57,15 +73,20 @@ const labels={
   tooLarge:t('文件为空或超出大小限制。','File is empty or too large.'),
   quota:t('已超出个人存储额度。','Personal storage quota reached.'),
   rate:t('操作过于频繁，请稍后重试。','Please wait before trying again.'),
+  noChanges:t('没有可合并的变更。','No changes to merge.'),
+  forbidden:t('你无权执行此操作。','You cannot perform this action.'),
+  duplicatePath:t('文件路径重复，请先移除旧文件。','Duplicate file path. Remove the old file first.'),
+  incompatibleLicense:t('两边仓库需要使用同一许可协议。','Both repositories must use the same license.'),
+  openPull:t('这个派生仓库已有待处理的合并请求。','This fork already has an open pull request.'),
   server:t('连接异常，请稍后重试。','Could not complete the request. Please try again.')
 };
 const size=v=>v<1024?v+' B':v<1048576?(v/1024).toFixed(1)+' KB':(v/1048576).toFixed(1)+' MB';
 const date=v=>new Date(v).toLocaleDateString(zh?'zh-CN':'en',{year:'numeric',month:'short',day:'numeric'});
-const project=id=>'/api/projects/'+encodeURIComponent(id);
+const project=id=>'./api/projects/'+encodeURIComponent(id);
 const page=(name,params={})=>'#'+name+(Object.keys(params).length?'?'+new URLSearchParams(params):'');
 const options=(values,selected)=>values.map(v=>`<option value="${esc(v)}" ${selected===v?'selected':''}>${esc(labels[v]||v)}</option>`).join('');
 let state={},epoch=0,dirty=false,activeHash='',toastTimer;
-const message=e=>labels[e.message]||labels.server;
+const message=e=>Object.hasOwn(labels,e.message)?labels[e.message]:labels.server;
 async function api(path,data,raw=false){
   const opt={cache:'no-store'};
   if(data!==undefined){
@@ -81,7 +102,7 @@ async function api(path,data,raw=false){
 function toast(msg){
   clearTimeout(toastTimer);
   $('toast').textContent=msg;$('toast').hidden=false;
-  toastTimer=setTimeout(()=>$('toast').hidden=true,3500);
+  toastTimer=setTimeout(()=>$('toast').hidden=true,2200);
 }
 function bind(id,fn,event='click'){
   const el=$(id);
@@ -104,6 +125,7 @@ const loginLink=()=>/^#(?:login|register)/.test(location.hash)?'#login':page('lo
 const back=()=>`<div class="crumb"><a href="#discover">${icon('back')} ${t('返回社区','Back to community')}</a></div>`;
 function mast(){
   $('mast').innerHTML=`<a class="brand" href="#discover">${logo}codex go <i>/</i><span>${labels.community}</span></a>
+    <a class="global-chat" href="#chat" ${activeHash==='#chat'?'aria-current="page"':''}>${icon('chat')} ${t('聊天室','Chat')}</a>
     <button id="lang" type="button">${t('EN','中文')}</button>
     ${state.user?`<a class="button account" href="#account" aria-label="${labels.account}">${icon('user')} ${esc(state.user.name)}</a>`:`<a class="button" href="${loginLink()}">${labels.login}</a>`}`;
   bind('lang',()=>{
@@ -115,7 +137,7 @@ function mast(){
 function auth(view,q){
   const register=view==='register';
   const next=q.get('next')||'#discover';
-  const redirect=/^#(?:discover|latest|mine|saved|drafts|account|new|edit|project)(?:\?|$)/.test(next)?next:'#discover';
+  const redirect=/^#(?:discover|latest|mine|saved|drafts|account|new|edit|project|chat)(?:\?|$)/.test(next)?next:'#discover';
   const alt=register?'login':'register';
   $('main').innerHTML=back()+`<section class="narrow box pad stack">
     <h1>${register?t('创建社区账号','Create community account'):t('登录社区','Sign in to the community')}</h1>
@@ -129,7 +151,7 @@ function auth(view,q){
   </section>`;
   bind('auth',async()=>{
     const data=Object.fromEntries(new FormData($('auth')));
-    await api('/api/'+view,data);
+    await api('./api/'+view,data);
     accountSignal();
     location.replace(redirect);
   },'submit');
@@ -140,7 +162,7 @@ function account(){
    <p class="hint">${t('这是社区独立账号。草稿和收藏仅自己可见。','Separate community account. Your drafts and saved list are private.')}</p>
    ${['mine','drafts','saved'].map(k=>`<a class="button" href="#${k}">${icon(k)}${labels[k]}</a>`).join('')}
    <button id="out" class="danger">${t('退出登录','Sign out')}</button></section>`;
-  bind('out',async()=>{await api('/api/logout',{});accountSignal();location.replace('#discover')});
+  bind('out',async()=>{await api('./api/logout',{});accountSignal();location.replace('#discover')});
 }
 function tags(r){
   return `<div class="tags"><span class="pill">${labels[r.kind]}</span>${r.tags.split(/[,\s，]+/).filter(Boolean).map(tag=>`<a class="pill tag" href="${page('discover',{q:tag})}">${esc(tag)}</a>`).join('')}</div>`;
@@ -149,10 +171,13 @@ function card(r){
   const draft=!r.published;
   const target=page(draft?'edit':'project',{id:r.id});
   return `<article class="card">
-    <h2><a href="${page('latest',{author:r.author})}"><span>${esc(r.author)}</span></a><span> / </span><a href="${target}">${esc(r.title)}</a></h2>
+    <h2>${icon('mine')} <a href="${page('latest',{author:r.author})}"><span>${esc(r.author)}</span></a><span> / </span><a href="${target}">${esc(r.title)}</a></h2>
     ${r.summary?`<p>${esc(r.summary)}</p>`:''}${tags(r)}
     <div class="meta">${draft?`<span>${icon('lock')} ${t('仅自己可见','Private')}</span>`:
-      `<a href="${target}">${icon('like',r.liked)} ${r.likes}</a><a href="${target}">${icon('saved',r.saved)} ${r.saves}</a><a href="${target}">${icon('chat')} ${r.discussion}</a>`}
+      `<button class="quiet quick-star" id="star-${r.id}" aria-pressed="${!!r.liked}" aria-label="${labels.star} ${esc(r.title)}">${icon('like',r.liked)} ${r.likes}</button><a href="${target}">${icon('fork')} ${r.forks??0}</a>
+      <a href="${repoURL(r.id,'issues')}">${icon('issue')} ${r.issues??0}</a>
+      <a href="${repoURL(r.id,'pulls')}">${icon('pull')} ${r.pulls??0}</a>
+      <a href="${repoURL(r.id,'discussion')}">${icon('chat')} ${r.discussion}</a>`}
     ${r.fileCount?`<span>${icon('drafts')} ${r.fileCount}</span>`:''}<span>${esc(r.version)}</span><time>${date(r.updated)}</time></div>
     </article>`;
 }
@@ -160,7 +185,7 @@ async function list(view,q,ticket){
   const tabs=['discover','latest','mine','saved','drafts'];
   if(!tabs.includes(view))view='discover';
   q.set('tab',view);
-  const {items,more}=await api('/api/projects?'+q);
+  const {items,more}=await api('./api/projects?'+q);
   if(ticket!==epoch)return;
   const filtered=q.get('q')||q.get('kind')||q.get('author');
   const offset=Math.max(0,parseInt(q.get('offset'))||0);
@@ -172,18 +197,27 @@ async function list(view,q,ticket){
   const info=filtered||offset?[t('未找到作品','No results'),t('换个关键词或清除筛选后重试。','Try other keywords or remove your filters.')]:
     empty[view]||[t('分享第一个作品','Share the first project'),t('从一个实用的小工具开始，写下使用说明，让更多人用上你的创意。','Share a useful tool, add instructions and help someone build on your ideas.')];
   const nav=n=>page(view,{...Object.fromEntries(q),offset:n});
-  $('main').innerHTML=`<div class="between title"><div><h1>${t('创作社区','Community')}</h1>
-   <p>${t('探索世界各地的应用、技能与工作流。','Discover apps, skills and workflows from around the world.')}</p></div>
+  $('main').innerHTML=`<div class="between title"><div><h1>${t('全球社区','Global community')}</h1>
+   <p>${t('发现开源仓库，交流创意，一起改进项目。','Discover repositories and build together.')}</p></div>
    <a class="button primary" href="#new">${icon('plus')} ${labels.new}</a></div>
    <nav class="tabs">${tabs.map(k=>`<a href="#${k}" ${view===k?'aria-current="page"':''}>${icon(k)}${labels[k]}</a>`).join('')}</nav>
-   <form id="search" class="bar"><div class="search">${icon('find')}<input name="q" type="search" aria-label="${t('搜索','Search')}" placeholder="${t('搜索作品、作者或标签','Search projects, people, tags')}" maxlength="120" value="${esc(q.get('q'))}"></div>
+   <div class="repo-grid"><div><form id="search" class="bar"><div class="search">${icon('find')}<input name="q" type="search" aria-label="${t('搜索','Search')}" placeholder="${t('搜索作品、作者或标签','Search projects, people, tags')}" maxlength="120" value="${esc(q.get('q'))}"></div>
    <select id="filter" name="kind" aria-label="${t('类别','Category')}"><option value="">${t('所有类别','All types')}</option>${options(state.kinds,q.get('kind'))}</select>
    <button>${t('搜索','Search')}</button></form>
    ${filtered?`<div class="bar between"><span>${q.get('author')?'@'+esc(q.get('author')):''}</span><a href="#${view}">${icon('close')} ${t('清除筛选','Clear filters')}</a></div>`:''}
    <section class="box">${items.length?items.map(card).join(''):`<div class="empty">${art}<h2>${info[0]}</h2><p>${info[1]}</p>
    ${filtered||offset||view==='saved'?`<a href="#discover" class="button">${labels.discover} ${icon('forward')}</a>`:
       `<a class="button" href="#new">${icon('plus')} ${t('开始创作','Start creating')}</a>`}</div>`}</section>
-   <div class="actions center space">${offset?`<a class="button" href="${nav(Math.max(0,offset-20))}">${t('上一页','Previous')}</a>`:''}${more?`<a class="button" href="${nav(offset+20)}">${t('下一页','Next')}</a>`:''}</div>`;
+   <div class="actions center space">${offset?`<a class="button" href="${nav(Math.max(0,offset-20))}">${t('上一页','Previous')}</a>`:''}${more?`<a class="button" href="${nav(offset+20)}">${t('下一页','Next')}</a>`:''}</div></div>${exploreAside(items)}</div>`;
+  for(const r of items)bind('star-'+r.id,async()=>{
+    if(!state.user)return go(loginLink());
+    const result=await api(project(r.id)+'/like',{active:!r.liked});
+    if(ticket!==epoch)return;
+    r.liked=result.active;
+    const button=$('star-'+r.id);
+    button.setAttribute('aria-pressed',String(r.liked));
+    button.innerHTML=icon('like',r.liked)+' '+result.count;
+  });
   const active=document.querySelector('.tabs [aria-current]');
   active.parentElement.scrollLeft=active.offsetLeft-active.parentElement.offsetLeft-25;
   const search=()=>{
@@ -199,7 +233,7 @@ function fileRow(f,index){
   return `<div class="file">${icon('drafts')}<div><b>${esc(f.name)}</b>
     <div class="hint">${size(f.size)}${download?' · '+f.downloads+' '+t('次下载','downloads'):''}</div>
     ${download?`<details><summary>SHA-256</summary><span class="mono">${esc(f.digest)}</span></details>`:''}</div>
-    ${download?`<a class="button" href="/api/files/${f.id}" download="${esc(f.name)}">${icon('download')} ${t('下载','Download')}</a>`:
+    ${download?`<a class="button" href="./api/files/${f.id}" download="${esc(f.name.split('/').at(-1))}">${icon('download')} ${t('下载','Download')}</a>`:
       `<button type="button" class="quiet" id="detach${index}" aria-label="${labels.remove}">${icon('close')}</button>`}
     </div>`;
 }
@@ -234,7 +268,13 @@ async function edit(view,q,ticket){
         <label>${t('类别','Category')}<select name="kind">${options(state.kinds,r.kind)}</select></label>
         <label>${labels.license}<select name="license">${options(state.licenses,r.license)}</select></label>
       </div>
-      ${field('body',40000,8)}
+      <div class="box">
+        <div class="section actions"><button type="button" id="write" aria-pressed="true">${t('编写','Write')}</button>
+        <button type="button" id="preview" aria-pressed="false">${t('预览','Preview')}</button>
+        <span class="hint">Markdown</span></div>
+        <div class="pad" id="compose">${field('body',40000,8)}</div>
+        <article class="pad markdown" id="render" hidden></article>
+      </div>
       <div class="cols">${field('tags',120,0)}${field('version',40,0)}</div>
       <div class="hint">${t('标签用空格或逗号分隔。版本号不可重复，例如 1.0.0。','Separate tags with commas or spaces. Use a unique version number such as 1.0.0.')}</div>
       ${field('notes',5000,3)}
@@ -242,8 +282,12 @@ async function edit(view,q,ticket){
         <h3>${labels.files}</h3>
         <div id="attached"></div>
         <label class="drop">${icon('upload')}${t('选择要上传的文件','Select files to upload')}
-          <small class="hint">${t('最多 12 个附件，每个不超过 ','Up to 12 files, each up to ')}${size(state.maxBytes)}</small>
+          <small class="hint">${t('最多 100 个附件，每个不超过 ','Up to 100 files, each up to ')}${size(state.maxBytes)}</small>
           <input id="picker" type="file" multiple>
+        </label>
+        <label class="drop folder-input" hidden>${icon('folder')}${t('上传目录','Upload folder')}
+          <small class="hint">${t('保留目录结构。请检查隐藏文件，避免上传凭据。','Folder structure is preserved. Check hidden files for credentials.')}</small>
+          <input id="directory" type="file" webkitdirectory multiple>
         </label>
         <div id="progress" class="hint" role="status"></div>
       </div>
@@ -257,6 +301,14 @@ async function edit(view,q,ticket){
     </form>`;
   const editor=$('editor');
   editor.oninput=()=>{dirty=true};
+  for(const mode of ['write','preview'])bind(mode,()=>{
+    const preview=mode==='preview';
+    $('compose').hidden=preview;
+    $('render').hidden=!preview;
+    $('preview').setAttribute('aria-pressed',String(preview));
+    $('write').setAttribute('aria-pressed',String(!preview));
+    if(preview)$('render').innerHTML=markdown(editor.elements.body.value)||t('暂无内容','Nothing to preview');
+  });
   function attached(){
     $('attached').className=files.length?'box':'';
     $('attached').hidden=!files.length;
@@ -266,18 +318,27 @@ async function edit(view,q,ticket){
   attached();
   let uploading=false;
   const buttons=Array.from(editor.querySelectorAll('button[type=submit],#discard'));
-  bind('picker',async()=>{
-    const picker=$('picker'),chosen=Array.from(picker.files);
+  const pickers=[$('picker'),$('directory')];
+  $('directory').parentElement.hidden=!('webkitdirectory' in $('directory'));
+  for(const picker of pickers)bind(picker.id,async()=>{
+    const chosen=Array.from(picker.files);
+    if(uploading||!chosen.length)return;
     picker.value='';
     const progress=$('progress');
-    if(chosen.length+files.length>12)return toast(t('附件上限为 12 个','Up to 12 attachments'));
+    if(chosen.length+files.length>100)return toast(t('附件上限为 100 个','Up to 100 attachments'));
     if(chosen.some(f=>!f.size||f.size>state.maxBytes))throw Error('tooLarge');
+    const paths=chosen.map(f=>f.webkitRelativePath||f.name);
+    const combined=[...paths,...files.map(f=>f.name)].map(name=>name.normalize('NFC'));
+    if(new Set(combined).size!==combined.length)throw Error('duplicatePath');
+    if(picker.id==='directory'&&!confirm(t('确认上传以下文件？','Upload these files?')+'\n\n'+paths.join('\n')))return;
     uploading=true;
+    pickers.forEach(p=>p.disabled=true);
     buttons.forEach(b=>b.disabled=true);
     try{
       for(const [index,file] of chosen.entries()){
+        if(ticket!==epoch)return;
         progress.textContent=t('上传中 ','Uploading ')+(index+1)+' / '+chosen.length+' · '+file.name;
-        const f=await api('/api/files?name='+encodeURIComponent(file.name),file,true);
+        const f=await api('./api/files?name='+encodeURIComponent(paths[index]),file,true);
         if(ticket!==epoch)return;
         files.push(f);
         dirty=true;
@@ -286,6 +347,7 @@ async function edit(view,q,ticket){
     }finally{
       progress.textContent='';
       uploading=false;
+      pickers.forEach(p=>p.disabled=false);
       buttons.forEach(b=>b.disabled=false);
     }
   },'change');
@@ -300,16 +362,16 @@ async function edit(view,q,ticket){
       if(!confirm(t('确认将此版本及其全部附件公开？','Publish this release and all attached files publicly?')))return;
     }
     buttons.forEach(b=>b.disabled=true);
-    $('picker').disabled=true;
+    pickers.forEach(p=>p.disabled=true);
     try{
-      const result=await api('/api/projects',{...data,id:r.id,current:r.current,draft:r.draft,files:files.map(f=>f.id),publish});
+      const result=await api('./api/projects',{...data,id:r.id,current:r.current,draft:r.draft,files:files.map(f=>f.id),publish});
       if(ticket!==epoch)return;
       dirty=false;
       toast(publish?t('已发布','Published'):t('草稿已保存','Draft saved'));
       location.replace(publish?page('project',{id:result.id}):'#drafts');
     }finally{
       buttons.forEach(b=>b.disabled=false);
-      if(ticket===epoch)$('picker').disabled=false;
+      if(ticket===epoch)pickers.forEach(p=>p.disabled=false);
     }
   },'submit');
 }
@@ -320,33 +382,37 @@ async function detail(q,ticket){
   let comments=r.comments;
   const post=(action,data)=>api(base+'/'+action,data);
   function signed(){if(state.user)return true;go(loginLink());return false}
-  const action=(name,symbol,label,active)=>`<button id="${name}" class="${active?'active':''}" aria-pressed="${!!active}">${icon(symbol,active)} ${label} ${r[name+'s']}</button>`;
-  const actions=()=>`${action('like','like',t('赞','Like'),r.liked)}${action('save','saved',t('收藏','Save'),r.saved)}
-    <button id="share">${icon('share')} ${t('复制链接','Copy link')}</button>
-    ${r.mine?`<a class="button" href="${page('edit',{id,new:r.draft?'':'1'})}">${r.draft?labels.edit:labels.release}</a>`:
+  const section=['issues','pulls','discussion','releases'].includes(q.get('tab'))?q.get('tab'):'code';
+  const action=(name,symbol,label,active)=>`<button id="${name}" class="${active?'active':''}" aria-pressed="${!!active}">${icon(symbol,active)} ${label} <span class="count">${r[name+'s']}</span></button>`;
+  const actions=()=>`${action('like','like',r.liked?t('已星标','Starred'):labels.star,r.liked)}${action('save','saved',r.saved?t('已收藏','Saved'):t('收藏','Save'),r.saved)}
+    ${r.myFork?`<a class="button" href="${repoURL(r.myFork)}">${icon('fork')} ${t('我的派生仓库','My fork')}</a>`:
+      `<button id="fork" ${r.mine||r.license==='reserved'?'disabled':''} title="${r.mine?t('自己的仓库','Own repository'):r.license==='reserved'?t('作者保留所有权利','All rights reserved'):labels.fork}">${icon('fork')} Fork <span class="count">${r.forks??0}</span></button>`}
+    <button id="share" aria-label="${t('复制链接','Copy link')}" title="${t('复制链接','Copy link')}">${icon('share')}</button>
+    ${r.mine?`<a class="button primary" href="${page('edit',{id,new:r.draft?'':'1'})}">${icon('plus')} ${r.draft?labels.edit:labels.release}</a>`:
       `<button id="report" class="quiet">${icon('flag')} ${labels.report}</button>`}`;
-  $('main').innerHTML=back()+`<article class="stack">
-    <div><a href="${page('latest',{author:r.author})}">${esc(r.author)}</a> /
-    <h1>${esc(r.title)}</h1><p>${esc(r.summary)}</p>${tags(r)}
-    <div class="meta"><time>${date(r.published)}</time><span>${esc(labels[r.license]||r.license)}</span></div></div>
-    <div id="actions" class="actions">${actions()}</div>
-    <section class="box">
-      <div class="section between wide-mobile"><h3>${icon('mine')} ${labels.body}</h3>
-      <select id="version" class="version" aria-label="${labels.version}">${r.versions.map(v=>`<option value="${v.id}" ${r.release===v.id?'selected':''}>${esc(v.version)}${v.id===r.current?' · '+labels.latest:''}</option>`).join('')}</select></div>
-      ${r.body?`<div class="pad prose">${esc(r.body)}</div>`:''}
-      ${r.notes?`<h3 class="section">${labels.notes}</h3><div class="pad prose">${esc(r.notes)}</div>`:''}
-      ${r.files.length?`<div class="section"><h3>${labels.files} · ${r.files.length}</h3>
-        <small class="hint">${t('附件由用户提供，未经检测。请先核实来源。','User uploads are unscanned. Verify their source before opening.')}</small></div>
-        ${r.files.map(f=>fileRow(f)).join('')}`:''}
-    </section>
+  document.title=`${r.author}/${r.title} · ${labels[section]} · codex go`;
+  $('main').innerHTML=back()+`<article>
+    <div class="between repo-head">
+    <div class="repository-title"><h1>${icon('mine')} <a href="${page('latest',{author:r.author})}">${esc(r.author)}</a> / <a href="${repoURL(id)}">${esc(r.title)}</a>
+      <span class="pill">${t('公开','Public')}</span></h1>
+    ${r.parent?`<p class="hint">${t('派生自','Forked from')} <a href="${repoURL(r.parent.id)}">${esc(r.parent.author)}/${esc(r.parent.title)}</a></p>`:''}</div>
+    <div id="actions" class="actions">${actions()}</div></div>
+    <nav class="tabs repo-tabs" aria-label="${t('仓库','Repository')}">${['code','issues','pulls','discussion','releases'].map(tab=>{
+      const count={issues:r.issues,pulls:r.pulls,discussion:r.discussion,releases:r.versions.length}[tab];
+      return `<a href="${repoURL(id,tab)}" ${tab===section?'aria-current="page"':''}>${icon(({pulls:'pull',issues:'issue',discussion:'chat'})[tab]||tab)} ${labels[tab]} ${count?`<span class="count">${count}</span>`:''}</a>`;
+    }).join('')}</nav>
+    <div id="repo-content" class="stack">${section==='discussion'?`
     <h2>${labels.discussion} · ${r.discussion}</h2>
     ${state.user?`<form class="stack" id="comment"><textarea class="wide" name="body" rows="3" maxlength="3000" required placeholder="${t('写下你的想法…','Leave a comment…')}" aria-label="${labels.discussion}"></textarea>
       <div class="error" role="alert"></div><div><button class="primary">${t('发表评论','Comment')}</button></div></form>`:
       `<a href="${loginLink()}" class="button">${t('登录后参与讨论','Sign in to join the discussion')}</a>`}
     <div id="comments"></div>
     <button id="loadMore" ${comments.length>=r.discussion?'hidden':''}>${t('更多评论','More comments')}</button>
-    ${r.mine&&r.release===r.current?`<div><button class="quiet danger" id="remove">${t('删除作品','Delete project')}</button></div>`:''}
+
+    `:''}</div>
     </article>`;
+  const active=document.querySelector('.repo-tabs [aria-current]');
+  active.parentElement.scrollLeft=Math.max(0,active.offsetLeft-active.parentElement.offsetLeft-36);
   const report=async(comment='')=>{
     if(!signed())return;
     const reason=prompt(t('请说明举报原因','Describe the issue'));
@@ -363,18 +429,28 @@ async function detail(q,ticket){
         if(ticket!==epoch)return;
         r[key]=result.active;
         r[name+'s']=result.count;
+        const total=$('likes-count');
+        if(total)total.textContent=String(r.likes);
         $('actions').innerHTML=actions();
         wireActions();
       });
     }
+    bind('fork',async()=>{
+      if(!signed())return;
+      if(!confirm(t('将当前最新版本派生到你的公开仓库？','Create a public fork of the latest release?')))return;
+      const result=await post('fork',{});
+      if(ticket===epoch)go(repoURL(result.id));
+    });
     bind('report',()=>report());
     bind('share',async()=>{
-      const link=location.origin+'/'+page('project',{id,release:r.release});
+      const link=new URL(section==='code'?repoURL(id,section,{release:r.release}):activeHash,location.href).href;
       try{await navigator.clipboard.writeText(link);toast(t('链接已复制','Link copied'))}
       catch{prompt(t('复制以下链接','Copy the link below'),link)}
     });
   }
   wireActions();
+  if(section==='issues'||section==='pulls')return collaboration(r,section,q,ticket);
+  if(section!=='discussion')return repository(r,section,q,ticket);
   function showComments(){
     $('comments').innerHTML=comments.map(c=>`<article class="comment"><div class="section between">
       <div><a href="${page('latest',{author:c.author})}">${esc(c.author)}</a> <time>${date(c.created)}</time></div>
@@ -396,8 +472,6 @@ async function detail(q,ticket){
     showComments();
     if(batch.length<50)$('loadMore').hidden=true;
   });
-  bind('version',()=>go(page('project',{id,release:$('version').value})),'change');
-  bind('remove',()=>removeProject(r,false));
   bind('comment',async()=>{
     const body=new FormData($('comment')).get('body');
     await post('comments',{body});
@@ -408,17 +482,20 @@ async function route(reset=true){
   if(dirty&&!confirm(leave)){history.replaceState(null,'',activeHash||'#discover');return}
   dirty=false;
   const ticket=++epoch;
+  chatLeave();
   activeHash=location.hash;
   const [name,query]=activeHash.slice(1).split('?');
   const view=name||'discover';
   const q=new URLSearchParams(query);
   const main=$('main');
+  main.dataset.view=view;
   main.setAttribute('aria-busy','true');
   main.replaceChildren();
   try{
-    const info=await api('/api/me');
+    const info=await api('./api/me');
     if(ticket!==epoch)return;
     state=info;
+    chatSession(view,ticket);
     mast();
     document.title=(Object.hasOwn(labels,view)?labels[view]:labels.community)+' · codex go';
     const login=['register','login'].includes(view);
@@ -426,6 +503,7 @@ async function route(reset=true){
     if(login)return auth(view,q);
     if(!state.user&&['new','edit','account','mine','saved','drafts'].includes(view))return location.replace(loginLink());
     if(view==='account')return account();
+    if(view==='chat')return chatRoom(ticket);
     if(view==='new'||view==='edit')await edit(view,q,ticket);
     else if(view==='project')await detail(q,ticket);
     else await list(view,q,ticket);
@@ -438,10 +516,18 @@ async function route(reset=true){
   }
 }
 function accountSignal(){
+  stopWatching();closeAlerts();
   try{localStorage.setItem('community-session',String(Date.now()))}catch{}
 }
 window.addEventListener('storage',event=>{if(event.key==='community-session'){dirty=false;route()}});
 window.addEventListener('pageshow',event=>{if(event.persisted){dirty=false;route()}});
+$('skip').textContent=t('跳至正文','Skip to content');
+$('skip').onclick=ev=>{ev.preventDefault();$('main').focus()};
+window.addEventListener('keydown',event=>{
+  if(event.key==='/'&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.target.closest('input,textarea,select,[contenteditable]')&&$('search')){
+    event.preventDefault();$('search').elements.q.focus();
+  }
+});
 window.addEventListener('hashchange',()=>route());
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 route();

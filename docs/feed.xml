@@ -3,9 +3,21 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-23T05:04:34Z</updated>
+  <updated>2026-12-24T07:49:47Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1096 · Long conversations, voice and desktop tools · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1096" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1096-arm64.apk" length="587452024" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1096/Sol-Next-v0.3.8-build.1096-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-24:v0.3.8-build.1096</id>
+    <updated>2026-12-24T07:49:47Z</updated>
+    <summary>codex go Build 1096 introduces global chat and project collaboration, resumable file transfers and more reliable long conversations on Android.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1094 · Synced Official Codex CLI 0.180.0 &amp; Desktop 26.1218 + Polished Mobile Settings · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1094" />

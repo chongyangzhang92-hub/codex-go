@@ -205,10 +205,12 @@ internal fun mobileTipsCatalog(english: Boolean): List<TipsArticle> {
             t("浏览其他人做的工具和工作流，也可以分享自己的作品。", "Explore tools and workflows from other creators or share your own."),
             listOf(
                 t("打开侧边栏，选择「全球社区」。搜索感兴趣的技能、工具或工作流，查看说明、版本和许可。", "Open Global community in the sidebar. Find a skill, tool or workflow and check its description, version and license."),
+                t("用 Star 标记仓库，Fork 后可以独立修改。通过议题讨论问题，通过合并请求提交改动，合并前先核对差异。", "Star repositories or fork one to make your own changes. Discuss issues, open pull requests and review the diff before merging."),
+                t("全球聊天室里的消息对其他用户可见。「聊天室新消息通知」默认关闭，可在聊天室内单独开启。", "Messages in Global chat are visible to others. New chat message notifications are off by default. Enable them in the room."),
                 t("收藏、评论或发布需要独立的社区账号。请使用单独的密码，保管好应用登录信息和密钥。", "Use a separate community account to save, comment or publish. Choose a unique password and keep app credentials and API keys private."),
                 t("选择「新建作品」，写明用途和操作步骤。发布前检查附件和示例，移除私人数据并确认分享权限。", "Choose New project and describe its purpose and steps. Check files and examples, remove private data and verify your right to share before publishing."),
             ),
             t("作品简介示例：把会议记录变成待办清单。粘贴去掉姓名的会议笔记，即可整理出任务和截止时间。", "Example description: Turn meeting notes into a checklist. Paste anonymized notes to extract tasks and deadlines."),
-            "全球社区 发布 收藏 工作流 community project sidebar", true),
+            "全球社区 仓库 议题 聊天室 通知 发布 收藏 工作流 community repository fork issues chat notifications project sidebar", true),
     )
 }

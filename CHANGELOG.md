@@ -1,3 +1,22 @@
+## v0.3.8 (Build 1096) — 2026-12-24
+
+[Android ARM64 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1096) · [桌面布局与使用条件](docs/guides/desktop-on-android.zh-CN.md)
+
+- 修复长对话中只发“继续”也会超过大小限制的问题。发送前按实际字节数精简旧回执和截图，保留原会话、当前指令及成对的工具记录。
+- 长回复支持持续报告进度，区分网络、授权、限流和额度错误。连接中断后不会自动重发执行状态不明的操作。
+- 手机工作区每批最多 20 个文件，共 2 GiB。按分块确认写入进度，传输中短暂断线可继续。文件保存时核对字节数。
+- 全球社区新增文件预览、Star、Fork、议题、合并请求和全球聊天室。聊天室新消息提醒默认关闭，其他通知设置保持不变。
+- 实时语音与 Skydive 看屏分开。语音对话沿用当前会话，语音模型可单独选择。
+- 侧栏新增桌面布局和命令面板，可浏览项目、使用终端和 Git、审查改动。玩机助手提供图解与设置入口。
+- 扩展包空闲时按需更新。安装本版后，计费网络上达到 50 MiB 的更新默认先询问。
+- 修复语音回复错位、连续转交消息丢失、重复长按及输入栏反复重排。
+
+Long conversations now fit the outgoing request to the byte limit while preserving the original transcript. Active streams report progress. The client distinguishes authorization, billing and network failures without replaying ambiguous operations.
+
+Voice conversations now use the current chat and a separate voice model setting. Skydive handles screen sharing. The sidebar opens a desktop layout with a command palette, file tree, terminal, Git and change review. Illustrated tips explain the controls.
+
+Extension packs update when idle. Starting with this build, updates of 50 MiB or more on metered networks ask for confirmation by default. Fixes cover delayed voice replies, missed handoffs, repeated long presses and unnecessary changes to the input layout.
+
 ## v0.3.8 (Build 1094) — 2026-12-23
 
 [Android 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1094)

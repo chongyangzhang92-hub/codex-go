@@ -472,7 +472,7 @@ internal fun CodexMobileRoot(
             voiceReady = ""
         }
     }
-    val communityLink = (if (BuildConfig.DEBUG) "http://127.0.0.1:41740/" else "https://community.solnext.app/") +
+    val communityLink = (if (BuildConfig.DEBUG) "http://127.0.0.1:41740/" else "https://dl.solnext.app/community/") +
         (if (english) "?lang=en" else "?lang=zh")
     val browserMissing = solTr("无法打开浏览器，请检查系统设置", "No browser available.")
     fun openCommunity() {
@@ -1336,7 +1336,12 @@ internal fun PhoneBrowser(
                     val actual = file.canonicalFile
                     check(actual.isFile && actual.canRead())
                     checkNotNull(context.contentResolver.openOutputStream(uri)).use { out ->
-                        actual.inputStream().use { it.copyTo(out) }
+                        actual.inputStream().use { source ->
+                            val expected = source.channel.size()
+                            val copied = source.copyTo(out, 128 * 1024)
+                            out.flush()
+                            check(copied == expected && source.channel.size() == expected)
+                        }
                     }
                 }.isSuccess
             }

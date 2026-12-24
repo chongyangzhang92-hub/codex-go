@@ -270,6 +270,7 @@ internal fun SolFeaturePermissionsScreen(
     val devOptionsOn = env.devOptionsOn
     val adbWifiOn = wirelessState.wirelessEnabled
     val localOnly = helperConnected && (!wirelessState.wifiConnected || adbWifiOn == false)
+    val offWifiOnline = helperConnected && !wirelessState.wifiConnected
     val allCoreReady = helperConnected && mainReady && liveNotifOk && liveBatteryOk
 
     // Lightweight foreground polling while setup is in progress so step checkmarks advance automatically
@@ -403,10 +404,17 @@ internal fun SolFeaturePermissionsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = if (localOnly) Message.LOCAL_ONLINE.text(language) else solTr(
-                                        "连接本机助手后，应用会检查无障碍、通知和后台运行权限。部分设置需要你在系统里确认。",
-                                        "After the helper connects, the app checks accessibility, notifications and background access. Android may ask you to confirm some settings.",
-                                    ),
+                                    text = when {
+                                        offWifiOnline -> Message.LOCAL_ONLINE.text(language)
+                                        localOnly -> solTr(
+                                            "本机助手仍在运行（无线调试开关已关闭），虚拟屏与自动任务不受影响。",
+                                            "The local helper is still running while Wireless debugging is turned off; virtual screens remain active.",
+                                        )
+                                        else -> solTr(
+                                            "连接本机助手后，应用会检查无障碍、通知和后台运行权限。部分设置需要你在系统里确认。",
+                                            "After the helper connects, the app checks accessibility, notifications and background access. Android may ask you to confirm some settings.",
+                                        )
+                                    },
                                     color = palette.onBlueContainer,
                                     style = SolType.Caption.copy(lineHeight = 18.sp),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -481,13 +489,29 @@ internal fun SolFeaturePermissionsScreen(
                         // Step-specific crystal-clear instructions (ONLY for the active step!)
                         when (wizardStep) {
                             WirelessAutoSetupStep.STEP_WIFI -> {
-                                WizardBulletList(
-                                    palette = palette,
-                                    items = if (wirelessState.autoWatching) listOf(Message.PAIR_NEEDS_WIFI.text(language))
-                                    else if (wirelessState.paired) listOf(Message.WAIT_WIFI.text(language)) else listOf(
+                                val wifiItems = if (wirelessState.autoWatching) {
+                                    listOf(Message.PAIR_NEEDS_WIFI.text(language))
+                                } else if (wirelessState.paired) {
+                                    buildList {
+                                        add(Message.WAIT_WIFI.text(language))
+                                        if (!wirelessState.usbDebuggingEnabled) {
+                                            add(
+                                                solTr(
+                                                    "提示：部分机型在关闭 Wi-Fi 时会随系统无线调试停止后台进程，在开发者选项中同时保持「USB 调试」开启可显著减少断开。",
+                                                    "Tip: Some ROMs stop the background helper when Wi-Fi disconnects unless USB debugging is also kept on in Developer options.",
+                                                ),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    listOf(
                                         solTr("点下方按钮连接可信的 Wi-Fi 网络或个人热点。", "Tap below to connect to trusted Wi-Fi or a personal hotspot."),
                                         solTr("连上后直接返回 codex go，页面会自动跳到下一步。", "Return to codex go after connecting — this page advances automatically."),
-                                    ),
+                                    )
+                                }
+                                WizardBulletList(
+                                    palette = palette,
+                                    items = wifiItems,
                                 )
                             }
                             WirelessAutoSetupStep.STEP_DEV_OPTIONS -> {
@@ -761,7 +785,7 @@ internal fun SolFeaturePermissionsScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                solTr("本机助手", "Local helper") to helperConnected,
+                                (if (offWifiOnline) solTr("本机助手（脱离 Wi-Fi 在线）", "Local helper (online off Wi-Fi)") else solTr("本机助手", "Local helper")) to helperConnected,
                                 solTr("Wi-Fi", "Wi-Fi") to wirelessState.wifiConnected,
                                 when (adbWifiOn) {
                                     true -> solTr("无线调试已开启", "Wireless debugging on")
@@ -1122,7 +1146,8 @@ internal fun SolFeaturePermissionsScreen(
                     palette,
                     solTr("独立虚拟屏", "Virtual screen"),
                     when {
-                        localOnly -> Message.LOCAL_ONLINE.text(language)
+                        offWifiOnline -> Message.LOCAL_ONLINE.text(language)
+                        localOnly -> solTr("后台助手仍在运行（无线调试开关已关闭），可继续使用独立虚拟屏。", "The local helper is still active even though Wireless debugging is off.")
                         helperConnected -> solTr("后台助手已连接，可在独立屏幕操作应用。", "The helper can operate apps on a separate display.")
                         entry == Entry.RECONNECT -> wirelessState.pairedStatus(false).text(language)
                         pairingPrerequisite != null -> pairingPrerequisite.text(language)

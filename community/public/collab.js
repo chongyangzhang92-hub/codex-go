@@ -37,10 +37,10 @@ function compareLines(before,after){
 
 function reviewChanges(pr,ticket){
   const changes=[...pr.changes];
-  if(pr.oldBody!==pr.newBody)changes.unshift({name:'README',readme:true,status:'modified'});
+  if(pr.oldBody!==pr.newBody)changes.unshift({name:'README.md',readme:true,status:'modified'});
   const names={added:t('新增','Added'),removed:t('删除','Deleted'),modified:t('修改','Modified')};
   $('changes').innerHTML=changes.map((f,i)=>`<details class="change box" id="change-${i}">
-    <summary class="section">${icon('diff')} ${esc(f.name)} <span class="pill">${names[f.status]}</span></summary>
+    <summary class="section">${icon('diff')} <span>${esc(f.name)}</span> <span class="pill">${names[f.status]}</span></summary>
     <div class="comparison"></div></details>`).join('');
   changes.forEach((f,i)=>{
     const box=$('change-'+i),target=box.querySelector('.comparison');
@@ -80,10 +80,10 @@ async function collaboration(r,tab,q,ticket){
   const offset=Math.max(0,Number.parseInt(q.get('offset'),10)||0);
   const selected=states.includes(q.get('state'))?q.get('state'):'open';
   const listQuery={state:selected,...(offset?{offset}:{})};
-  const backLink=`<a href="${link(listQuery)}">${icon('back')} ${labels[tab]}</a>`;
+  const backLink=`<div class="crumb crumb-tight"><a href="${link(listQuery)}">${icon('back')} ${labels[tab]}</a></div>`;
   const number=q.get('number');
-  const badge=entry=>`<span class="badge ${esc(entry.state)}">${icon(entry.state==='open'?pulls?'pull':'issue':'check')} ${labels[entry.state]}</span>`;
-  const byline=entry=>`<a href="${page('latest',{author:entry.author})}">${esc(entry.author)}</a> · <time>${date(entry.created)}</time>`;
+  const badge=entry=>`<span class="badge ${esc(entry.state)}">${icon(entry.state==='open'?(pulls?'pull':'issue'):'check')} ${labels[entry.state]}</span>`;
+  const byline=entry=>`${avatarChip(entry.author)}<a href="${page('latest',{author:entry.author})}">${esc(entry.author)}</a><span>${t('发布于','commented on')}</span><time>${date(entry.created)}</time>`;
   if(q.has('new')){
     if(!state.user)return go(loginLink());
     if(pulls&&!r.myFork){
@@ -96,11 +96,11 @@ async function collaboration(r,tab,q,ticket){
     }
     target.innerHTML=backLink+`<form class="box pad stack" id="create-topic"><h2>${create}</h2>
     ${pulls?`<div class="notice">${t('从你的派生仓库提交 README 和文件变更。合并时保留上游项目资料。','Submit README and file changes from your fork. The upstream project metadata is preserved.')}
-      <p><a href="${repoURL(r.myFork)}">${t('我的派生仓库','My fork')}</a> → ${esc(r.author)}/${esc(r.title)}</p></div>`:''}
-    <label>${t('标题','Title')}<input name="title" required maxlength="160"></label>
-    <label>${t('描述','Description')}<textarea name="body" rows="8" maxlength="10000"></textarea></label>
-    <p class="hint">${t('内容将公开显示，支持 Markdown。','Public post. Markdown supported.')}</p>
-    <div class="error" role="alert"></div><div class="actions"><button class="primary">${create}</button></div></form>`;
+      <p class="fork-hint"><a href="${repoURL(r.myFork)}">${t('我的派生仓库','My fork')}</a> → ${esc(r.author)}/${esc(r.title)}</p></div>`:''}
+    <label>${t('标题','Title')}<input name="title" required maxlength="160" placeholder="${t('标题','Title')}"></label>
+    <label>${t('描述','Description')}<textarea name="body" rows="8" maxlength="10000" placeholder="${t('写下详细描述，支持 Markdown…','Leave a comment…')}"></textarea></label>
+    <p class="hint">${t('内容将公开显示，支持 GitHub Flavored Markdown。','Public post. GitHub Flavored Markdown supported.')}</p>
+    <div class="error" role="alert"></div><div class="actions actions-end"><button class="primary">${create}</button></div></form>`;
     $('create-topic').oninput=()=>{dirty=true};
     bind('create-topic',async()=>{
       const input=Object.fromEntries(new FormData($('create-topic')));
@@ -113,16 +113,21 @@ async function collaboration(r,tab,q,ticket){
   if(!number){
     const {items,more}=await api(endpoint+'?'+new URLSearchParams({state:selected,offset}));
     if(ticket!==epoch)return;
-    const upstream=pulls&&r.parent?`<a class="button" href="${repoURL(r.parent.id,'pulls',{new:1})}">${icon('pull')} ${t('向上游提交','Contribute upstream')}</a>`:'';
+    const upstream=pulls&&r.parent?`<a class="button" href="${repoURL(r.parent.id,'pulls',{new:1})}">${icon('pull')} ${t('向上游提交','Contribute')}</a>`:'';
     target.innerHTML=`<div class="between wide-mobile">
-      <div class="actions">${states.map(value=>`<a class="button ${selected===value?'selected':''}" href="${link({state:value})}">${labels[value]}</a>`).join('')}</div>
+      <div class="hint">${pulls?t('审查派生仓库提交的变更并合并发布。','Review and merge changes from forks.'):t('跟踪问题、功能建议与改进讨论。','Track bugs, feature requests, and ideas.')}</div>
       <div class="actions">${upstream}<a class="button primary" href="${next}">${create}</a></div></div>
-      <div class="box topics">${items.map(entry=>`<div class="topic row">
-       <span class="${esc(entry.state)}">${icon(pulls?'pull':'issue')}</span>
-       <div><a href="${link({number:entry.number,...listQuery})}"><b>${esc(entry.title)}</b></a>
-       <div class="hint">#${entry.number} · ${byline(entry)}</div></div>
-       <span class="hint">${icon('chat')} ${entry.comments}</span>
-      </div>`).join('')||`<div class="empty">${icon(pulls?'pull':'issue')}<h3>${t('这里还没有内容','Nothing here yet')}</h3><p>${pulls?t('派生仓库可向上游提交文件和 README 变更。','Use a fork to propose changes to files and the README.'):t('提交建议、报告问题或讨论改进方案。','Share an idea, report a bug or discuss an improvement.')}</p></div>`}</div>
+      <div class="box topics">
+        <div class="gh-list-header">
+          <div class="gh-state-tabs">${states.map(value=>`<a class="${selected===value?'selected':''}" href="${link({state:value})}">${icon(value==='open'?(pulls?'pull':'issue'):'check')} ${labels[value]}</a>`).join('')}</div>
+        </div>
+        ${items.map(entry=>`<div class="topic row">
+          <span class="${esc(entry.state)} state-icon">${icon(pulls?'pull':'issue')}</span>
+          <div><a href="${link({number:entry.number,...listQuery})}"><b>${esc(entry.title)}</b></a>
+          <div class="hint">#${entry.number} ${t('由','opened by')} <a href="${page('latest',{author:entry.author})}">${esc(entry.author)}</a> · <time>${date(entry.created)}</time></div></div>
+          ${entry.comments?`<span class="hint row comment-count">${icon('chat')} ${entry.comments}</span>`:''}
+        </div>`).join('')||`<div class="empty">${icon(pulls?'pull':'issue')}<h3>${t('这里还没有内容','No results matched your search.')}</h3><p>${pulls?t('派生仓库可向上游提交文件和 README 变更。','Use a fork to propose changes to files and the README.'):t('提交建议、报告问题或讨论改进方案。','Share an idea, report a bug, or start a discussion.')}</p></div>`}
+      </div>
       <div class="actions center">${offset?`<a class="button" href="${link({state:selected,offset:Math.max(0,offset-20)})}">${t('上一页','Previous')}</a>`:''}${more?`<a class="button" href="${link({state:selected,offset:offset+20})}">${t('下一页','Next')}</a>`:''}</div>`;
     return;
   }
@@ -132,35 +137,42 @@ async function collaboration(r,tab,q,ticket){
   if(ticket!==epoch)return;
   const opened=entry.state==='open',canManage=state.user&&(entry.mine||r.mine)&&entry.state!=='merged';
   const comment=item=>`<article class="comment"><div class="section">${byline(item)}</div>
-    <div class="pad markdown">${markdown(item.body||'')||`<em>${t('未填写描述','No description provided')}</em>`}</div></article>`;
+    <div class="pad markdown">${markdown(item.body||'')||`<em class="hint">${t('未填写描述','No description provided.')}</em>`}</div></article>`;
   const merge=pulls&&opened&&(entry.mergeable?(
-    r.mine?`<form id="merge" class="notice stack">
-    <h3>${icon('check')} ${t('可以合并','Ready to merge')}</h3>
-    <p>${t('将派生仓库的文件和 README 合并为新的公开发行版。','Publish the fork’s files and README as a new release.')}</p>
-    <label>${labels.version}<input name="version" required maxlength="40"></label><div class="error" role="alert"></div>
-    <div class="actions"><button class="primary">${t('合并并发布','Merge and publish')}</button></div></form>`:
+    r.mine?`<form id="merge" class="box pad stack merge-box">
+    <h3>${icon('check')} ${t('可以合并','This branch has no conflicts with the base branch')}</h3>
+    <p class="hint">${t('将派生仓库的文件和 README 合并为新的公开发行版。','Merge the fork’s files and README into a new public release.')}</p>
+    <label>${labels.version}<input name="version" required maxlength="40" placeholder="v1.0.1"></label><div class="error" role="alert"></div>
+    <div class="actions"><button class="primary">${t('合并并发布','Merge pull request')}</button></div></form>`:
     `<p class="notice">${t('等待上游仓库所有者合并。','Waiting for the upstream owner to merge.')}</p>`):
-    `<p class="notice">${t('当前无法合并。请检查版本、许可协议和未发布的草稿。','Cannot merge. Check the release versions, licenses and any pending draft.')}</p>`);
-  target.innerHTML=backLink+`<h1>${esc(entry.title)} <span class="hint">#${entry.number}</span></h1>
-    <div class="actions">${badge(entry)} ${pulls&&entry.source?`<a href="${repoURL(entry.source.id,'code',{release:entry.head})}">${esc(entry.source.author)}/${esc(entry.source.title)}</a> → <a href="${repoURL(r.id,'code',{release:entry.base})}">${esc(r.author)}/${esc(r.title)}</a>`:''}</div>
-    ${entry.merged?`<a href="${repoURL(r.id,'releases',{release:entry.merged})}">${icon('releases')} ${t('查看合并发行版','View merged release')}</a>`:''}
+    `<p class="notice">${t('当前无法合并。请检查版本、许可协议和未发布的草稿。','Cannot merge. Check the release versions, licenses, and any pending draft.')}</p>`);
+  target.innerHTML=backLink+`<div class="gh-issue-head stack small">
+    <h1>${esc(entry.title)} <span class="hint">#${entry.number}</span></h1>
+    <div class="actions">${badge(entry)}
+      <span class="hint"><b>${esc(entry.author)}</b> ${t('创建于','opened this on')} ${date(entry.created)} · ${entry.comments} ${t('条回复','comments')}</span>
+      ${pulls&&entry.source?`<span class="pill">${esc(entry.source.author)}/${esc(entry.source.title)} → ${esc(r.author)}/${esc(r.title)}</span>`:''}
+    </div>
+    ${entry.merged?`<div><a class="button gh-action-btn" href="${repoURL(r.id,'releases',{release:entry.merged})}">${icon('releases')} ${t('查看合并发行版','View merged release')}</a></div>`:''}
+  </div>
+  <div class="gh-timeline">
     ${comment(entry)}
-    ${pulls?`<h2>${t('变更文件','Files changed')} <span class="count">${entry.changes.length+Number(entry.oldBody!==entry.newBody)}</span></h2><div id="changes" class="stack small"></div>${merge||''}`:''}
-    <div id="replies">${entry.replies.map(comment).join('')}</div>
-    <button id="more-replies" ${entry.replies.length>=entry.comments?'hidden':''}>${t('更多回复','More replies')}</button>
-    ${state.user?`<form id="reply" class="stack">
-      <label>${t('参与讨论','Leave a comment')}<textarea name="body" required rows="4" maxlength="3000"></textarea></label>
-      <div class="error" role="alert"></div><div class="actions">
-      <button class="primary">${t('发表评论','Comment')}</button>
-      ${canManage?`<button type="button" id="toggle-state">${opened?t('关闭','Close'):t('重新开启','Reopen')}</button>`:''}
-      </div></form>`:`<a href="${loginLink()}" class="button">${t('登录后参与讨论','Sign in to join the discussion')}</a>`}`;
+    ${pulls?`<div><h3 class="changes-title">${t('变更文件','Files changed')} <span class="count">${entry.changes.length+Number(entry.oldBody!==entry.newBody)}</span></h3><div id="changes" class="stack small"></div></div>${merge||''}`:''}
+    <div id="replies" class="stack">${entry.replies.map(comment).join('')}</div>
+  </div>
+  <button id="more-replies" ${entry.replies.length>=entry.comments?'hidden':''}>${t('加载更多回复','Load more comments')}</button>
+  ${state.user?`<form id="reply" class="box pad stack">
+    <label>${t('添加评论','Add a comment')}<textarea name="body" required rows="4" maxlength="3000" placeholder="${t('输入评论，支持 Markdown…','Leave a comment…')}"></textarea></label>
+    <div class="error" role="alert"></div><div class="actions actions-end">
+    ${canManage?`<button type="button" id="toggle-state">${opened?t('关闭','Close'):t('重新开启','Reopen')}</button>`:''}
+    <button class="primary">${t('发表评论','Comment')}</button>
+    </div></form>`:`<div class="notice"><a href="${loginLink()}" class="button primary">${t('登录后参与讨论','Sign in to comment')}</a></div>`}`;
   if(pulls)reviewChanges(entry,ticket);
   bind('more-replies',async()=>{
     const batch=await api(itemRoute+'?offset='+entry.replies.length);
     if(ticket!==epoch)return;
     entry.replies.push(...batch.replies);
     $('replies').insertAdjacentHTML('beforeend',batch.replies.map(comment).join(''));
-    $('more-replies').hidden=!batch.replies.length||entry.replies.length>=batch.comments;
+    $('more-replies').hidden=!batch.replies.length||entry.replies.length>=entry.comments;
   });
   const reply=$('reply')?.elements.body;
   const version=$('merge')?.elements.version;
@@ -177,8 +189,6 @@ async function collaboration(r,tab,q,ticket){
     try{
       await api(itemRoute+'/'+action,data);
       if(ticket!==epoch)return;
-      // Preserve a pending reply across close/reopen or merge. A user can also
-      // keep typing after submitting a comment while waiting for the network.
       const pending=action==='comments'&&reply.value===data.body?'':reply.value;
       const tag=action==='merge'?'':version?.value;
       dirty=false;

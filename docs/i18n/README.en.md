@@ -20,7 +20,7 @@
 *Run Codex CLI on your phone, switch to the desktop layout to review a project, or share a screen with Skydive.*
 
 <p>
-  <a href="https://dl.solnext.app/fast/?lang=en"><img src="https://img.shields.io/badge/⚡_Download_Android_APK-Build_1098_(ARM64)-111827?style=for-the-badge" alt="Download Android APK Build 1098"></a>
+  <a href="https://dl.solnext.app/fast/?lang=en"><img src="https://img.shields.io/badge/⚡_Download_Android_APK-Build_1099_(ARM64)-111827?style=for-the-badge" alt="Download Android APK Build 1099"></a>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/badge/★_Star_on_GitHub-Support_Open_Source-f59e0b?style=for-the-badge" alt="Star on GitHub"></a>
   <a href="https://solnext.app/demo.html"><img src="https://img.shields.io/badge/▶_Watch_Real--Phone_Demos-5.7s_Uncut-2563eb?style=for-the-badge" alt="Watch Real-Phone Demos"></a>
   <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><img src="https://img.shields.io/badge/💬_Join_X_User_Group-@sqr5u4-0f172a?style=for-the-badge" alt="Join X User Group"></a>
@@ -28,13 +28,13 @@
 
 <p>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a>
-  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/Release-v0.3.8_Build_1098-16a34a?style=flat-square" alt="Latest Release"></a>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/Release-v0.3.8_Build_1099-16a34a?style=flat-square" alt="Latest Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563eb?style=flat-square" alt="Apache-2.0"></a>
   <img src="https://img.shields.io/badge/Android_10--17-No_Root_·_No_PC-0d9488?style=flat-square" alt="Android 10-17 No Root">
   <a href="#platforms"><img src="https://img.shields.io/badge/iOS_(.ipa)_%26_HarmonyOS-Available-64748b?style=flat-square" alt="iOS and HarmonyOS"></a>
 </p>
 
-<sub>Built for everyone · Android Build 1098 source on GitHub · <a href="#platforms">iOS (.ipa) & HarmonyOS Guide</a> (virtual-screen tasks are Android 10–17 only) · <a href="https://solnext.app/media/codex-go-press.pdf">Press kit (8 languages)</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19">Discussions</a></sub>
+<sub>Built for everyone · Android Build 1099 source on GitHub · <a href="#platforms">iOS (.ipa) & HarmonyOS Guide</a> (virtual-screen tasks are Android 10–17 only) · <a href="https://solnext.app/media/codex-go-press.pdf">Press kit (8 languages)</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19">Discussions</a></sub>
 
 </div>
 
@@ -50,21 +50,20 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1098 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1098">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1099 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
 
-### Android Build 1098
+### Android Build 1099
 
-- Use **Voice** to talk to Codex in the current chat. Choose a voice model separately from the text model. Use Skydive when you want to share the screen. Available voice options depend on the account, provider and device.
+- In a regular chat, tap **Talk with Codex** beside the message box to start speaking. If Android asks for microphone access, allow it to continue. Tap the same button again to end the voice chat. Choose **Skydive live screen** to share your screen.
+- **Root assistant** replaces System tools with an end-to-end rooting workbench: live hardware/bootloader/GKI KMI detection, in-app Magisk/KernelSU/APatch installation, on-device `payload.bin`/Pixel/Samsung `.tar.md5` (`.lz4`) boot image extraction, USB-OTG Fastboot flashing, verified PC flash & stock-restore scripts, and root verification.
+- **Command panel** opens directly into an interactive **Codex CLI Terminal** supporting multi-turn Codex CLI chat, inline `!shell` commands, and `/sh` full Bash PTY mode.
 - Switch to the **desktop layout** from the sidebar to browse files, open the terminal, run Git commands and review changes. [See Android support and limitations (Chinese)](../guides/desktop-on-android.zh-CN.md).
-- The illustrated **Tips** guide covers voice, permissions, virtual screens and the workspace, with shortcuts to the relevant settings.
-- The app checks for changed **extension packs** while idle. Starting with this build, updates of 50 MiB or more on metered networks ask for confirmation unless you allow them in Settings.
+- **Extension packs** download and update automatically in the background inside the app after sign-in with SHA-256 verification and resumable transfers (no manual store entry required).
 - [Global community](https://dl.solnext.app/community/?lang=en) includes projects, stars, forks, issues, pull requests and chat. Publishing requires a separate community account. Chat alerts are opt-in and require an open community page.
 - The mobile workspace transfers up to 20 files and 2 GiB per batch in resumable chunks. Community uploads and model inputs have separate limits.
-
-This release fixes late voice replies appearing in the next task, missed messages during handoff and repeated long presses. Hosted speech requires a configured server.
 
 <a name="live-demos"></a>
 
@@ -182,15 +181,15 @@ This release fixes late voice replies appearing in the next task, missed message
 
 <p>Open /assist for 17 personal tools or /circle to select what to look up. Check usage while codex go works and decide whether to split independent tasks across up to four virtual displays on supported devices.</p>
 
-## Download · v0.3.8 · ARM64 Build 1098
+## Download · v0.3.8 · ARM64 Build 1099
 
-[ARM64 · 1098](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/Sol-Next-v0.3.8-build.1098-arm64.apk) · [Universal · ARM64 + x86_64 · Legacy 1059 · 779.7 MiB · manual updates only](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1099](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1099/Sol-Next-v0.3.8-build.1099-arm64.apk) · [Universal · ARM64 + x86_64 · Legacy 1059 · 779.7 MiB · manual updates only](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>Install over your official version. Some tools require permissions, compatible hardware, language packs or a configured provider.</p>
 
-Android 10+ · ARM64 APK 1098 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1099 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1098) · [Tests and limitations](../guides/v036-verification.md) · [Community](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099) · [Tests and limitations](../guides/v036-verification.md) · [Community](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>Earlier demos</summary>

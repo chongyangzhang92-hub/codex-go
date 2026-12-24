@@ -39,12 +39,14 @@ internal data class DockState(
     val open:Boolean=false, val sharing:Boolean=false, val listening:Boolean=false,
     val working:Boolean=false, val control:Boolean=false, val confirm:Boolean=false,
     val speaking:Boolean=false, val status:String="", val answer:String="",
-    val voiceSetup:Boolean=false, val marked:Bitmap?=null,
+    val preparingVoice:Boolean=false, val marked:Bitmap?=null,
     val screens:List<DockScreen> = emptyList(), val grid:Boolean=false,
     val freefall:Boolean=false,
 ) {
+    val voiceActive get()=listening || preparingVoice
     val compactLabel get()=when {
         control -> "接回控制"
+        preparingVoice -> "连接中"
         listening -> "正在听"
         speaking -> "朗读中"
         working -> "思考中"
@@ -56,32 +58,46 @@ internal data class DockState(
 
 internal enum class DockAction { OPEN,FOLD,DISMISS,INPUT,VOICE,STOP,SEND,SHARE,CONTROL,SCREENS,CHAT,READ,TASK,FREEFALL }
 internal enum class DockPhase { IDLE, LISTENING, THINKING, WORKING, WAITING, PAUSED, ERROR, DONE }
+internal enum class DockVoiceMode { DICTATE, SHARE, STEER }
+
+internal fun DockState.voiceMode(draft:CharSequence?) = when {
+    confirm || !draft.isNullOrBlank() -> DockVoiceMode.DICTATE
+    control -> DockVoiceMode.STEER
+    allowsSpokenQuestion() -> DockVoiceMode.SHARE
+    else -> DockVoiceMode.DICTATE
+}
+
+internal fun DockState.micLabel(draft:CharSequence?) = when {
+    preparingVoice -> "取消连接"
+    listening -> "结束语音"
+    voiceMode(draft) == DockVoiceMode.DICTATE -> "听写"
+    else -> "实时语音"
+}
 
 internal val DockState.phase:DockPhase get() = when {
     listening -> DockPhase.LISTENING
     control -> DockPhase.WORKING
-    confirm || voiceSetup -> DockPhase.WAITING
+    confirm || preparingVoice -> DockPhase.WAITING
     working -> DockPhase.THINKING
     speaking -> DockPhase.WORKING
     status.startsWith("已结束录音") || answer.startsWith("已停止接管") -> DockPhase.PAUSED
     listOf("未取得", "提问未完成", "无法", "系统限制", "系统未允许", "没有获得", "语音模型不可用", "主屏已变化",
-        "共享的画面暂不可用", "朗读不可用").any { status.startsWith(it) || answer.startsWith(it) } -> DockPhase.ERROR
+        "共享的画面暂不可用", "朗读不可用", "语音暂不可用", "朗读暂不可用").any { status.startsWith(it) || answer.startsWith(it) } -> DockPhase.ERROR
     answer.isNotBlank() -> DockPhase.DONE
     else -> DockPhase.IDLE
 }
 
-internal val DockState.needsStop get() = control || sharing || listening || working || speaking
-internal val DockState.showScreenPicker get() = open && !control && !voiceSetup && !confirm
-internal val DockState.showFreefall get() = !control && !confirm && !voiceSetup && !working && !listening
-internal val DockState.canSubmitFromKeyboard get() = !voiceSetup && !listening && !(confirm && freefall)
+internal val DockState.needsStop get() = control || sharing || voiceActive || working || speaking
+internal val DockState.showScreenPicker get() = open && !control && !confirm
+internal val DockState.showFreefall get() = !control && !confirm && !working && !voiceActive
+internal val DockState.canSubmitFromKeyboard get() = !voiceActive && !(confirm && freefall)
 internal val DockState.dockNotice:String get() = when {
-    voiceSetup -> "先在 CC Switch 配置语音模型，或直接使用手机自带语音。"
     confirm && freefall -> "点箭头后，当前屏幕画面会发给所选模型，AI 只操作当前应用。可能产生用量，可随时接回。"
     confirm -> "确认后将结束共享，并允许 AI 操作整个手机主屏。输入指令后点箭头确认。"
     control && freefall -> "正在操作当前应用 · 可随时接回"
     control -> "正在操作主屏 · 可随时接回"
     status.isNotBlank() -> status
-    sharing -> "共享中 · 提问时发送当前画面。点麦克风开启连续问答。"
+    sharing -> "共享中 · 提问时发送当前画面。输入框为空时，点麦克风开启实时语音。"
     else -> ""
 }
 
@@ -308,15 +324,17 @@ internal class MobileFloatView(
                 true
             } else false
         }
-        // Only the send action's visibility depends on draft text. Rewriting
-        // accessibility labels for all controls on every keystroke is redundant.
-        doAfterTextChanged {send.show(canSend());changed()}
+        doAfterTextChanged {send.show(canSend());updateMicLabel(it);changed()}
     }
-    private fun canSend():Boolean=!input.text.isNullOrBlank() && !state.voiceSetup && !state.listening &&
+    private fun updateMicLabel(text:CharSequence?) {
+        val label=state.micLabel(text)
+        if (mic.contentDescription!=label) mic.contentDescription=label
+    }
+    private fun canSend():Boolean=!input.text.isNullOrBlank() && !state.voiceActive &&
         (!state.working || state.control)
     private fun buttons(){
         send.show(canSend())
-        mic.show(!state.voiceSetup)
+        updateMicLabel(input.text)
         stop.show(state.needsStop);smallStop.show(state.needsStop)
         send.contentDescription=when {
             state.confirm && state.freefall -> "确认仅接管当前应用"
@@ -328,6 +346,7 @@ internal class MobileFloatView(
         val stopLabel=when {
             state.control -> "立即接回控制权"
             state.sharing -> "停止共享"
+            state.preparingVoice -> "取消连接"
             state.listening -> "结束听写"
             else -> "停止"
         }
@@ -556,12 +575,12 @@ internal class MobileFloatView(
             caption.setPadding(0,0,if(s.needsStop)0 else dp(10),0)
             return
         }
-        val active=s.listening||s.sharing||s.control||s.speaking
+        val active=s.voiceActive||s.sharing||s.control||s.speaking
         val notice=s.dockNotice
         val labelText=when {
+            s.preparingVoice -> "连接中"
             s.listening -> "正在听"
             s.control -> "执行中"
-            s.voiceSetup -> "语音设置"
             s.confirm -> "等待确认"
             s.working -> "思考中"
             s.speaking -> "朗读中"
@@ -579,26 +598,21 @@ internal class MobileFloatView(
             active -> "说话或打字"
             else -> "你想做什么？"
         }
-        mic.symbol=if(s.listening)"wave" else "mic"
-        mic.contentDescription=when {
-            s.listening->"结束语音"
-            s.sharing&&!s.confirm->"开启连续语音问答"
-            else->"语音输入"
-        }
-        share.text=when {s.voiceSetup->"手机语音";s.sharing->"停止共享";else->"共享屏幕"}
-        share.show(!s.control && (!s.confirm || s.voiceSetup))
-        control.text=when {s.voiceSetup->"配置模型";s.control->"立即接回";s.confirm->"取消接管";else->"接管主屏"}
+        mic.symbol=if(s.voiceActive)"wave" else "mic"
+        share.text=if(s.sharing)"停止共享" else "共享屏幕"
+        share.show(!s.control && !s.confirm)
+        control.text=when {s.control->"立即接回";s.confirm->"取消接管";else->"接管主屏"}
         control.setTextColor(if(s.confirm||s.control)theme.cutaway else theme.ink)
         freefall.show(s.showFreefall)
         screens.text=when {s.grid->"收起";s.screens.isEmpty()->"虚拟屏";else->"虚拟屏 "+s.screens.size}
         screens.show(s.showScreenPicker)
-        close.show(!s.needsStop && !s.confirm && !s.voiceSetup)
-        read.show(s.answer.isNotBlank()&&!s.confirm&&!s.control&&!s.voiceSetup)
+        close.show(!s.needsStop && !s.confirm)
+        read.show(s.answer.isNotBlank()&&!s.confirm&&!s.control)
         read.text=if(s.speaking)"停读" else "朗读"
         if(before.answer!=s.answer || !before.open)answer.text=s.answer
         if(!before.open || before.answer!=s.answer || before.confirm!=s.confirm ||
-            before.voiceSetup!=s.voiceSetup || before.grid && !s.grid)scroll.scrollTo(0,0)
-        val withResult=!s.confirm&&!s.control&&!s.voiceSetup&&!s.grid
+            before.grid && !s.grid)scroll.scrollTo(0,0)
+        val withResult=!s.confirm&&!s.control&&!s.grid
         answer.show(withResult&&s.answer.isNotBlank())
         mark.show(withResult&&s.marked!=null)
         status.maxLines=if(s.confirm)Int.MAX_VALUE else 3

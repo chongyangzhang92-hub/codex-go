@@ -631,17 +631,6 @@ private fun MobileSettingsPanel(
                 onLaunchBrowserTest = {},
                 onToast = { android.widget.Toast.makeText(app, it, android.widget.Toast.LENGTH_SHORT).show() },
             )
-            "packs" -> ai.sol.next.canvas.orbit.SolPackStoreSheet(
-                app = app,
-                palette = palette,
-                onBack = close,
-                onUsePrompt = onUsePackPrompt,
-                onReloadHost = {
-                    val owner = app.codexMobileService.state.value.owner
-                    owner != null && app.codexMobileService.reconnect(owner)
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
         }
     }
 }

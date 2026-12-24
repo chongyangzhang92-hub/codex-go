@@ -255,8 +255,8 @@ internal fun CodexMobileRoot(
     val permissions = permissionPage != null
     val native = nativePanel || nativeDialog
     val covered = mobileWebCovered(nativePanel, nativeDialog, permissions)
-    var tips by rememberSaveable { mutableStateOf(false) }
     var systemTools by rememberSaveable { mutableStateOf(false) }
+    var commandTerminal by rememberSaveable { mutableStateOf(false) }
     var community by remember { mutableStateOf(false) }
     var dotOpen by remember { mutableStateOf(false) }
     var alertsFirst by remember { mutableStateOf(false) }
@@ -424,7 +424,7 @@ internal fun CodexMobileRoot(
     val palette = rememberOrbitPalette(webDark)
     val bg = if(webDark) Color(0xff141414) else Color.White
     val fg = if(webDark) Color.White else Color(0xff191919)
-    val visible = !native && !permissions && !community && !dotOpen && officialDot==null && !tips && !systemTools
+    val visible = !native && !permissions && !community && !dotOpen && officialDot==null && !systemTools && !commandTerminal
     val lifecycle=LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val account by app.auth.account.collectAsState()
     val voiceScope = rememberCoroutineScope()
@@ -458,7 +458,6 @@ internal fun CodexMobileRoot(
         }, post = { client?.post(it) }, english = english, offerRetry = { retryVoicePath = it })
     }
     DisposableEffect(speech) { onDispose { speech.stop() } }
-    var voiceConsent by remember(speech) { mutableStateOf("") }
     var desktopVoiceRequest by remember(speech) { mutableStateOf(false) }
     var voicePermission by remember(speech) { mutableStateOf("") }
     var voiceReady by remember(speech) { mutableStateOf("") }
@@ -471,7 +470,7 @@ internal fun CodexMobileRoot(
         keyboard?.hide()
         web?.clearFocus()
     }
-    fun acceptsComposerInput() = visible && !speech.active && voiceConsent.isEmpty() &&
+    fun acceptsComposerInput() = visible && !speech.active &&
         voicePermission.isEmpty() && voiceReady.isEmpty() && retryVoicePath.isEmpty() && !micDenied
     val requestChatMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) voiceReady = voicePermission
@@ -677,8 +676,14 @@ internal fun CodexMobileRoot(
                         Toast.makeText(app, voiceUnavailable, Toast.LENGTH_SHORT).show()
                     else -> {
                         if (speech.phase == CodexConversationVoice.Phase.DESKTOP) speech.stop()
-                        voiceConsent = chatPath
                         closeComposerForSpeech()
+                        desktopVoiceRequest = false
+                        if (SolPermissionBootstrap.hasMicrophonePermission(app)) {
+                            voiceReady = chatPath
+                        } else {
+                            voicePermission = chatPath
+                            requestChatMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }
                     }
                 }
             }
@@ -767,9 +772,8 @@ internal fun CodexMobileRoot(
                     "permissions" -> permissionPage = MobilePermissionPage.SETTINGS
                     "community" -> community=true
                     "globe" -> openCommunity()
-                    "tips" -> tips = true
                     "system" -> systemTools = true
-                    "packs" -> onOpenNative("packs")
+                    "commands" -> commandTerminal = true
                     "star" -> openCommunityRepository(app)
                     "mydot" -> { alertsFirst=false; taskListFirst=false; dotOpen=true }
                     "computer" -> officialDot=false
@@ -786,10 +790,10 @@ internal fun CodexMobileRoot(
         val open=fromWindow ?: return@LaunchedEffect
         if(!lifecycle.value.isAtLeast(Lifecycle.State.RESUMED) || request!=null || scheduleConsent!=null ||
             !dock.ownsSession() || dock.returning.value !== open) return@LaunchedEffect
-        if (community || tips || systemTools || dotOpen || officialDot != null) {
+        if (community || systemTools || commandTerminal || dotOpen || officialDot != null) {
             community = false
-            tips = false
             systemTools = false
+            commandTerminal = false
             dotOpen = false
             officialDot = null
         }
@@ -869,30 +873,17 @@ internal fun CodexMobileRoot(
     val noVoiceContextHint = solTr("暂无可同步的语音记录", "No voice context to sync yet")
     LaunchedEffect(webDark) { onThemeChanged(webDark) }
     LaunchedEffect(connected,channel,tasks,action,expanded,running,visible,targetToken,dark,preview,modelOffer,replyAnimation,voiceActive,speech.phase) { update() }
-    val packIdle = owner != null && account != null && interactive && failure == null &&
-        lifecycle.value == Lifecycle.State.RESUMED && !mobileServiceState.busy && !running && !tasks &&
-        request == null && !voiceActive && !speech.active && screens.none { it.busy }
-    LaunchedEffect(owner, packIdle) {
-        if (packIdle) app.packManager.autoUpdateWhileIdle()
+    val packAutoEligible = owner != null && account != null && interactive && failure == null &&
+        lifecycle.value == Lifecycle.State.RESUMED && !mobileServiceState.busy
+    LaunchedEffect(owner, packAutoEligible) {
+        if (packAutoEligible) app.packManager.autoUpdateWhileIdle()
     }
-    MobileTipsHost(account?.uid.orEmpty(), webDark, manualOpen = tips,
-        autoEligible = visible && allowSpeech && !speech.active && voiceConsent.isEmpty() && !preview &&
-            !mobileServiceState.busy && !running && !explainOverlay && sharedText == null && sharedFiles == null &&
-            !taskRequested && nextQuote == null && alertRequest == null && followUp == null && homeConsidered,
-        onDismiss = { tips = false },
-        onNavigate = { page ->
-            when (page) {
-                "permissions" -> permissionPage = MobilePermissionPage.SETTINGS
-                "skydive" -> permissionPage = MobilePermissionPage.VIRTUAL_SCREEN
-                "globe" -> openCommunity()
-                "system" -> systemTools = true
-                "chat" -> mode(false)
-                "voice", "models", "calls", "packs" -> onOpenNative(page)
-            }
-        })
     if (systemTools) MobileSystemTools(app, webDark, { systemTools = false },
         onPermissions = { systemTools = false; permissionPage = MobilePermissionPage.SETTINGS },
         onDraft = { quote(it); systemTools = false })
+    if (commandTerminal) MobileCodexTerminalScreen(app, webDark,
+        onDismiss = { commandTerminal = false },
+        onOpenModels = { commandTerminal = false; onOpenNative("models") })
     if (micDenied && visible) {
         AlertDialog(onDismissRequest = { micDenied = false },
             title = { Text(solTr("允许使用麦克风", "Allow microphone access")) },
@@ -907,8 +898,8 @@ internal fun CodexMobileRoot(
     }
     if (retryVoicePath.isNotEmpty() && retryVoicePath == chatPath && allowSpeech && !speech.active) {
         AlertDialog(onDismissRequest = { retryVoicePath = "" },
-            title = { Text(solTr("暂时连不上免费语音", "Free speech is unavailable")) },
-            text = { Text(solTr("还没有录音。可以重新连接，或下载离线语音包后在手机上识别。", "No audio was recorded. Retry the connection or download the offline speech pack.")) },
+            title = { Text(solTr("语音连接暂不可用", "Voice is unavailable")) },
+            text = { Text(solTr("还没有录音。可以重试连接，或检查语音设置。", "No audio was recorded. Retry the connection or check voice settings.")) },
             confirmButton = { TextButton(onClick = {
                 voiceReady = retryVoicePath
                 desktopVoiceRequest = false
@@ -916,28 +907,11 @@ internal fun CodexMobileRoot(
             }) { Text(solTr("重试", "Retry")) } },
             dismissButton = {
                 TextButton(onClick = {
-                    voiceConsent = retryVoicePath
                     retryVoicePath = ""
-                }) { Text(solTr("语音选项", "Voice options")) }
+                    onOpenNative("voice")
+                }) { Text(solTr("语音设置", "Voice settings")) }
                 TextButton(onClick = { retryVoicePath = "" }) { Text(solTr("取消", "Cancel")) }
             })
-    }
-    if (voiceConsent.isNotBlank() && visible) {
-        fun requestVoice(desktop: Boolean) {
-            if (voiceConsent == chatPath && allowSpeech) {
-                desktopVoiceRequest = desktop
-                if (SolPermissionBootstrap.hasMicrophonePermission(app)) voiceReady = chatPath
-                else { voicePermission = chatPath; requestChatMic.launch(android.Manifest.permission.RECORD_AUDIO) }
-            } else Toast.makeText(app, voiceUnavailable, Toast.LENGTH_SHORT).show()
-            voiceConsent = ""
-        }
-        AlertDialog(onDismissRequest = { voiceConsent = "" },
-            title = { Text(solTr("与 Codex 语音对话", "Talk to Codex")) },
-            text = { ChatVoiceConsent(app, english, if (chatPath.startsWith("/thread/")) ({ requestVoice(true) }) else null) {
-                voiceConsent = ""; onOpenNative("voice")
-            } },
-            confirmButton = { TextButton(onClick = { requestVoice(false) }) { Text(solTr("开始对话", "Start")) } },
-            dismissButton = { TextButton(onClick = { voiceConsent = "" }) { Text(solTr("取消", "Cancel")) } })
     }
     val activity = LocalContext.current as? Activity
     if (app.otaManager.mobileChannelAvailable && visible && !applyRoute && !tasks && !mobileServiceState.busy &&
@@ -995,7 +969,9 @@ internal fun CodexMobileRoot(
                         "tree" to solTr("文件树", "File tree"), "sidebar" to solTr("侧栏", "Sidebar"),
                         "chats" to solTr("搜索对话", "Chats"), "find" to solTr("页内查找", "Find"),
                         "folder" to solTr("打开文件夹", "Open folder"), "settings" to solTr("设置", "Settings"),
-                    )) TextButton(onClick = { desktopAction(id) }) { Text(label, color = fg) }
+                    )) TextButton(onClick = {
+                        if (id == "commands") commandTerminal = true else desktopAction(id)
+                    }) { Text(label, color = fg) }
                 }
                 Box {
                     var expandedTools by remember { mutableStateOf(false) }

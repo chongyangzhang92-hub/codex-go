@@ -2272,9 +2272,9 @@ class SolUniversalSkydiveService : Service() {
                 !SolFreeCloudVoice.isAsrCoolingDown()
             if (preferFreeCloud) {
                 val idle = if (virtualScreenMode) {
-                    "虚拟屏实时语音监听中（免费云端语音）· 请直接开口"
+                    "虚拟屏实时语音监听中 · 请直接开口"
                 } else {
-                    "实时语音监听中（免费云端语音）· 请直接开口"
+                    "实时语音监听中 · 请直接开口"
                 }
                 _state.update { it.copy(statusText = idle, lastError = null) }
                 val fellBackToOffline = java.util.concurrent.atomic.AtomicBoolean(false)

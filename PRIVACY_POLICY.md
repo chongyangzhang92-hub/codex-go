@@ -2,21 +2,23 @@
 
 [Read the full privacy notice for codex go on Android](https://solnext.app/privacy.html?lang=en) · [查看当前版本的完整中文隐私说明](https://solnext.app/privacy.html?lang=zh)
 
-## Android v0.3.8 · Build 1098 · December 24, 2026
+## Android v0.3.8 · Build 1099 · December 24, 2026
 
 The public Android app requires a codex go account even if you use your own model. This login is separate from your ChatGPT or other model provider account. You can choose a model in CC Switch or opt in to the hosted chat service. Device permissions and voice settings are separate choices.
 
 ### Speech and chat
 
-**Voice in a regular chat.** Free cloud speech is on by default in automatic mode. When you start a voice chat without a separate voice model, the app uses DeepSeek speech if available. This applies even with your own text model.
+**Starting voice chat.** Tap “Talk with Codex” in a regular chat to start listening. If Android asks for microphone access, allowing it starts the session. With the default settings and no separate voice model, the app uses DeepSeek speech when available, even with your own text model.
 
-**What gets sent.** The codex go voice service verifies your app session and forwards microphone clips to DeepSeek for transcription and reply text for readout. To enforce usage limits, the service records requests per minute and daily totals for audio duration and text units under a pseudonymous account identifier.
+**Audio and reply text.** The codex go voice service verifies your app session. It forwards microphone clips to DeepSeek for transcription and the text to be read aloud for speech synthesis. To enforce limits, the service records requests per minute and daily totals for audio duration and text units under a pseudonymous account identifier.
 
-**Chat and costs.** The app automatically sends each recognized message to the current chat. Your chosen chat model generates the reply at its usual rates. Within the usage limits, codex go covers DeepSeek transcription and readout.
+**The current chat.** The app automatically sends recognized messages to the current chat. Your chosen model receives the transcript and generates the reply under its usual terms. A remote model may also receive a screenshot when you ask about a shared screen.
 
-**On-device voice only.** If you haven’t selected a separate voice model, you can turn on “On-device voice only” before starting. Recognition needs SenseVoice or an offline Android recognizer. Readout needs an offline system voice. You may need to download a voice pack. This keeps recognition and readout on the phone. Remote chat models can still receive transcripts and, when you ask about a shared screen, screenshots.
+**Other voice services.** If you choose a separate voice model, its provider may receive audio for transcription or text for readout. Speech processing depends on your settings, device support and service availability. Even when the phone handles speech processing, a remote chat model can receive the transcript.
 
-**Other voice options.** A voice provider you configure can receive audio for transcription or text to read aloud. Desktop voice sends microphone audio to the Codex desktop voice service. Dictation and readout in the floating window may use a network service depending on your settings. Check your selection before sharing sensitive information.
+**Floating window.** With an empty message box, voice can send questions during screen sharing or instructions during control. Otherwise, dictation fills in the message box for review. A speech service, including DeepSeek via codex go, may receive audio for transcription before you confirm sending the text.
+
+**Your controls.** Tap the voice button again to stop. You can type instead or revoke microphone access in Android Settings.
 
 ### Community
 
@@ -26,21 +28,23 @@ The public Android app requires a codex go account even if you use your own mode
 
 Deleting your app account does not automatically delete your community account or posts. For requests about community data, [contact us](https://solnext.app/privacy.html?lang=en#contact) and specify your community username. Never send your password.
 
-## 安卓 v0.3.8 · Build 1098 · 2026 年 12 月 24 日
+## 安卓 v0.3.8 · Build 1099 · 2026 年 12 月 24 日
 
 安卓公开版需要登录 codex go 账号，使用自配模型也要登录。应用账号与 ChatGPT 或其他模型服务账号相互独立。你可以通过 CC Switch 自行配置模型，也可以自愿开通托管对话服务。设备权限和语音设置可分别选择。
 
 ### 语音与对话
 
-**普通对话语音。** 自动模式默认开启免费云端语音。如果没有单独指定语音模型，开始语音对话后，应用会在 DeepSeek 免费语音可用时使用该服务。自配文字模型也适用。
+**开始语音对话。** 在普通对话中点「Codex 实时语音」即可开始收音。首次使用时，如果安卓系统提示授权，允许使用麦克风后即开始。默认情况下，只要没有单独指定语音模型，应用就会优先使用可用的 DeepSeek 语音服务。自配文字模型也适用。
 
-**转发哪些内容。** codex go 语音服务会核验应用登录状态，将麦克风录音片段转发给 DeepSeek 进行转写，并将需要朗读的回复文字转发给 DeepSeek 合成语音。为执行用量限制，语音服务用账号生成的化名标识记录每分钟请求次数、每日录音时长和朗读文本用量。
+**录音与朗读文字。** codex go 语音服务会核验应用登录状态，将麦克风录音片段转发给 DeepSeek 进行转写，并将待朗读的文字转发给 DeepSeek 合成语音。为执行用量限制，语音服务使用由账号生成的化名标识，记录每分钟请求次数、每日录音时长和朗读文本用量。
 
-**对话与费用。** 应用会把识别出的每条消息自动发送到当前对话。回复仍由当前聊天模型生成，按原有方式计费。用量限制内的 DeepSeek 识别和朗读费用由 codex go 承担。
+**当前对话。** 识别出的消息会自动发送到当前对话。你选择的聊天模型会收到转写文字，按原有服务条款生成回复。对共享画面提问时，远程模型还可能收到屏幕截图。
 
-**仅本地语音。** 未单独指定语音模型时，可在开始对话前开启「仅本地语音」。识别需要 SenseVoice 或安卓离线识别服务，朗读需要系统离线语音，可能需要先下载语音包。开启后，识别和朗读在手机上完成。远程聊天模型仍可能收到转写文字，看屏提问也可能附带共享画面。
+**其他语音服务。** 如果单独选择语音模型，相应服务商可能会收到用于转写的录音或待朗读的文字。实际处理方式取决于设置、设备支持和服务可用性。即使手机在本机完成语音处理，转写文字仍可能发给远程聊天模型。
 
-**其他语音选项。** 自配语音服务可能收到录音或待朗读的文字。桌面原生语音会将麦克风音频发给 Codex 桌面语音服务。悬浮窗的听写和朗读按相应设置处理，也可能联网。分享敏感信息前请核对所选服务。
+**悬浮窗语音。** 输入框为空时，语音可在共享屏幕期间发送问题，或在接管期间发送补充指令。其他情况下，听写结果先填入输入框供你核对。即使尚未确认发送文字，听写录音也可能已经发给语音服务进行转写，包括由 codex go 转发给 DeepSeek。
+
+**如何控制。** 再点一次语音按钮即可结束。你可以改用文字输入，或在安卓系统设置中撤销麦克风权限。
 
 ### 社区
 

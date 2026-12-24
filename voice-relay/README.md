@@ -17,7 +17,7 @@ For each POST, the client uses Authorization with its own existing Bearer sol_se
 | POST /v1/voice/asr | audio/wav, PCM16 mono or stereo, at most 8 MiB and 120 seconds | JSON with text |
 | POST /v1/voice/tts | application/json containing only text, at most 64 KiB and 10,000 units | audio/wav, PCM16 |
 
-The relay calls `https://api.deepseek.com/v1/tools/asr` with one multipart `file`. It sends `text`, `voice_id`, `format=wav` and `filter_markdown=true` to `https://api.deepseek.com/v1/tools/tts`. Only recognition and readout use the sponsor account. The chat model and its billing remain separate. See the provider's [ASR guide](https://api-docs.deepseek.com/guides/asr/) and [TTS guide](https://api-docs.deepseek.com/guides/tts/). The relay checks WAV headers and removes ancillary metadata. Han characters count as two units, other code points as one. The provider's language, duration and billing rules remain authoritative.
+The relay calls `https://api.deepseek.com/v1/tools/asr` with one multipart `file`. It sends `text`, `voice_id`, `format=wav` and `filter_markdown=true` to `https://api.deepseek.com/v1/tools/tts`. The relay handles transcription and readout. The selected chat model generates replies separately. See the provider's [ASR guide](https://api-docs.deepseek.com/guides/asr/) and [TTS guide](https://api-docs.deepseek.com/guides/tts/). The relay checks WAV headers and removes ancillary metadata. Han characters count as two units, other code points as one. The provider's language, duration and billing rules remain authoritative.
 
 | Environment variable | Default |
 | --- | --- |

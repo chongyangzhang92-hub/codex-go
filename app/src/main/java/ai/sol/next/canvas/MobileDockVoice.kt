@@ -167,9 +167,12 @@ internal class DockVoiceRoute private constructor(
     }
 }
 
-/** A synthesis-only profile never authorizes system speech recognition. */
-internal fun DockVoiceRoute?.canListen(phoneApproved: Boolean): Boolean =
-    this?.recognizes == true || phoneApproved
+/** A ready relay and an offline recognizer never grant access to networked system speech. */
+internal fun DockVoiceRoute?.canListen(
+    phoneApproved: Boolean,
+    onDeviceReady: Boolean = false,
+    relayReady: Boolean = false,
+): Boolean = this?.recognizes == true || relayReady || onDeviceReady || phoneApproved
 
 /** Pin each turn to its original settings. Even a quick local -> cloud -> local
  * switch invalidates queued audio and pending playback. */
@@ -191,7 +194,7 @@ internal class MobileVoicePolicy(
 
 private class VoiceFailure(val code: Int) : Exception()
 
-/** Only an explicit model recording needs this app's own microphone service. */
+/** Audio captured by the app is tied to one cancellable microphone service. */
 internal class DockMic(val continuous: Boolean = false, private val cancelRecording: (Int) -> Unit) {
     val id = SystemClock.elapsedRealtimeNanos()
     val ready = CompletableDeferred<Boolean>()
@@ -277,8 +280,8 @@ internal class MobileDockVoice(
         const val ERROR_MODEL = -22
         const val ERROR_LOCAL = -23
         const val ERROR_SETTINGS = -24
-        const val DOWNLOAD_ASR = "本地识别不可用，请在语音面板下载离线 SenseVoice 语音包"
-        const val DOWNLOAD_TTS = "本地朗读不可用，请在系统语音合成设置下载离线语音包"
+        const val DOWNLOAD_ASR = "语音暂不可用，请稍后重试或打字"
+        const val DOWNLOAD_TTS = "朗读暂不可用，回复已保留"
         const val SETTINGS_CHANGED = "语音设置已更改，请重新开始语音"
     }
 
@@ -297,7 +300,6 @@ internal class MobileDockVoice(
     private fun voiceProfile() = if (offlineReader) explicitConversationVoice(app) else app.ccSwitch.explicitModuleProfile("voice")
     private fun route() = DockVoiceRoute.from(voiceProfile())
     val localOnly get() = onlyDevice || app.realtimeVoicePrefs.state.value.engineMode == SolVoiceEngineMode.LOCAL_ONLY
-    fun localInputAvailable() = SolSenseVoiceModelManager.isReady(app) || recognizer.localAvailable()
     fun recognitionRoute() = if (localOnly) null else route()?.takeIf { it.recognizes }
 
     private fun begin(): Turn? {
@@ -331,7 +333,8 @@ internal class MobileDockVoice(
         if (turn.stop.compareAndSet(false, true)) turn.onStop?.invoke()
     }
 
-    fun start(route: DockVoiceRoute?, phoneApproved: Boolean, onPartial: (String) -> Unit, onResult: (String?, Int) -> Unit) {
+    fun start(route: DockVoiceRoute?, phoneApproved: Boolean, relay: SponsoredSpeech? = null,
+              onPartial: (String) -> Unit, onResult: (String?, Int) -> Unit) {
         val turn = begin() ?: return onResult(null, SpeechRecognizer.ERROR_CLIENT)
         fun finish(value: String?, error: Int) {
             if (!live(turn)) return
@@ -347,15 +350,23 @@ internal class MobileDockVoice(
         }
         if (!unlocked()) return finish(null, ERROR_BACKGROUND)
         val local = turn.policy.localOnly
-        val cloud = route?.takeIf { !local }
-        if (!local && !cloud.canListen(phoneApproved)) return finish(null, ERROR_MODEL)
-        val useSenseVoice = local && SolSenseVoiceModelManager.isReady(app)
-        if (cloud == null && !useSenseVoice) {
-            val offline = recognizer.localAvailable()
-            if (local && !offline) return finish(null, ERROR_LOCAL)
-            if (!offline && !runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false)) {
-                return finish(null, SpeechRecognizer.ERROR_CLIENT)
-            }
+        val profile = voiceProfile()
+        val cloud = route?.takeIf { !local && relay == null }
+        fun routeCurrent() = when {
+            relay != null -> turn.policy.permitsCloud() && voiceProfile() == profile &&
+                offerSponsoredSpeech(app.realtimeVoicePrefs.state.value, app.ccSwitch.state.value, profile)
+            cloud != null -> cloud.recognizes && cloud.unchanged(voiceProfile())
+            else -> true
+        }
+        if (!routeCurrent()) return finish(null, ERROR_SETTINGS)
+        val device = cloud == null && relay == null
+        val useSenseVoice = device && SolSenseVoiceModelManager.isReady(app)
+        val offline = device && !useSenseVoice && recognizer.localAvailable()
+        if (!cloud.canListen(!local && phoneApproved, useSenseVoice || offline, relay != null)) {
+            return finish(null, if (local) ERROR_LOCAL else ERROR_MODEL)
+        }
+        if (device && !useSenseVoice) {
+            if (!offline && !recognizer.hasUsableSystemService()) return finish(null, ERROR_MODEL)
             turn.onStop = {
                 turn.scope.launch {
                     delay(3_000)
@@ -381,7 +392,6 @@ internal class MobileDockVoice(
             })
             return
         }
-        if (cloud != null && (!cloud.recognizes || !cloud.unchanged(voiceProfile()))) return finish(null, ERROR_MODEL)
         if (activeMic != null) return finish(null, SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
         val mic = DockMic { finish(null, it) }
         activeMic = mic
@@ -394,8 +404,7 @@ internal class MobileDockVoice(
                     if (runCatching { app.startForegroundService(intent) }.getOrNull() == null ||
                         withTimeoutOrNull(4_000L) { mic.ready.await() } != true) throw VoiceFailure(ERROR_BACKGROUND)
                     if (!live(turn) || !unlocked()) throw VoiceFailure(ERROR_BACKGROUND)
-                    if (!turn.policy.current()) throw VoiceFailure(ERROR_SETTINGS)
-                    if (cloud?.unchanged(voiceProfile()) == false) throw VoiceFailure(ERROR_MODEL)
+                    if (!turn.policy.current() || !routeCurrent()) throw VoiceFailure(ERROR_SETTINGS)
                     withContext(Dispatchers.IO) { record(turn.stop) }
                 } finally {
                     mic.close()
@@ -410,11 +419,11 @@ internal class MobileDockVoice(
                         }
                     }
                 } else {
-                    if (cloud == null || !cloud.unchanged(voiceProfile())) throw VoiceFailure(ERROR_MODEL)
                     withTimeoutOrNull(18_000L) { withContext(Dispatchers.IO) {
                         val wav = encodePcm16ToWav(pcm)
-                        if (!turn.policy.permitsCloud()) throw VoiceFailure(ERROR_SETTINGS)
-                        cloud.transcribe(wav) ?: ""
+                        ensureActive()
+                        if (!turn.policy.permitsCloud() || !routeCurrent()) throw VoiceFailure(ERROR_SETTINGS)
+                        if (relay != null) relay.transcribe(wav) else checkNotNull(cloud).transcribe(wav) ?: ""
                     } } ?: throw VoiceFailure(SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
                 }
             } catch (e: CancellationException) {
@@ -424,14 +433,14 @@ internal class MobileDockVoice(
                     is VoiceFailure -> e.code
                     is SecurityException -> ERROR_BACKGROUND
                     is IOException -> SpeechRecognizer.ERROR_NETWORK
-                    else -> SpeechRecognizer.ERROR_AUDIO
+                    else -> if (relay != null) ERROR_MODEL else SpeechRecognizer.ERROR_AUDIO
                 }
                 finish(null, error)
                 return@launch
             }
             when {
                 !unlocked() -> finish(null, ERROR_BACKGROUND)
-                cloud?.unchanged(voiceProfile()) == false -> finish(null, ERROR_MODEL)
+                !routeCurrent() -> finish(null, ERROR_SETTINGS)
                 else -> finish(text, 0)
             }
         }
@@ -507,7 +516,7 @@ internal class MobileDockVoice(
                 delay(12_000L + text.length * 750L)
                 finish(false)
             }
-            val reader = SpokenReader(app, offlineReader || turn.policy.localOnly)
+            val reader = SpokenReader(app, offlineReader || turn.policy.localOnly || sponsored != null)
             turn.reader = reader
             reader.speak(text, language, ::finish)
         }

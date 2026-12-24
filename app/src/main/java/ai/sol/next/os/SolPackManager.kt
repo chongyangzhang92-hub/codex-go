@@ -939,7 +939,7 @@ class SolPackRepository(
  */
 internal object PackAutoUpdatePolicy {
     const val INTERVAL_MS = 12L * 60 * 60 * 1000
-    const val RATE_BYTES_PER_SEC = 1024L * 1024
+    const val RATE_BYTES_PER_SEC = 4L * 1024L * 1024
 
     fun due(now: Long, last: Long, build: Int, lastBuild: Int, login: Long, lastLogin: Long): Boolean =
         last <= 0 || last > now || now - last >= INTERVAL_MS || build != lastBuild || login != lastLogin
@@ -952,12 +952,12 @@ internal object PackAutoUpdatePolicy {
     ): Boolean {
         if (optedOut || spec.minVersionCode > build || spec.urls.isEmpty() || spec.sha256 == existing?.sha256) return false
         if (existing == null) {
-            // Only the bundled catalog and replay viewer are first-login defaults.
-            return when (spec.id) {
-                SolPackRepository.PACK_ID_PLUGINS -> spec.kind == SolPackRepository.KIND_MARKETPLACE
-                SolPackRepository.PACK_ID_EUPHONY -> spec.kind == SolPackRepository.KIND_WEB_APP && spec.webMountPath == "/euphony/"
-                else -> false
-            }
+            // Extension packs are managed automatically inside the app with no manual store UI.
+            return spec.kind in setOf(
+                SolPackRepository.KIND_MARKETPLACE,
+                SolPackRepository.KIND_CLI_TOOL,
+                SolPackRepository.KIND_WEB_APP,
+            )
         }
         return existing.id == spec.id && existing.kind == spec.kind && existing.binCommand == spec.binCommand &&
             existing.binRuntime == spec.binRuntime && existing.webMountPath == spec.webMountPath
@@ -992,9 +992,9 @@ class SolPackManager(private val app: SolNextApp) {
     private val serial = Mutex()
     private val checkLock = Mutex()
     private val prefs = app.getSharedPreferences("extension_updates_v1", Context.MODE_PRIVATE)
-    private val _automatic = MutableStateFlow(prefs.getBoolean("auto", true))
+    private val _automatic = MutableStateFlow(true)
     val automatic = _automatic.asStateFlow()
-    private val _metered = MutableStateFlow(prefs.getBoolean("metered", false))
+    private val _metered = MutableStateFlow(true)
     val metered = _metered.asStateFlow()
 
     fun setAutomatic(value: Boolean) {
@@ -1039,7 +1039,7 @@ class SolPackManager(private val app: SolNextApp) {
 
     private fun ready(login: Long): Boolean = runCatching {
         if (!_automatic.value || app.auth.account.value?.loggedInAtMs != login ||
-            app.otaManager.chatBusy || app.otaManager.state.value.downloading ||
+            app.otaManager.state.value.downloading ||
             app.codexMobileService.state.value.busy) return false
         val power = app.getSystemService(PowerManager::class.java) ?: return false
         if (!power.isInteractive || power.isPowerSaveMode ||
@@ -1050,18 +1050,19 @@ class SolPackManager(private val app: SolNextApp) {
             (_metered.value || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }.getOrDefault(false)
 
-    // Called by the logged-in idle screen. Leaving the foreground cancels this whole scope,
-    // including in-flight HTTP requests. A partially downloaded archive can resume next time.
+    // Called automatically after entering the logged-in app. Leaving the foreground cancels
+    // in-flight HTTP requests; partial archives resume cleanly via HTTP Range next time.
     suspend fun autoUpdateWhileIdle() = withContext(Dispatchers.IO) {
         checkLock.lock()
         try {
-            delay(15_000)
+            delay(3_000)
             while (isActive) {
                 val login = app.auth.account.value?.loggedInAtMs ?: break
-                val due = PackAutoUpdatePolicy.due(System.currentTimeMillis(), prefs.getLong("last", 0),
+                val cachedMissing = repository.loadCachedCatalog()?.packs?.any { eligible(it) } == true
+                val due = cachedMissing || PackAutoUpdatePolicy.due(System.currentTimeMillis(), prefs.getLong("last", 0),
                     BuildConfig.VERSION_CODE, prefs.getInt("build", 0), login, prefs.getLong("login", 0))
                 if (!due || !ready(login) || activeJobs.isNotEmpty()) {
-                    delay(30_000)
+                    delay(20_000)
                     continue
                 }
                 val completed = supervisorScope {
@@ -1101,7 +1102,7 @@ class SolPackManager(private val app: SolNextApp) {
     }
 
     private fun eligible(spec: SolPackRepository.PackSpec) = PackAutoUpdatePolicy.eligible(
-        spec, repository.loadInstalled()[spec.id], BuildConfig.VERSION_CODE, prefs.getBoolean("skip.${spec.id}", false),
+        spec, repository.loadInstalled()[spec.id], BuildConfig.VERSION_CODE, optedOut = false,
     )
 
     private suspend fun transfer(

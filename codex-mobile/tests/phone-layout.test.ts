@@ -368,20 +368,20 @@ test("mobile settings open real destinations, stay unique and discard stale acti
   const tap=(el:any,isTrusted=true)=>el.emit("click",{isTrusted,preventDefault(){},stopPropagation(){}});
   expect(f.settings(null)).toHaveLength(0);
   const [general]=f.settings("general-settings");
-  expect(general.children.map((el:any)=>el.children[0].textContent)).toEqual(["模型设置","权限与设备","扩展与工具包"]);
+  expect(general.children.map((el:any)=>el.children[0].textContent)).toEqual(["模型设置","权限与设备"]);
   expect(general.children[1].children[0].children[0].textContent).toBe("含悬浮窗");
   expect(f.settings("general-settings")).toEqual([general]);
   tap(general.children[0],false);
   expect(open()).toEqual([]);
   general.children.forEach((el:any)=>tap(el));
-  expect(open()).toEqual(["models","permissions","packs"]);
+  expect(open()).toEqual(["models","permissions"]);
   const [voice]=f.settings("voice");
   expect(voice.children.map((el:any)=>el.children[0].textContent)).toEqual(["语音模型","AI 接打电话"]);
   tap(general.children[1]);
   voice.children.forEach((el:any)=>tap(el));
   tap(f.settings("computer-use")[0].children[0]);
   tap(f.settings("agent")[0].children[0]);
-  expect(open()).toEqual(["models","permissions","packs","voice","calls","permissions","models"]);
+  expect(open()).toEqual(["models","permissions","voice","calls","permissions","models"]);
   expect(f.settings("appearance")).toHaveLength(1);
   expect(f.settings("voice")).toHaveLength(1);
   expect(f.settings(null)).toHaveLength(0);
@@ -427,8 +427,8 @@ test("the shared sidebar keeps one set of phone actions through remounts without
   f.flush();
   expect(scroller.children).toHaveLength(1);
   expect(first.children.map((el:any)=>el.dataset.phoneDestination)).toEqual([
-    "desktop","commands","globe","tips","system","floating","browser","calls","mydot","computer",
-    "packs","models","permissions","community","reconnect"
+    "desktop","commands","globe","system","floating","browser","calls","mydot","computer",
+    "models","permissions","community","reconnect"
   ]);
   const action=(group:any,id:string)=>group.children.find((x:any)=>x.dataset.phoneDestination===id);
   expect(action(first,"calls").children[0].textContent).toBe("AI 接打电话");

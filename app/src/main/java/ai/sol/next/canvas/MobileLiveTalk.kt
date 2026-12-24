@@ -136,7 +136,7 @@ internal class MobileLiveTalk(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val policy = MobileVoicePolicy(app)
     private val recognizer = SpokenRecognizer(app)
-    private val speaker = MobileDockVoice(app, onlyDevice = policy.localOnly)
+    private val speaker = MobileDockVoice(app, sponsored = if (policy.localOnly) null else sponsored, onlyDevice = policy.localOnly)
     private val voiceBars = SolVoiceBars()
     private var spectrum: SolVoiceSpectrum? = null
     private var senseVoice: SolSenseVoiceOnDeviceEngine? = null
@@ -207,13 +207,14 @@ internal class MobileLiveTalk(
                 }
             }
             route!=null -> scope.launch { record(route, null, useSenseVoice = false) }
-            chatPath == SpeechPath.SPONSORED && sponsored != null -> scope.launch { record(null, null) }
+            sponsored != null && (chatPath == null || chatPath == SpeechPath.SPONSORED) -> scope.launch { record(null, null) }
             phoneApproved && freeCloud -> {
                 scope.launch(Dispatchers.IO) { if (policy.permitsCloud()) runCatching { SolFreeCloudVoice.warmConnection() } }
                 scope.launch { record(null, null, useSenseVoice = false, useFreeCloud = true) }
             }
-            phoneApproved && localSenseVoice -> scope.launch { record(null, null, useSenseVoice = true) }
+            localSenseVoice -> scope.launch { record(null, null, useSenseVoice = true) }
             phoneApproved -> phoneTurn()
+            recognizer.localAvailable() -> phoneTurn()
             else -> finish("请先选择手机语音或配置语音模型")
         }
     }
@@ -321,7 +322,8 @@ internal class MobileLiveTalk(
 
     private suspend fun record(route:DockVoiceRoute?, socket:MobileRealtimeWire?, useSenseVoice:Boolean = false, useFreeCloud:Boolean = false) {
         if (!usable() || activeMic!=null) return finish("麦克风不可用")
-        val useSponsor = !useSenseVoice && policy.permitsCloud() && sponsored != null && chatPath == SpeechPath.SPONSORED
+        val useSponsor = !useSenseVoice && policy.permitsCloud() && sponsored != null &&
+            (chatPath == null || chatPath == SpeechPath.SPONSORED)
         val token=DockMic(true) { finish("已结束语音") }
         activeMic=token
         mic=token
@@ -334,8 +336,8 @@ internal class MobileLiveTalk(
             onInfo(
                 when {
                     socket != null -> "实时语音已连接"
-                    useSponsor -> "DeepSeek 免费语音 · 正在听"
-                    useFreeCloud -> "正在听 · 免费云端语音（免 Key）"
+                    useSponsor -> "正在听 · 请直接开口"
+                    useFreeCloud -> "正在听 · 请直接开口"
                     useSenseVoice -> "正在听 · 离线 SenseVoice（免官方账号）"
                     else -> "正在听 · 说完即识别"
                 },
@@ -368,7 +370,7 @@ internal class MobileLiveTalk(
                         catch (ex: CancellationException) { throw ex }
                         catch (error: Exception) {
                             if (error is SpeechServiceError && error.status == 401)
-                                return@launch finish("登录已过期，请重新登录后使用免费语音")
+                                return@launch finish("登录已过期，请重新登录后使用语音")
                             if (SolSenseVoiceModelManager.isReady(app)) {
                                 val engine = localEngine ?: senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
                                 withContext(Dispatchers.Default) {
@@ -381,9 +383,9 @@ internal class MobileLiveTalk(
                                 captureJob.cancel()
                                 break
                             } else return@launch finish(when ((error as? SpeechServiceError)?.status) {
-                                429 -> "免费语音已达到使用限制，请稍后重试或选择本地语音"
+                                429 -> "语音服务繁忙，请稍后重试或切换本地语音"
                                 413, 422 -> "录音过长或无法识别，请缩短后重试"
-                                else -> "免费语音连接中断，请检查网络后重试或选择本地语音"
+                                else -> "语音连接中断，请检查网络后重试或切换本地语音"
                             })
                         }
                         if (!usable()) return@launch finish("")
@@ -422,7 +424,7 @@ internal class MobileLiveTalk(
                             captureJob.cancel()
                             break
                         } else {
-                            onInfo("正在听 · 免费云端语音（说「结束语音」关闭）")
+                            onInfo("正在听 · 说「结束语音」关闭")
                         }
                     }
                 } else if (useSenseVoice) launch {
@@ -459,8 +461,8 @@ internal class MobileLiveTalk(
         } catch(e:CancellationException) { throw e }
           catch(_:Exception) { finish("语音输入已中断，请检查网络、模型或麦克风") }
         finally { token.close() }
-        if (fallbackToPhone && usable() && phoneApproved) {
-            onInfo(if (chatPath != null) "已切换到离线语音，请重新说一遍" else "网络暂不可用，已自动切换系统语音识别…")
+        if (fallbackToPhone && usable() && (phoneApproved || recognizer.localAvailable())) {
+            onInfo(if (chatPath != null || !phoneApproved) "已切换到离线语音，请重新说一遍" else "网络暂不可用，已自动切换系统语音识别…")
             phoneTurn()
         }
     }

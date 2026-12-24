@@ -61,9 +61,9 @@ internal object WirelessPairingGuide {
             "Paired. Connecting to the virtual screen helper…",
         ),
         LOCAL_ONLINE(
-            "本机助手在线，当前虚拟屏可继续使用。无线调试恢复后可用于重新连接。",
-            "本機助手在線，目前的虛擬螢幕可繼續使用。無線偵錯恢復後可用於重新連線。",
-            "The local helper is online. You can keep using the virtual screen. Wireless debugging is only needed for a wireless reconnect.",
+            "Wi-Fi 已断开，本机助手继续保持在线，虚拟屏不受影响。",
+            "Wi-Fi 已中斷，本機助手繼續保持在線，虛擬螢幕不受影響。",
+            "Wi-Fi is off, and the local helper stays online. Virtual screens remain active.",
         ),
         OPEN_WIFI("连接 Wi-Fi", "連上 Wi-Fi", "Wi-Fi settings"),
         OPEN_WIRELESS("开启无线调试", "開啟無線偵錯", "Wireless settings"),

@@ -28,6 +28,17 @@ class MobileDockVoiceTest {
         assertTrue(DockVoiceRoute.from(profile).canListen(phoneApproved = false))
     }
 
+    @Test fun relayAndOnDeviceReadinessDoNotImplyPhoneApproval() {
+        val missing = DockVoiceRoute.from(null)
+        assertTrue(missing.canListen(phoneApproved = false, relayReady = true))
+        assertTrue(missing.canListen(phoneApproved = false, onDeviceReady = true))
+        assertFalse(missing.canListen(phoneApproved = false, onDeviceReady = false, relayReady = false))
+        for (message in listOf(MobileDockVoice.DOWNLOAD_ASR, MobileDockVoice.DOWNLOAD_TTS)) {
+            assertTrue(message.contains("暂不可用"))
+            assertFalse(listOf("下载", "本地", "免费", "手机语音").any(message::contains))
+        }
+    }
+
     @Test fun noVoiceSlotOrAmbiguousCapabilityCannotChooseAnEngine() {
         assertNull(DockVoiceRoute.from(null))
         for (model in listOf("", "   ", "deepseek-flash", "whisper-1-chat", "unknown-tts", "tts-1/preview")) {
@@ -53,6 +64,13 @@ class MobileDockVoiceTest {
         assertFalse(route.unchanged(profile.copy(apiKey = "replacement")))
         assertFalse(route.unchanged(profile.copy(baseUrl = "https://other.test")))
         assertFalse(route.unchanged(profile.copy(voiceModel = "whisper-1")))
+    }
+
+    @Test fun microphonePermissionIsNotTransferredToANewVoiceProfile() {
+        val request = DockVoiceRequest(DockVoiceMode.DICTATE, 1, 2, 0, 4, profile)
+        assertTrue(request.current(DockState(), 1, 2, 0, 4, profile))
+        assertFalse(request.current(DockState(), 1, 2, 0, 4, null))
+        assertFalse(request.current(DockState(), 1, 2, 0, 4, profile.copy(baseUrl = "https://other.test")))
     }
 
     @Test fun modelCapabilitiesAreSeparateAndDoNotSubstituteChatOrDefaultModels() {

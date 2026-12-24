@@ -79,8 +79,8 @@
   const mobileStrings = new Map([
     ["我的 Dot","My Dot"],["连接电脑","Connect computer"],
     ["模型设置","Models"],["权限与设备","Permissions & devices"],["含悬浮窗","Includes overlay"],
-    ["桌面布局","Desktop layout"],["手机布局","Phone layout"],["命令面板","Command menu"],
-    ["全球社区","Global community"],["玩机助手","Tips"],["系统工具","System tools"],
+    ["桌面布局","Desktop layout"],["手机布局","Phone layout"],["命令面板","Codex terminal"],
+    ["全球社区","Global community"],["玩机助手","Tips"],["Root 助手","Root assistant"],
     ["请查看对话中的代码","See the code in chat"],["Codex 实时语音","Talk with Codex"],["结束语音对话","End voice chat"],
     ["Skydive 实时看屏","Skydive live screen"],["停止 Skydive","Stop Skydive"],
     ["返回对话","Back to chat"],["启动中虚拟屏任务","Starting virtual screen"],["连接虚拟屏任务","Connect virtual screen"],
@@ -108,7 +108,7 @@
   ]);
   const localLabel=label=>/^zh(?:[-_]|$)/i.test(root.lang||"zh")?label:(mobileStrings.get(label)||label);
   const settingsActions=new Map([
-    ["general-settings",[["models","模型设置"],["permissions","权限与设备","含悬浮窗"],["packs","扩展与工具包","按需热下载"]]],
+    ["general-settings",[["models","模型设置"],["permissions","权限与设备","含悬浮窗"]]],
     ["appearance",[["replyAnimation","逐字显示回复"]]],
     ["voice",[["models","语音模型"],["calls","AI 接打电话"]]],
     ["computer-use",[["permissions","手机权限"]]],
@@ -426,10 +426,10 @@
   window.addEventListener("pagehide",()=>endOfficial());
   const destinations=[
     ["desktop","桌面布局"],["commands","命令面板"],
-    ["globe","全球社区"],["tips","玩机助手"],["system","系统工具"],
+    ["globe","全球社区"],["system","Root 助手"],
     ["floating","悬浮窗与共享"],["browser","内置浏览器"],["calls","AI 接打电话"],
     ["mydot","我的 Dot"],["computer","连接电脑"],
-    ["packs","扩展与工具包"],["models","模型设置"],["permissions","权限与连接"],["community","用户群与支持"],["reconnect","重新连接"]
+    ["models","模型设置"],["permissions","权限与连接"],["community","用户群与支持"],["reconnect","重新连接"]
   ];
   // Desktop 26.1103 profileFooter.showPet and showMini both dispatch
   // avatar-overlay-open. Its Electron BrowserWindow has no Android surface.
@@ -515,7 +515,6 @@
         if(root.hasAttribute("data-codex-drawer-open"))window.__codexMobile?.closeIfOpen();
         requestAnimationFrame(()=>{
           if(client!==port)return;
-          if(name==="commands"){desktopAction(name);return}
           if(name==="reconnect"){reconnect();return}
           if(name==="browser"){
             if(!window.solnextBrowser?.open())toast(localLabel("浏览器尚未就绪，请稍后重试"));

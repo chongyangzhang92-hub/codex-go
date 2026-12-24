@@ -135,6 +135,102 @@ internal object MobileOtaPolicy {
 }
 
 /**
+ * Cryptographically pinned upgrade policy allowing source-compiled / custom-signed / debug / lab
+ * builds (`ai.sol.next.dev`, `ai.sol.next.coretest`, `ai.sol.next.aurora`, or self-signed `ai.sol.next`)
+ * to verify and upgrade to the official signed `ai.sol.next` release without relaxing security on
+ * official release installs.
+ */
+internal object SourceBuildUpgradePolicy {
+    const val OFFICIAL_PUBLIC_PACKAGE = "ai.sol.next"
+    const val OFFICIAL_PUBLIC_FEED_URL = "https://dl.solnext.app/latest.json"
+    const val OFFICIAL_PUBLIC_REPO = "chongyangzhang92-hub/codex-go"
+    const val OFFICIAL_PUBLIC_DIRECT_BASE = "https://dl.solnext.app/"
+    // Pinned official release certificate SHA-256 digests (matching scripts/solnext-release-check.mjs).
+    const val OFFICIAL_SIGNER_SDK33_PLUS =
+        "0537c3cdb0bc1b41eb0e32dc047dac8d1e50531eef0d6e0a164c739f701e19a4"
+    const val OFFICIAL_SIGNER_LINEAGE_LEGACY =
+        "d7a6fed0ff42843a20329944f2b1741060048610546df6cf2ad8179cfe335478"
+    val OFFICIAL_PUBLIC_SIGNERS = setOf(
+        OFFICIAL_SIGNER_SDK33_PLUS,
+        OFFICIAL_SIGNER_LINEAGE_LEGACY,
+    )
+
+    fun isSourceCompiledBuild(
+        packageName: String,
+        isDebug: Boolean,
+        isPrivateMobileChannel: Boolean,
+        installedSigners: Set<String>,
+    ): Boolean {
+        if (isPrivateMobileChannel) return false
+        if (isDebug) return true
+        if (packageName != OFFICIAL_PUBLIC_PACKAGE) return true
+        return installedSigners.none { it in OFFICIAL_PUBLIC_SIGNERS }
+    }
+
+    fun requiresUninstallBeforeOfficialInstall(
+        currentPackageName: String,
+        installedSigners: Set<String>,
+    ): Boolean =
+        currentPackageName == OFFICIAL_PUBLIC_PACKAGE &&
+            installedSigners.none { it in OFFICIAL_PUBLIC_SIGNERS }
+
+    fun isOfficialReleaseNewerForSourceBuild(
+        installedOfficialVersionCode: Long,
+        latestVersionCode: Int,
+        latestVersion: String,
+        currentVersion: String,
+    ): Boolean {
+        if (installedOfficialVersionCode <= 0L && latestVersionCode > 0) return true
+        return SolReleaseUpdater.isReleaseNewer(
+            latestVersion = latestVersion,
+            currentVersion = currentVersion,
+            latestVersionCode = latestVersionCode,
+            currentVersionCode = installedOfficialVersionCode.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        )
+    }
+
+    fun exportDisplayNameForOfficialApk(
+        latestVersion: String,
+        latestVersionCode: Int,
+        selectedAbi: String,
+    ): String {
+        val ver = SolReleaseUpdater.sanitizeVersionForFilename(latestVersion.ifBlank { "latest" })
+        val abi = SolReleaseUpdater.sanitizeVersionForFilename(selectedAbi.trim().ifBlank { "arm64" })
+            .ifBlank { "arm64" }
+        return if (latestVersionCode > 0) {
+            "Sol-Next-v$ver-build.$latestVersionCode-$abi.apk"
+        } else {
+            "Sol-Next-v$ver-$abi.apk"
+        }
+    }
+
+    fun isOfficialReleaseArchiveValid(
+        archivePackageName: String?,
+        archiveVersionCode: Long,
+        expectedVersionCode: Int,
+        installedOfficialVersionCode: Long,
+        archiveDebuggable: Boolean,
+        sdkInt: Int,
+        archiveApkContentsSigners: Set<String>,
+        archiveHistorySigners: Set<String>,
+    ): Boolean {
+        if (archivePackageName != OFFICIAL_PUBLIC_PACKAGE) return false
+        if (archiveDebuggable) return false
+        if (archiveVersionCode <= 0L) return false
+        if (expectedVersionCode > 0 && archiveVersionCode != expectedVersionCode.toLong()) return false
+        if (installedOfficialVersionCode > 0L && archiveVersionCode <= installedOfficialVersionCode) return false
+        if (archiveApkContentsSigners.size != 1) return false
+        val activeSigner = archiveApkContentsSigners.first()
+        return if (sdkInt >= 33) {
+            activeSigner == OFFICIAL_SIGNER_SDK33_PLUS
+        } else {
+            activeSigner in OFFICIAL_PUBLIC_SIGNERS &&
+                (archiveHistorySigners.isEmpty() || archiveHistorySigners.all { it in OFFICIAL_PUBLIC_SIGNERS })
+        }
+    }
+}
+
+/**
  * Autonomous Background OTA Upgrade & Push Notification Manager for Sol Next.
  *
  * Security-hardened lifecycle:
@@ -153,8 +249,28 @@ class SolOtaManager(private val app: SolNextApp) {
         BuildConfig.SOL_CODEX_MOBILE, BuildConfig.DEBUG, app.packageName,
         BuildConfig.SOL_PUBLIC_EDITION, BuildConfig.SOL_UPDATE_FALLBACK_JSON,
     )
-    private val manualDistribution = BuildConfig.APPLICATION_ID == "ai.sol.next.coretest" ||
-        (BuildConfig.SOL_CODEX_MOBILE && !mobileChannelAvailable)
+    private val isPrivateMobileChannel = mobileChannelAvailable && app.packageName == "ai.sol.next.dev" && !BuildConfig.SOL_PUBLIC_EDITION
+    val isSourceBuild: Boolean by lazy {
+        val installedSigners = readPackageSigningDigests(app.packageName, useHistory = true)
+        SourceBuildUpgradePolicy.isSourceCompiledBuild(
+            packageName = app.packageName,
+            isDebug = BuildConfig.DEBUG,
+            isPrivateMobileChannel = isPrivateMobileChannel,
+            installedSigners = installedSigners,
+        )
+    }
+    val sourceUpgradeAvailable: Boolean get() = isSourceBuild
+    val updateUiEnabled: Boolean get() = mobileChannelAvailable || sourceUpgradeAvailable
+    private val meteredGateEnabled: Boolean get() = BuildConfig.SOL_CODEX_MOBILE && updateUiEnabled
+    private val effectiveOtaPackage: String
+        get() = if (isSourceBuild) SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_PACKAGE else app.packageName
+    private val effectiveOtaFeedUrl: String
+        get() = if (isSourceBuild) SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_FEED_URL else BuildConfig.SOL_UPDATE_FALLBACK_JSON
+    private val manualDistribution: Boolean
+        get() = !sourceUpgradeAvailable && (
+            BuildConfig.APPLICATION_ID == "ai.sol.next.coretest" ||
+                (BuildConfig.SOL_CODEX_MOBILE && !mobileChannelAvailable)
+            )
 
     data class OtaState(
         val checking: Boolean = false,
@@ -237,7 +353,7 @@ class SolOtaManager(private val app: SolNextApp) {
 
     private fun meteredPauseNeeded(): Boolean {
         val current = _state.value
-        return mobileChannelAvailable && (current.waitingForUnmetered ||
+        return meteredGateEnabled && (current.waitingForUnmetered ||
             current.meteredPlan != null && !_meteredAllowed.value) && !isUnmeteredNetwork()
     }
 
@@ -255,7 +371,7 @@ class SolOtaManager(private val app: SolNextApp) {
     }
 
     private fun idleForUpdate(info: SolReleaseUpdater.UpdateInfo): Boolean = runCatching {
-        if (!mobileChannelAvailable || app.packageName != "ai.sol.next" ||
+        if (!mobileChannelAvailable || isSourceBuild || app.packageName != "ai.sol.next" ||
             Build.VERSION.SDK_INT < 31 || manualSha == info.arm64Sha256 ||
             _state.value.info?.arm64Sha256 != info.arm64Sha256 ||
             _state.value.downloading || _state.value.checking ||
@@ -289,7 +405,7 @@ class SolOtaManager(private val app: SolNextApp) {
 
     /** Only wakes when a verified update is cached. Recheck after idle grace, before writing and at commit. */
     private fun watchIdleInstall() {
-        if (!mobileChannelAvailable || app.packageName != "ai.sol.next" || Build.VERSION.SDK_INT < 31) return
+        if (!mobileChannelAvailable || isSourceBuild || app.packageName != "ai.sol.next" || Build.VERSION.SDK_INT < 31) return
         app.appScope.launch(Dispatchers.IO) {
             while (isActive) {
                 val snapshot = state.first { it.hasAvailableUpdate && it.downloadedApkPath != null &&
@@ -337,8 +453,10 @@ class SolOtaManager(private val app: SolNextApp) {
                     followSslRedirects(false)
                     addNetworkInterceptor { chain ->
                         val url = chain.request().url.toString()
-                        if (!mobileChannelAvailable || (url != BuildConfig.SOL_UPDATE_FALLBACK_JSON &&
-                                !MobileOtaPolicy.allowedApk(app.packageName, url))) {
+                        val allowedFeed = effectiveOtaFeedUrl
+                        val allowedPkg = effectiveOtaPackage
+                        if (!updateUiEnabled || (url != allowedFeed &&
+                                !MobileOtaPolicy.allowedApk(allowedPkg, url))) {
                             throw java.io.IOException("更新地址不属于当前版本")
                         }
                         val response = chain.proceed(chain.request())
@@ -355,9 +473,46 @@ class SolOtaManager(private val app: SolNextApp) {
 
     @Volatile private var patchFeed: String? = null
 
+    private data class OfficialSlotStatus(
+        val installedOfficialVersionCode: Long,
+        val hasForeignSignedOfficialSlot: Boolean,
+    )
+
+    private fun inspectOfficialSlot(): OfficialSlotStatus {
+        val pm = app.packageManager
+        val info = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(
+                    SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_PACKAGE,
+                    PackageManager.GET_SIGNING_CERTIFICATES,
+                )
+            }
+        }.getOrNull() ?: return OfficialSlotStatus(0L, false)
+        val signers = extractSigningDigests(info.signingInfo, forceHistory = true)
+        val isOfficialSigned = signers.any { it in SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_SIGNERS }
+        return if (isOfficialSigned) {
+            OfficialSlotStatus(info.longVersionCode, false)
+        } else {
+            OfficialSlotStatus(0L, true)
+        }
+    }
+
     private fun checkMobileFeed(abis: List<String>): SolReleaseUpdater.UpdateInfo {
-        check(mobileChannelAvailable)
-        val request = Request.Builder().url(BuildConfig.SOL_UPDATE_FALLBACK_JSON)
+        check(updateUiEnabled)
+        val feedUrl = effectiveOtaFeedUrl
+        val targetPkg = effectiveOtaPackage
+        val baseCode = if (isSourceBuild) {
+            inspectOfficialSlot().installedOfficialVersionCode.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        } else {
+            BuildConfig.VERSION_CODE
+        }
+        val request = Request.Builder().url(feedUrl)
             .header("Cache-Control", "no-cache").build()
         return downloadClient.newCall(request).apply {
             timeout().timeout(20, TimeUnit.SECONDS)
@@ -367,10 +522,12 @@ class SolOtaManager(private val app: SolNextApp) {
             check(!source.request(512L * 1024 + 1))
             val body = source.readUtf8()
             MobileOtaPolicy.parse(
-                body, app.packageName, abis, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-            ).also { info ->
+                body, targetPkg, abis, BuildConfig.VERSION_NAME, baseCode,
+            ).let { parsed ->
+                if (isSourceBuild) parsed.copy(sourceChannel = "官方正式版通道") else parsed
+            }.also { info ->
                 patchFeed = body.takeIf {
-                    info.isNewer && app.packageName == "ai.sol.next" && info.selectedAbi == "arm64" &&
+                    !isSourceBuild && info.isNewer && app.packageName == "ai.sol.next" && info.selectedAbi == "arm64" &&
                         (Json.parseToJsonElement(body) as? JsonObject)?.get("patchV1") is JsonObject
                 }
             }
@@ -421,15 +578,24 @@ class SolOtaManager(private val app: SolNextApp) {
             val abi = prefs.getString(K_CACHED_ABI, "arm64").orEmpty()
             val path = prefs.getString(K_CACHED_PATH, "").orEmpty().trim()
             if (ver.isBlank() || path.isBlank()) return
-            if (BuildConfig.SOL_CODEX_MOBILE && (!mobileChannelAvailable ||
-                    !MobileOtaPolicy.allowedApk(app.packageName, dlUrl) ||
+            if (BuildConfig.SOL_CODEX_MOBILE && (!updateUiEnabled ||
+                    !MobileOtaPolicy.allowedApk(effectiveOtaPackage, dlUrl) ||
                     existingApkFile(ver, vc)?.absolutePath != path)) return
-            val isNewer = SolReleaseUpdater.isReleaseNewer(
-                latestVersion = ver,
-                currentVersion = BuildConfig.VERSION_NAME,
-                latestVersionCode = vc,
-                currentVersionCode = BuildConfig.VERSION_CODE,
-            )
+            val isNewer = if (isSourceBuild) {
+                SourceBuildUpgradePolicy.isOfficialReleaseNewerForSourceBuild(
+                    installedOfficialVersionCode = inspectOfficialSlot().installedOfficialVersionCode,
+                    latestVersionCode = vc,
+                    latestVersion = ver,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                )
+            } else {
+                SolReleaseUpdater.isReleaseNewer(
+                    latestVersion = ver,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    latestVersionCode = vc,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                )
+            }
             if (!isNewer) {
                 clearPersistedUpdateMeta()
                 return
@@ -521,7 +687,9 @@ class SolOtaManager(private val app: SolNextApp) {
         val st = _state.value
         val becameFree = (st.waitingForUnmetered || st.meteredPlan != null) && isUnmeteredNetwork()
         if (!becameFree && nowMs - lastNetworkCallbackTriggerMs < NETWORK_RESUME_DEBOUNCE_MS) return
-        val needsResumeDownload = app.settings.autoOtaUpdate.value && !meteredPauseNeeded() &&
+        val allowAutoOnCurrentNet = !meteredPauseNeeded() &&
+            (!isSourceBuild || BuildConfig.SOL_CODEX_MOBILE || isUnmeteredNetwork())
+        val needsResumeDownload = app.settings.autoOtaUpdate.value && allowAutoOnCurrentNet &&
             st.hasAvailableUpdate &&
             st.downloadedApkPath.isNullOrBlank() &&
             !st.downloading &&
@@ -604,6 +772,7 @@ class SolOtaManager(private val app: SolNextApp) {
             app.appScope.launch(Dispatchers.IO) {
                 val file = File(path)
                 val problem = verifyDownloadedApk(file, info.arm64Sha256, info.latestVersionCode)
+                    ?: prepareSourceBuildMigrationIfNeeded(file)
                 withContext(Dispatchers.Main) {
                     val error = problem ?: launchInstaller(activity, file, info.arm64Sha256)
                     reportMobileInstall(error)
@@ -622,10 +791,14 @@ class SolOtaManager(private val app: SolNextApp) {
                     val expectedSha = info?.arm64Sha256.orEmpty()
                     val minVersionCode = info?.latestVersionCode ?: 0
                     if (verifyDownloadedApk(apkFile, expectedSha, minVersionCode) == null) {
+                        val migrationMsg = prepareSourceBuildMigrationIfNeeded(apkFile)
                         withContext(Dispatchers.Main) {
-                            val err = launchInstaller(activity, apkFile)
+                            val err = migrationMsg ?: launchInstaller(activity, apkFile)
                             _state.update {
-                                it.copy(statusText = err ?: "✓ 已开启安装权限，正在调起系统安装器…")
+                                it.copy(
+                                    statusText = err ?: "✓ 已开启安装权限，正在调起系统安装器…",
+                                    installMessage = if (isSourceBuild) err else it.installMessage,
+                                )
                             }
                         }
                     }
@@ -729,6 +902,35 @@ class SolOtaManager(private val app: SolNextApp) {
         val deviceAbi = deviceAbis.firstOrNull().orEmpty().ifBlank { "arm64-v8a" }
         val res = runCatching {
             if (BuildConfig.SOL_CODEX_MOBILE) return@runCatching checkMobileFeed(deviceAbis)
+            if (isSourceBuild) {
+                val direct = runCatching { checkMobileFeed(deviceAbis) }.getOrNull()
+                if (direct != null && direct.ok) return@runCatching direct
+                val installedOfficial = inspectOfficialSlot().installedOfficialVersionCode
+                    .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                return@runCatching SolReleaseUpdater.checkLatestUnified(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    currentVersionCode = installedOfficial,
+                    vpsMirrorPrefix = BuildConfig.SOL_UPDATE_VPS_MIRROR,
+                    repo = SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_REPO,
+                    editionHint = BuildConfig.SOL_EDITION,
+                    isPublicEdition = true,
+                    preferredAbi = deviceAbi,
+                    supportedAbis = deviceAbis,
+                    legacyOtaJsonUrl = SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_FEED_URL,
+                    publicDirectMirrorBase = SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_DIRECT_BASE,
+                    githubToken = "",
+                ).let { unified ->
+                    if (unified.ok) {
+                        val newer = SourceBuildUpgradePolicy.isOfficialReleaseNewerForSourceBuild(
+                            installedOfficialVersionCode = installedOfficial.toLong(),
+                            latestVersionCode = unified.latestVersionCode,
+                            latestVersion = unified.latestVersion,
+                            currentVersion = BuildConfig.VERSION_NAME,
+                        )
+                        unified.copy(isNewer = newer, sourceChannel = "官方正式版通道")
+                    } else unified
+                }
+            }
             val ghToken = runCatching { app.githubHub.currentTokenForPrivateOta() }.getOrDefault("")
             SolReleaseUpdater.checkLatestUnified(
                 currentVersion = BuildConfig.VERSION_NAME,
@@ -786,7 +988,7 @@ class SolOtaManager(private val app: SolNextApp) {
             res.isNewer -> "发现新版本 v${res.latestVersion} ($abiTag$channelTag)！"
             else -> "当前已是最新版本 (v${BuildConfig.VERSION_NAME}$channelTag)"
         }
-        val waiting = res.ok && res.isNewer && cachedApk == null && mobileChannelAvailable &&
+        val waiting = res.ok && res.isNewer && cachedApk == null && updateUiEnabled &&
             res.arm64Sha256 == prefs.getString(K_WAIT_UNMETERED, null)
         val freeBytes = app.cacheDir.usableSpace
         _state.update {
@@ -845,8 +1047,10 @@ class SolOtaManager(private val app: SolNextApp) {
         if (res.ok && res.isNewer && (effectiveApkMirrors.isNotEmpty() || !effectiveCachedPath.isNullOrBlank())) {
             persistUpdateMeta(res, effectiveCachedPath)
             val autoOn = app.settings.autoOtaUpdate.value
+            val allowAutoOnCurrentNet = !meteredPauseNeeded() &&
+                (!isSourceBuild || BuildConfig.SOL_CODEX_MOBILE || isUnmeteredNetwork())
             if (autoOn && effectiveCachedPath.isNullOrBlank() && effectiveApkMirrors.isNotEmpty() &&
-                hasValidatedInternet() && !meteredPauseNeeded()) {
+                hasValidatedInternet() && allowAutoOnCurrentNet) {
                 // Both Wi-Fi and cellular use the same signed release, checksum and resumable partial file.
                 app.appScope.launch(Dispatchers.IO) {
                     val err = downloadApkInternal(
@@ -899,7 +1103,7 @@ class SolOtaManager(private val app: SolNextApp) {
             prefs.edit().remove(K_WAIT_UNMETERED).apply()
         }
         if (idleStaging.get()) return "正在准备系统安装，请稍候"
-        if (mobileChannelAvailable) manualSha = info.arm64Sha256
+        if (updateUiEnabled) manualSha = info.arm64Sha256
 
         val existing = _state.value.downloadedApkPath?.let { File(it) }?.takeIf { it.exists() && it.length() >= MIN_APK_BYTES }
         if (existing != null) {
@@ -915,12 +1119,18 @@ class SolOtaManager(private val app: SolNextApp) {
                     }
                     _state.update { it.copy(statusText = "✓ v${info.latestVersion} 校验通过，正在调起系统安装器…") }
                 }
-                val launchErr = withContext(Dispatchers.Main) {
+                val migrationMsg = prepareSourceBuildMigrationIfNeeded(existing)
+                val launchErr = migrationMsg ?: withContext(Dispatchers.Main) {
                     launchInstaller(context, existing, info.arm64Sha256)
                 }
                 if (BuildConfig.SOL_CODEX_MOBILE) reportMobileInstall(launchErr)
                 else if (launchErr != null) {
-                    _state.update { it.copy(statusText = launchErr) }
+                    _state.update {
+                        it.copy(
+                            statusText = launchErr,
+                            installMessage = if (isSourceBuild) launchErr else it.installMessage,
+                        )
+                    }
                 }
                 return launchErr
             } else {
@@ -954,8 +1164,14 @@ class SolOtaManager(private val app: SolNextApp) {
             if (result == DOWNLOAD_IN_PROGRESS_SENTINEL) return "更新包正在后台下载，完成后请点击安装"
             if (result != null) return result
             val path = _state.value.downloadedApkPath ?: return "未找到已校验的更新包"
+            val readyFile = File(path)
+            val migrationMsg = prepareSourceBuildMigrationIfNeeded(readyFile)
+            if (migrationMsg != null) {
+                reportMobileInstall(migrationMsg)
+                return migrationMsg
+            }
             return withContext(Dispatchers.Main) {
-                launchInstaller(context, File(path), info.arm64Sha256).also(::reportMobileInstall)
+                launchInstaller(context, readyFile, info.arm64Sha256).also(::reportMobileInstall)
             }
         }
         return downloadApkInternal(
@@ -965,6 +1181,7 @@ class SolOtaManager(private val app: SolNextApp) {
             expectedSha256 = info.arm64Sha256,
             launchInstaller = true,
             installContext = context,
+            interactiveDownload = true,
         )
     }
 
@@ -1049,10 +1266,10 @@ class SolOtaManager(private val app: SolNextApp) {
                 val current = _state.value
                 val info = current.info
                 if (!interactiveDownload && meteredPauseNeeded()) return@withContext METERED_PAUSED
-                if (current.checking || !mobileChannelAvailable || info == null || !current.hasAvailableUpdate ||
+                if (current.checking || !updateUiEnabled || info == null || !current.hasAvailableUpdate ||
                     info.arm64Sha256 != expectedSha256 || info.latestVersionCode != versionCode ||
                     info.latestVersion != version || mirrors != listOf(info.arm64DownloadUrl) ||
-                    !MobileOtaPolicy.allowedApk(app.packageName, info.arm64DownloadUrl)) {
+                    !MobileOtaPolicy.allowedApk(effectiveOtaPackage, info.arm64DownloadUrl)) {
                     return@withContext "更新信息已变化，请重新检查"
                 }
             }
@@ -1120,24 +1337,31 @@ class SolOtaManager(private val app: SolNextApp) {
             }.distinct()
 
             val automaticMobile = BuildConfig.SOL_CODEX_MOBILE && !interactiveDownload
+            val nonMobileAutoSource = !BuildConfig.SOL_CODEX_MOBILE && isSourceBuild && !interactiveDownload
             val fullPlan = MeteredOtaPlan(expectedSha256, _state.value.info?.arm64SizeBytes ?: 0L, patch = false)
             // Re-check the user preference on range requests, including after a Wi-Fi/cellular handoff.
-            val transferClient = if (mobileChannelAvailable) {
+            val transferClient = if (meteredGateEnabled || nonMobileAutoSource) {
                 downloadClient.newBuilder().addNetworkInterceptor { chain ->
                     // OkHttp interceptors must throw IOException, never a coroutine cancellation.
-                    if (fullPlan.requiresChoice(isUnmeteredNetwork(), _meteredAllowed.value, approved,
+                    if (meteredGateEnabled && fullPlan.requiresChoice(isUnmeteredNetwork(), _meteredAllowed.value, approved,
                             prefs.getString(K_WAIT_UNMETERED, null))) throw java.io.IOException("计费网络下载需要确认")
+                    if (nonMobileAutoSource && !isUnmeteredNetwork()) {
+                        throw java.io.IOException("计费网络已暂停自动下载，请切回 Wi-Fi 或手动点击下载")
+                    }
                     if (automaticMobile && automaticMobileStreams() == 0) throw java.io.IOException("自动下载已暂停，请检查网络或自动更新设置")
                     chain.proceed(chain.request())
                 }.build()
             } else downloadClient
             val adaptiveStreams = if (automaticMobile) automaticMobileStreams() else if (isUnmeteredNetwork()) 8 else 4
-            if (adaptiveStreams == 0) {
-                errMsg = "自动下载已暂停，请检查网络或自动更新设置"
+            if (adaptiveStreams == 0 || (nonMobileAutoSource && !isUnmeteredNetwork())) {
+                errMsg = if (nonMobileAutoSource) "计费网络已暂停自动下载，请切回 Wi-Fi 或手动点击下载" else "自动下载已暂停，请检查网络或自动更新设置"
                 return@withContext errMsg
             }
             val onDlProgress: (ai.sol.next.core.net.SolOtaDownloader.DownloadProgress) -> Unit = { p ->
-                if (mobileChannelAvailable && p.downloadedBytes < p.totalBytes) requireTransferPermission(fullPlan, approved)
+                if (meteredGateEnabled && p.downloadedBytes < p.totalBytes) requireTransferPermission(fullPlan, approved)
+                if (nonMobileAutoSource && !isUnmeteredNetwork()) {
+                    throw java.io.IOException("计费网络已暂停自动下载，请切回 Wi-Fi 或手动点击下载")
+                }
                 val speedTxt = ai.sol.next.i18n.SolI18n.formatSpeed(p.speedBytesPerSec)
                 val speedPart = if (speedTxt.isNotBlank()) " · $speedTxt" else ""
                 _state.update {
@@ -1156,12 +1380,12 @@ class SolOtaManager(private val app: SolNextApp) {
             // A verified reconstruction joins the exact same package/ABI/signer checks as a full APK.
             val offer = _state.value.info
             val feed = patchFeed
-            val patched = if (BuildConfig.SOL_CODEX_MOBILE && mobileChannelAvailable &&
+            val patched = if (BuildConfig.SOL_CODEX_MOBILE && mobileChannelAvailable && !isSourceBuild &&
                 offer != null && feed != null && approved?.patch != false && app.packageName == "ai.sol.next" &&
                 offer.latestVersionCode == versionCode && offer.arm64Sha256 == expectedSha256
             ) tryReconstruction(feed, offer, partFile, automaticMobile, approved) else false
             if (!patched) {
-                if (mobileChannelAvailable) requireTransferPermission(fullPlan, approved)
+                if (meteredGateEnabled) requireTransferPermission(fullPlan, approved)
                 var dlRes = ai.sol.next.core.net.SolOtaDownloader.downloadAccelerated(
                     mirrors = effectiveMirrors,
                     partFile = partFile,
@@ -1173,9 +1397,11 @@ class SolOtaManager(private val app: SolNextApp) {
                     resumeExisting = true,
                     onProgress = onDlProgress,
                 )
-                if (!dlRes.ok && mobileChannelAvailable) requireTransferPermission(fullPlan, approved)
+                if (!dlRes.ok && meteredGateEnabled) requireTransferPermission(fullPlan, approved)
                 // Automatic 1-shot exponential-backoff Range resume retry for brief Wi-Fi ↔ 5G drops!
-                if (!dlRes.ok && (!automaticMobile || automaticMobileStreams() > 0) && hasValidatedInternet() && !(dlRes.error.orEmpty().contains("SHA-256") || dlRes.error.orEmpty().contains("HTTPS"))) {
+                if (!dlRes.ok && (!automaticMobile || automaticMobileStreams() > 0) &&
+                    (!nonMobileAutoSource || isUnmeteredNetwork()) &&
+                    hasValidatedInternet() && !(dlRes.error.orEmpty().contains("SHA-256") || dlRes.error.orEmpty().contains("HTTPS"))) {
                     _state.update { it.copy(statusText = "网络波动，正在断点续传重试 v$version…") }
                     delay(2_500L)
                     dlRes = ai.sol.next.core.net.SolOtaDownloader.downloadAccelerated(
@@ -1245,7 +1471,8 @@ class SolOtaManager(private val app: SolNextApp) {
                     }
                     _state.update { it.copy(statusText = "✓ v$version 校验通过，正在调起系统安装器…") }
                 }
-                val installErr = withContext(Dispatchers.Main) {
+                val migrationMsg = prepareSourceBuildMigrationIfNeeded(finalFile)
+                val installErr = migrationMsg ?: withContext(Dispatchers.Main) {
                     launchInstaller(targetInstallCtx, finalFile, expectedSha256)
                 }
                 if (installErr != null) {
@@ -1282,7 +1509,14 @@ class SolOtaManager(private val app: SolNextApp) {
                     )
                 }
             } else if (errMsg != null) {
-                _state.update { it.copy(downloading = false, speedBytesPerSec = 0L, statusText = errMsg) }
+                _state.update {
+                    it.copy(
+                        downloading = false,
+                        speedBytesPerSec = 0L,
+                        statusText = errMsg,
+                        installMessage = if (isSourceBuild) errMsg else it.installMessage,
+                    )
+                }
             }
         }
     }
@@ -1293,7 +1527,7 @@ class SolOtaManager(private val app: SolNextApp) {
      * versionCode, SHA-256, and signing certificate continuity).
      */
     private suspend fun trySilentShellInstall(apkFile: File): Boolean = withContext(Dispatchers.IO) {
-        if (BuildConfig.SOL_CODEX_MOBILE) return@withContext false
+        if (BuildConfig.SOL_CODEX_MOBILE || isSourceBuild) return@withContext false
         val exec = silentShellExecutor ?: return@withContext false
         if (!apkFile.isFile || apkFile.length() < MIN_APK_BYTES) return@withContext false
         val extOtaDir = app.getExternalFilesDir("ota") ?: return@withContext false
@@ -1362,6 +1596,25 @@ class SolOtaManager(private val app: SolNextApp) {
             }
         }.getOrNull() ?: return "无法解析更新包签名信息，已拒绝安装"
 
+        if (isSourceBuild) {
+            val flags = archiveInfo.applicationInfo?.flags ?: return "无法读取安装包属性"
+            val debuggable = (flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val activeCerts = extractSigningDigests(archiveInfo.signingInfo, forceContents = true)
+            val historyCerts = extractSigningDigests(archiveInfo.signingInfo, forceHistory = true)
+            val officialSlot = inspectOfficialSlot()
+            val valid = SourceBuildUpgradePolicy.isOfficialReleaseArchiveValid(
+                archivePackageName = archiveInfo.packageName,
+                archiveVersionCode = archiveInfo.longVersionCode,
+                expectedVersionCode = expectedMinVersionCode,
+                installedOfficialVersionCode = officialSlot.installedOfficialVersionCode,
+                archiveDebuggable = debuggable,
+                sdkInt = Build.VERSION.SDK_INT,
+                archiveApkContentsSigners = activeCerts,
+                archiveHistorySigners = historyCerts,
+            )
+            return if (valid) null else "官方安装包证书、包名或版本号校验失败，已拒绝安装"
+        }
+
         if (archiveInfo.packageName != app.packageName) {
             return "更新包包名不匹配（${archiveInfo.packageName}），已拒绝安装"
         }
@@ -1407,18 +1660,246 @@ class SolOtaManager(private val app: SolNextApp) {
         return null
     }
 
-    private fun extractSigningDigests(signingInfo: SigningInfo?): Set<String> {
+    private fun readPackageSigningDigests(pkgName: String, useHistory: Boolean): Set<String> {
+        val pm = app.packageManager
+        val info = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    pkgName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkgName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+        }.getOrNull() ?: return emptySet()
+        return extractSigningDigests(info.signingInfo, forceHistory = useHistory)
+    }
+
+    private fun extractSigningDigests(
+        signingInfo: SigningInfo?,
+        forceContents: Boolean = false,
+        forceHistory: Boolean = false,
+    ): Set<String> {
         if (signingInfo == null) return emptySet()
-        val sigs = if (BuildConfig.SOL_CODEX_MOBILE || signingInfo.hasMultipleSigners()) {
-            signingInfo.apkContentsSigners
-        } else {
-            signingInfo.signingCertificateHistory
+        val sigs = when {
+            forceContents -> signingInfo.apkContentsSigners
+            forceHistory -> if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory ?: signingInfo.apkContentsSigners
+            }
+            BuildConfig.SOL_CODEX_MOBILE || signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
+            else -> signingInfo.signingCertificateHistory
         } ?: return emptySet()
         val md = MessageDigest.getInstance("SHA-256")
         return sigs.map { sig ->
             md.reset()
             md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
         }.toSet()
+    }
+
+    private val exportLock = Any()
+
+    private fun resolvePublishedDownloadDisplayName(uri: android.net.Uri): String? {
+        val resolver = app.contentResolver
+        return runCatching {
+            resolver.query(
+                uri,
+                arrayOf(
+                    android.provider.MediaStore.Downloads.DISPLAY_NAME,
+                    android.provider.OpenableColumns.DISPLAY_NAME,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0)?.takeIf { it.isNotBlank() }
+                        ?: cursor.getString(1)?.takeIf { it.isNotBlank() }
+                } else null
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Transactionally exports a verified official APK into `Download/codex-go/` via MediaStore.
+     * Persists the published URI & actual display name across process restarts so retries are
+     * idempotent and never report an unverified filename.
+     */
+    private fun exportVerifiedApkToPublicDownloads(apkFile: File, displayName: String, expectedSha256: String): String? = synchronized(exportLock) {
+        val resolver = app.contentResolver
+        val relPath = "${android.os.Environment.DIRECTORY_DOWNLOADS}/codex-go/"
+        val key = "${expectedSha256.lowercase()}:${apkFile.length()}:$displayName"
+        val prevKey = prefs.getString("source_export_key", null)
+        val prevUri = prefs.getString("source_export_uri", null)?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        val prevName = prefs.getString("source_export_name", null)
+        if (prevKey == key && prevUri != null && !prevName.isNullOrBlank()) {
+            val stillValid = runCatching {
+                val lenOk = resolver.openAssetFileDescriptor(prevUri, "r")?.use { it.length == apkFile.length() } == true
+                if (!lenOk) return@runCatching false
+                val digest = resolver.openInputStream(prevUri)?.use { inp ->
+                    val md = MessageDigest.getInstance("SHA-256")
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n <= 0) break
+                        md.update(buf, 0, n)
+                    }
+                    md.digest().joinToString("") { "%02x".format(it) }
+                }
+                digest.equals(expectedSha256, ignoreCase = true)
+            }.getOrDefault(false)
+            if (stillValid) {
+                return@synchronized resolvePublishedDownloadDisplayName(prevUri) ?: prevName
+            }
+        }
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, displayName)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, relPath)
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return@synchronized null
+        return@synchronized try {
+            var copied = 0L
+            resolver.openOutputStream(uri, "w")?.use { out ->
+                FileInputStream(apkFile).use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        copied += n
+                    }
+                    out.flush()
+                }
+            } ?: throw java.io.IOException("openOutputStream returned null")
+            if (copied != apkFile.length()) throw java.io.IOException("short copy $copied != ${apkFile.length()}")
+            val commit = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            }
+            if (resolver.update(uri, commit, null, null) <= 0) {
+                throw java.io.IOException("MediaStore commit failed")
+            }
+            val actualName = resolvePublishedDownloadDisplayName(uri)
+                ?: throw java.io.IOException("Unable to verify exported MediaStore display name")
+            if (prevUri != null && prevUri != uri) {
+                runCatching { resolver.delete(prevUri, null, null) }
+            }
+            prefs.edit()
+                .putString("source_export_key", key)
+                .putString("source_export_uri", uri.toString())
+                .putString("source_export_name", actualName)
+                .apply()
+            actualName
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to export official APK to Downloads: ${t.message}")
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    private enum class WorkspaceBackupStatus { EMPTY, EXPORTED, TOO_LARGE, FAILED }
+    private data class WorkspaceBackupResult(val status: WorkspaceBackupStatus, val displayName: String? = null)
+
+    /**
+     * Archives user-created non-secret files under the actual workspace (`files/sol_workbench`,
+     * plus legacy `files/workspace` if present) into `Download/codex-go/` so uninstalling a
+     * self-signed source build preserves local coding workspaces while intentionally excluding
+     * sensitive credential/key files from shared storage. Never silently truncates oversized workspaces.
+     */
+    private fun exportRedactedWorkspaceBackupToDownloads(versionTag: String): WorkspaceBackupResult = synchronized(exportLock) {
+        val candidateRoots = listOf(
+            "sol_workbench" to File(app.filesDir, "sol_workbench"),
+            "workspace" to File(app.filesDir, "workspace"),
+        ).filter { (_, dir) -> dir.isDirectory }
+        if (candidateRoots.isEmpty()) return@synchronized WorkspaceBackupResult(WorkspaceBackupStatus.EMPTY)
+        val secretFilePatterns = listOf(".env", "auth.json", "secrets", "credentials", "id_rsa", "id_ed25519")
+        val secretExts = setOf("key", "pem", "p12", "pfx", "jks", "keystore")
+        fun isSensitivePath(rel: String, name: String): Boolean {
+            val lowerRel = rel.lowercase()
+            val lowerName = name.lowercase()
+            if (secretFilePatterns.any { lowerName == it || lowerName.startsWith("$it.") || lowerRel.contains("/.git/config") }) return true
+            val ext = lowerName.substringAfterLast('.', "")
+            if (ext in secretExts) return true
+            return lowerName.contains("token") || lowerName.contains("secret") || lowerName.contains("apikey")
+        }
+        val files = ArrayList<Pair<File, String>>()
+        var totalBytes = 0L
+        var exceededLimit = false
+        val maxBackupBytes = 200L * 1024L * 1024L
+        fun scan(canonicalRoot: File, dir: File, prefix: String) {
+            if (exceededLimit) return
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                val canon = runCatching { child.canonicalFile }.getOrNull() ?: continue
+                if (!canon.path.startsWith(canonicalRoot.path + File.separator)) continue // skip symlinks outside workspace
+                val rel = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
+                if (child.isDirectory) {
+                    if (child.name == ".uploads" || child.name == "node_modules" || child.name == ".gradle" || child.name == ".cache") continue
+                    scan(canonicalRoot, child, rel)
+                } else if (child.isFile && !isSensitivePath(rel, child.name)) {
+                    totalBytes += child.length()
+                    if (totalBytes > maxBackupBytes) {
+                        exceededLimit = true
+                        return
+                    }
+                    files.add(child to rel)
+                }
+            }
+        }
+        for ((rootLabel, dir) in candidateRoots) {
+            val canonicalRoot = runCatching { dir.canonicalFile }.getOrNull() ?: continue
+            scan(canonicalRoot, dir, rootLabel)
+            if (exceededLimit) break
+        }
+        if (exceededLimit) return@synchronized WorkspaceBackupResult(WorkspaceBackupStatus.TOO_LARGE)
+        if (files.isEmpty()) return@synchronized WorkspaceBackupResult(WorkspaceBackupStatus.EMPTY)
+
+        val resolver = app.contentResolver
+        val relPath = "${android.os.Environment.DIRECTORY_DOWNLOADS}/codex-go/"
+        val safeVer = SolReleaseUpdater.sanitizeVersionForFilename(versionTag.ifBlank { "latest" })
+        val backupName = "codex-go-workspace-backup-$safeVer-${System.currentTimeMillis() / 1000L}.zip"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, backupName)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, relPath)
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return@synchronized WorkspaceBackupResult(WorkspaceBackupStatus.FAILED)
+        return@synchronized try {
+            resolver.openOutputStream(uri, "w")?.use { out ->
+                java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(out)).use { zos ->
+                    val buf = ByteArray(32 * 1024)
+                    for ((file, rel) in files) {
+                        zos.putNextEntry(java.util.zip.ZipEntry(rel))
+                        FileInputStream(file).use { inp ->
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n <= 0) break
+                                zos.write(buf, 0, n)
+                            }
+                        }
+                        zos.closeEntry()
+                    }
+                }
+            } ?: throw java.io.IOException("openOutputStream returned null")
+            val commit = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            }
+            if (resolver.update(uri, commit, null, null) <= 0) throw java.io.IOException("commit failed")
+            val actualBackupName = resolvePublishedDownloadDisplayName(uri) ?: backupName
+            WorkspaceBackupResult(WorkspaceBackupStatus.EXPORTED, actualBackupName)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to export workspace backup: ${t.message}")
+            runCatching { resolver.delete(uri, null, null) }
+            WorkspaceBackupResult(WorkspaceBackupStatus.FAILED)
+        }
     }
 
     private fun sha256Hex(file: File): String {
@@ -1434,11 +1915,54 @@ class SolOtaManager(private val app: SolNextApp) {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /**
+     * Runs on [Dispatchers.IO] before entering [launchInstaller] so PackageManager signing queries,
+     * workspace archival, and MediaStore APK exports (~150+ MB copy) never block the Android UI thread.
+     */
+    private suspend fun prepareSourceBuildMigrationIfNeeded(apkFile: File): String? {
+        if (!isSourceBuild) return null
+        return withContext(Dispatchers.IO) {
+            val ownSigners = readPackageSigningDigests(app.packageName, useHistory = true)
+            val ownConflict = SourceBuildUpgradePolicy.requiresUninstallBeforeOfficialInstall(
+                app.packageName, ownSigners,
+            )
+            val slotConflict = inspectOfficialSlot().hasForeignSignedOfficialSlot
+            if (!ownConflict && !slotConflict) return@withContext null
+            val info = _state.value.info
+            val exportName = SourceBuildUpgradePolicy.exportDisplayNameForOfficialApk(
+                latestVersion = info?.latestVersion.orEmpty(),
+                latestVersionCode = info?.latestVersionCode ?: 0,
+                selectedAbi = info?.selectedAbi.orEmpty(),
+            )
+            val expectedSha = info?.arm64Sha256.orEmpty().ifBlank { sha256Hex(apkFile) }
+            val actualName = exportVerifiedApkToPublicDownloads(apkFile, exportName, expectedSha)
+            val targetPkgLabel = SourceBuildUpgradePolicy.OFFICIAL_PUBLIC_PACKAGE
+            if (actualName == null) {
+                return@withContext "当前设备上存在非官方签名的 $targetPkgLabel，且导出官方安装包到「下载/codex-go/」失败，请勿直接卸载！请先检查存储权限与剩余空间后重试，或先前往 https://dl.solnext.app/fast/ 下载并保存官方安装包、备份重要数据后再手动切换。"
+            }
+            if (ownConflict) {
+                val backup = exportRedactedWorkspaceBackupToDownloads(info?.latestVersion.orEmpty())
+                when (backup.status) {
+                    WorkspaceBackupStatus.TOO_LARGE ->
+                        "已将官方安装包导出到「下载/codex-go/$actualName」，但本地工作区（sol_workbench）体积超过 200 MB，未自动打包，请勿直接卸载！请先手动导出/备份全部工作区文件、对话记录与 API Key 后再卸载切换。"
+                    WorkspaceBackupStatus.FAILED ->
+                        "已将官方安装包导出到「下载/codex-go/$actualName」，但自动备份本地工作区失败，请勿直接卸载！请先手动备份工作区文件、对话记录与 API Key 后再卸载切换。"
+                    WorkspaceBackupStatus.EXPORTED ->
+                        "当前为非官方签名的 $targetPkgLabel，已将官方安装包保存到「下载/codex-go/$actualName」，并将本地工作区文件安全归档到「下载/codex-go/${backup.displayName}」（已自动排除密钥文件）。⚠️ 卸载旧版会清空应用私有配置与登录态，请确认已记下 API Key，再卸载旧版、从文件管理器安装该官方包并按需解压恢复工作区。"
+                    WorkspaceBackupStatus.EMPTY ->
+                        "当前为非官方签名的 $targetPkgLabel，已将官方安装包保存到「下载/codex-go/$actualName」（本地工作区暂无待备份文件）。⚠️ 卸载旧版会清空应用私有配置与对话记录，请确认已记录重要信息与 API Key 后，再卸载旧版并从文件管理器安装该官方包。"
+                }
+            } else {
+                "当前设备上另存在非官方签名的 $targetPkgLabel，无法直接覆盖安装官方正式版。已将校验通过的官方安装包保存到「下载/codex-go/$actualName」。⚠️ 卸载旧版 $targetPkgLabel 会清空其应用私有数据，请先确认已备份其内部数据，再卸载该冲突包并从文件管理器安装官方包。"
+            }
+        }
+    }
+
     private fun launchInstaller(context: Context, apkFile: File, approvedSha: String = ""): String? {
         val isActivityCtx = context is android.app.Activity
         if (BuildConfig.SOL_CODEX_MOBILE) {
             val current = _state.value
-            if (!mobileChannelAvailable || approvedSha.isBlank() || current.info?.arm64Sha256 != approvedSha ||
+            if (!updateUiEnabled || approvedSha.isBlank() || current.info?.arm64Sha256 != approvedSha ||
                 current.downloadedApkPath != apkFile.absolutePath) return "更新信息已变化，请重新确认"
             if (context !is androidx.activity.ComponentActivity || context.isFinishing || context.isDestroyed ||
                 !context.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {

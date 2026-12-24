@@ -304,7 +304,9 @@ export function openMobileTransport() {
       : 0;
   const base=path.resolve(__dirname,"../..");
   const web=path.join(base,"scratch/asar/webview");
-  const index=JSON.parse(fs.readFileSync(path.join(base,"web.index.json"),"utf8"));
+  const indexRaw = fs.readFileSync(path.join(base, "web.index.json"), "utf8");
+  const packTag = createHash("sha256").update(indexRaw).digest("hex").slice(0, 16);
+  const index = JSON.parse(indexRaw);
   const events=new EventEmitter();
   const websocketServer = events as unknown as WebSocketServer;
   const uploadDir=path.join(process.env.CODEX_WEB_WORKSPACE!,".uploads");
@@ -335,6 +337,7 @@ export function openMobileTransport() {
   // The loopback origin survives in-place upgrades. An unversioned URL can
   // otherwise reuse an earlier APK's JS for five minutes on a fresh launch.
   const shell = localCache.get("/index.html");
+  let overlayShellBytes: Buffer | null = null;
   if (shell) {
     const html = shell.bytes.toString("utf8").replace(/(src|href)="(\/[^"?#]+\.(?:js|css))"/g,
       (tag, attr, name) => {
@@ -344,12 +347,22 @@ export function openMobileTransport() {
         return attr+'="'+name+'?v='+version+'"';
       });
     shell.bytes = Buffer.from(html, "utf8");
+    // Official /avatar-overlay companion frame: omit phone-chat chrome overlays and keep transparent canvas.
+    const overlayHtml = html
+      .replace(/<link[^>]+href="\/(?:mobile|phone)\.css(?:\?[^"]*)?"[^>]*>/g, "")
+      .replace(/<script[^>]+src="\/(?:mobile|phone|native-browser)\.js(?:\?[^"]*)?"[^>]*><\/script>/g, "")
+      .replace("</head>", "<style>html,body,#root{background:transparent!important;overflow:hidden!important;margin:0;width:100%;height:100%;color-scheme:normal;}</style></head>");
+    overlayShellBytes = Buffer.from(overlayHtml, "utf8");
   }
   const shellHeaders={
     "Content-Type":"text/html; charset=utf-8",
-    "Content-Security-Policy":"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",
+    "Content-Security-Policy":"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* blob: data:; frame-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",
     "Referrer-Policy":"no-referrer", "Cache-Control":"no-store",
     "X-Content-Type-Options":"nosniff"
+  };
+  const overlayShellHeaders={
+    ...shellHeaders,
+    "Content-Security-Policy":"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* blob: data:; frame-src 'self' blob: data:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'none'",
   };
   const listen = async () => {
     const uploads = mobileUploads(uploadDir);
@@ -370,7 +383,8 @@ export function openMobileTransport() {
           const name=decodeURIComponent(url.pathname);
           if(name==="/__backend/ipc") {
             if(!origin || req.headers.get("sec-websocket-protocol")?.replaceAll(" ","")!=="sol-ipc,"+secret) return error(403);
-            if(server.upgrade(req,{headers:{"sec-websocket-protocol":"sol-ipc"}}))return;
+            const role = url.searchParams.get("role") === "avatar-overlay" ? "avatar-overlay" : "primary";
+            if(server.upgrade(req,{data:{role},headers:{"sec-websocket-protocol":"sol-ipc"}}))return;
             return error(400);
           }
           if(name.startsWith("/__backend/") || name.startsWith("/@fs/")){
@@ -416,6 +430,9 @@ export function openMobileTransport() {
             return error();
           }
           if(req.method!=="GET"&&req.method!=="HEAD") return error(405);
+          if(name==="/avatar-overlay"){
+            return new Response(overlayShellBytes ?? localCache.get("/index.html")?.bytes ?? bun.file(path.join(web,"index.html")),{headers:overlayShellHeaders});
+          }
           if(name==="/"||name==="/index.html"||name.startsWith("/thread/")||name==="/share/receive"){
             const cachedIndex = localCache.get("/index.html");
             return new Response(cachedIndex ? cachedIndex.bytes : bun.file(path.join(web,"index.html")),{headers:shellHeaders});
@@ -426,6 +443,15 @@ export function openMobileTransport() {
             const [offset,size,compressed]=index[name];
             if(!Number.isSafeInteger(offset) || !Number.isSafeInteger(size) || offset<0 ||
               size<=0 || size>packSize-offset || ![0,1,2].includes(compressed))return error(500);
+            // Patched renderer chunks share upstream URLs across app upgrades on the fixed
+            // loopback origin; use ETag revalidation (~0.2ms on 127.0.0.1) so upgrades never
+            // serve stale cached Build 1099 JS.
+            const etag = `"${packTag}-${offset}-${size}"`;
+            headers["Cache-Control"] = "private, no-cache";
+            headers["ETag"] = etag;
+            if (req.headers.get("if-none-match") === etag) {
+              return new Response(null, { status: 304, headers });
+            }
             // Never share an implicit file cursor across concurrent chunk requests.
             // Serve only fully read ranges; a Bun file slice can emit partial content.
             const bytes=Buffer.allocUnsafe(size);
@@ -472,9 +498,10 @@ export function openMobileTransport() {
       websocket:{
         idleTimeout:0, maxPayloadLength:100*1024*1024, backpressureLimit:32*1024*1024,
         open(ws:any) {
+          const role = ws.data?.role === "avatar-overlay" ? "avatar-overlay" : "primary";
           const client = new EventEmitter();
           Object.defineProperty(client,"readyState",{get:()=>ws.readyState});
-          Object.assign(client,{send:(s:string)=>ws.send(s),close:(code:number,message:string)=>ws.close(code,message)});
+          Object.assign(client,{role,send:(s:string)=>ws.send(s),close:(code:number,message:string)=>ws.close(code,message)});
           ws.data=client;
           events.emit("connection",client);
         },

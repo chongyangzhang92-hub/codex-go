@@ -237,6 +237,18 @@ class SolBgHelperHub(context: Context) {
                 runCatching {
                     (app as? ai.sol.next.SolNextApp)?.permissionGuardian?.checkAndHealOnce(force = true)
                 }
+                // Second verification pass after 2.5s so Settings/AppOps/Accessibility settle reliably on MIUI/ColorOS/OneUI.
+                kotlinx.coroutines.delay(2_500L)
+                if (_shell.value === remote) {
+                    runCatching {
+                        ai.sol.next.os.SolRomAdapter.applyCodexMobileAutoAllShellSetup(app, force = true) { cmd ->
+                            runShellCommand(cmd)
+                        }
+                    }
+                    runCatching {
+                        (app as? ai.sol.next.SolNextApp)?.permissionGuardian?.checkAndHealOnce(force = true)
+                    }
+                }
             }
         }
         _status.value = HelperStatus(

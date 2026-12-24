@@ -285,7 +285,7 @@ fun SolOrbitLoginGateScreen(
                     else OrbitArrivalArt(palette, Modifier.fillMaxWidth().height(heroHeight))
                     if (mobile) {
                         val app = LocalContext.current.applicationContext as? ai.sol.next.SolNextApp
-                        if (app?.otaManager?.mobileChannelAvailable == true) {
+                        if (app?.otaManager?.updateUiEnabled == true) {
                             Column(Modifier.align(Alignment.TopStart).fillMaxWidth(.56f)
                                 .padding(start = 10.dp, top = 8.dp)) {
                                 MobileUpdateEntry(app, palette, compact = true)

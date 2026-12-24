@@ -20,7 +20,7 @@
 *在手机上运行 Codex CLI，切换到桌面布局查看项目，或通过 Skydive 共享屏幕。*
 
 <p>
-  <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://img.shields.io/badge/⚡_高速下载_Android_版-Build_1099_(ARM64)-111827?style=for-the-badge" alt="高速下载 Android 版 Build 1099"></a>
+  <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://img.shields.io/badge/⚡_高速下载_Android_版-Build_1099_(ARM64)-111827?style=for-the-badge" alt="高速下载 Android 版 Build 1100"></a>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/badge/★_点个_Star_支持开源-GitHub-f59e0b?style=for-the-badge" alt="点个 Star 支持开源"></a>
   <a href="https://solnext.app/demo.html"><img src="https://img.shields.io/badge/▶_5.7秒真机一镜到底-DeepSeek实拍-2563eb?style=for-the-badge" alt="5.7秒真机一镜到底"></a>
   <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><img src="https://img.shields.io/badge/💬_加入官方_X_交流群-@sqr5u4-0f172a?style=for-the-badge" alt="加入官方 X 交流群"></a>
@@ -34,7 +34,7 @@
   <a href="#platforms"><img src="https://img.shields.io/badge/iOS_(.ipa)_与_鸿蒙版-同步提供-64748b?style=flat-square" alt="iOS 与鸿蒙版"></a>
 </p>
 
-<sub>普惠大众 · Android 版 Build 1099 源码已公开 · QQ 交流群 <b>1121142613</b> · <a href="#platforms">iOS / 鸿蒙安装指南</a>（注：iOS 和鸿蒙版本暂不支持虚拟屏任务） · <a href="https://solnext.app/media/codex-go-press.pdf">八语媒体资料</a></sub>
+<sub>普惠大众 · Android 版 Build 1100 源码已公开 · QQ 交流群 <b>1121142613</b> · <a href="#platforms">iOS / 鸿蒙安装指南</a>（注：iOS 和鸿蒙版本暂不支持虚拟屏任务） · <a href="https://solnext.app/media/codex-go-press.pdf">八语媒体资料</a></sub>
 
 </div>
 
@@ -50,12 +50,12 @@
     </td>
     <td>
       这段往期录像展示了使用 DeepSeek V4.1 Flash（1214）语音打开抖音的过程。抖音在悬浮虚拟屏中打开，主屏仍显示对话和键盘。<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1099（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
+      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1100（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1100">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
     </td>
   </tr>
 </table>
 
-### Android 版 Build 1099
+### Android 版 Build 1100
 
 - 在普通对话中，点输入框旁的「Codex 实时语音」即可开口说话。首次使用时，按安卓系统提示允许使用麦克风即可继续。再点一次即可结束语音对话。需要共享屏幕时，点「Skydive 实时看屏」。
 - 「系统工具」升级为真机实操级「Root 助手」：支持硬件/Bootloader/GKI KMI 探测、应用内直装 Magisk/KernelSU/APatch、免电脑解析 `payload.bin`/Pixel/三星 `.tar.md5` (`.lz4`) 提取启动镜像、USB-OTG 手机直刷 Fastboot、导出含校验的电脑一键刷机与救砖脚本及 Root 授权验证。
@@ -181,15 +181,15 @@
 
 <p>输入 /assist 使用 17 项个人助理工具，输入 /circle 选中要查的区域。执行中可以补充要求，查看用量与缓存命中。多个独立任务是否分屏由你决定，兼容设备最多支持四屏。</p>
 
-## 下载 · v0.3.8 · ARM64 Build 1099
+## 下载 · v0.3.8 · ARM64 Build 1100
 
-[ARM64 · 1099](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1099/Sol-Next-v0.3.8-build.1099-arm64.apk) · [Universal · ARM64 + x86_64 · 旧版 1059 · 779.7 MiB · 仅手动更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1099](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1100/Sol-Next-v0.3.8-build.1100-arm64.apk) · [Universal · ARM64 + x86_64 · 旧版 1059 · 779.7 MiB · 仅手动更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>已有正式版请直接覆盖安装。部分功能取决于系统权限、服务账号、语言包和模型配置。</p>
 
 Android 10+ · ARM64 APK 1099 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099) · [实测与限制](../guides/v036-verification.md) · [社区](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1100) · [实测与限制](../guides/v036-verification.md) · [社区](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>旧版演示档案</summary>

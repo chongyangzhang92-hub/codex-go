@@ -1,3 +1,21 @@
+## v0.3.8 (Build 1100) — 2026-12-24
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1100)
+
+- **Root 助手 Pro 全面升级**：重构为「设备体检 / 永久 Root / 临时 Root / USB 直刷 & 救砖」四页专业全屏工作台；新增 **KernelSU Next** 支持、**GKI 2.0 KMI 策略引擎**、零刷写 `fastboot boot` **临时 Root** 与独立 PC 一键脚本包、USB-OTG `getvar all` 与实时二次校验 **A/B 槽位切换**、刷前防变砖核对清单以及 Root 后模块/完整性诊断。
+- **官方原生「显示智能伙伴」与「内置浏览器」**：完整启用官方 Codex `/avatar-overlay` 智能伙伴窗口、拖拽与点击透传交互；修复侧边栏「内置浏览器」直接保留并打开 Codex 原生内置浏览器面板。
+- **无线调试配对悬浮窗与自动保活**：配对期间在系统设置上方悬浮展示可拖动配对卡片，支持直接手动输入 6 位配对码与一键「自动识别配对码」；连接后自动完成应用权限配置与后台保活。
+- **虚拟屏编辑器焦点与超长文本粘贴修复**：重构多输入框目标焦点解析、中文段落首行缩进校验与跨进程租约分块粘贴，彻底解决长文写作应用正文焦点错位、长文无法粘贴与 WebView 超长富文本粘贴丢失问题。
+- **界面显示与语音交互打磨**：修复首页中文引导标题跨词换行异常、修复 Android 15 / OneUI 下「Codex CLI 终端」与「Root 助手」状态栏暗遮罩与底部裁切；优化悬浮窗麦克风采集与点击停止即识别，并完善热升级 WebView 缓存失效机制。
+- **过往版本与源码自编译版全链路升级**：提供 Build 1099 → 1100 超小增量补丁（仅 37.0 MiB，节省 93.4% 流量），并为源码自编译版提供自动检测、工作区安全归档与官方正式版迁移指引。
+
+- **Root Assistant Pro**: 4-tab full-screen workbench (Diagnostics / Permanent Root / Temporary Root / USB Fastboot & Unbrick) with KernelSU Next, GKI 2.0 KMI strategy advisor, zero-flash `fastboot boot` temporary-root PC script bundles, USB-OTG `getvar all` & live-verified A/B slot switching, and anti-brick pre-flight checklist.
+- **Official Codex AI Companion & Native Built-in Browser**: Enables Codex's genuine `/avatar-overlay` companion window with drag/pointer passthrough and restores the native built-in browser panel from the sidebar.
+- **Wireless Debugging Pairing Overlay & Auto Keep-Alive**: Draggable floating pairing card over System Settings supporting both direct 6-digit input and one-tap auto-recognition, plus automatic permission and app keep-alive setup.
+- **Virtual Screen Editor Focus & Large-Text Paste**: Rebuilt multi-editor targeting, CJK paragraph indentation readback, and cross-process leased chunked paste across WebView, floating dock, and virtual displays.
+- **UI & Voice Polish**: Fixed Chinese home headline wrapping, Android 15/OneUI full-screen inset clipping on CLI Terminal and Root Assistant, floating voice capture/stop recognition, and warm WebView cache revalidation across upgrades.
+- **Universal & Source-Build Upgrade Path**: Adds a 37.0 MiB Build 1099 → 1100 incremental delta (saving 93.4%) and safe workspace archival + official migration flow for source-compiled builds.
+
 ## v0.3.8 (Build 1099) — 2026-12-24
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099)

@@ -302,9 +302,13 @@ internal class MobileFloatView(
     }
     val input=EditText(context).apply {
         background=null;textSize=14f;typeface=Typeface.DEFAULT
-        setPadding(0,0,dp(4),0);setSingleLine(true);gravity=Gravity.CENTER_VERTICAL
+        setPadding(0,0,dp(4),0);setSingleLine(false);maxLines=4;isVerticalScrollBarEnabled=true;gravity=Gravity.CENTER_VERTICAL
         importantForAutofill=IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        filters=arrayOf(InputFilter.LengthFilter(4000));inputType=InputType.TYPE_CLASS_TEXT
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        }
+        filters=arrayOf(InputFilter.LengthFilter(200_000))
+        inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         imeOptions=EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         // The first tap may only give EditText view focus. Android then skips performClick
         // and the overlay would stay FLAG_NOT_FOCUSABLE until a second tap.

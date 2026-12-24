@@ -7,16 +7,16 @@
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
   <entry>
-    <title>codex go · Build 1099 · Codex CLI 0.181.0-alpha.15, Root assistant &amp; 1:1 GitHub community · ARM64</title>
-    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099" />
+    <title>codex go · Build 1100 · Codex CLI 0.181.0-alpha.15, Root assistant &amp; 1:1 GitHub community · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1100" />
     <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
     <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
     <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
-    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1099-arm64.apk" length="589618609" title="ARM64 APK" />
-    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1099/Sol-Next-v0.3.8-build.1099-arm64.apk" title="ARM64 APK on GitHub" />
-    <id>tag:solnext.app,2026-12-24:v0.3.8-build.1099</id>
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1100-arm64.apk" length="589716913" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1100/Sol-Next-v0.3.8-build.1100-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-24:v0.3.8-build.1100</id>
     <updated>2026-12-24T14:22:00Z</updated>
-    <summary>codex go Build 1099 upgrades the bundled Codex CLI to 0.181.0-alpha.15, adds one-tap voice chat, offline local helper continuity across Wi-Fi disconnects, an end-to-end Root assistant (payload.bin/Pixel/Samsung extraction, USB-OTG Fastboot flashing, verified PC scripts), a built-in interactive Codex CLI terminal, automatic extension pack downloads, and a 1:1 GitHub Primer Global Community.</summary>
+    <summary>codex go Build 1100 upgrades the bundled Codex CLI to 0.181.0-alpha.15, adds one-tap voice chat, offline local helper continuity across Wi-Fi disconnects, an end-to-end Root assistant (payload.bin/Pixel/Samsung extraction, USB-OTG Fastboot flashing, verified PC scripts), a built-in interactive Codex CLI terminal, automatic extension pack downloads, and a 1:1 GitHub Primer Global Community.</summary>
   </entry>
   <entry>
     <title>codex go · Build 1098 · Voice conversations and wireless debugging recovery · ARM64</title>

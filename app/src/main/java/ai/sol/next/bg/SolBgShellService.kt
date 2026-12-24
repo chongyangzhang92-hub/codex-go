@@ -1171,7 +1171,13 @@ class SolBgShellService(
             }
         }
         // Fast Unicode / long-text path: silent clipboard write + Ctrl+V / PASTE on target display, then restore clipboard
-        val ok = injectUnicodeViaClipboard(displayId, text)
+        val focusedIdentity = shellUiTree.captureFocusedEditorIdentity(displayId)
+        if (text.length > 20_000 && focusedIdentity == null) return false
+        val ok = injectUnicodeViaClipboard(
+            displayId = displayId,
+            text = text,
+            revalidateTarget = focusedIdentity?.let { id -> { shellUiTree.verifyFocusedEditorIdentity(displayId, id) } },
+        )
         if (ok) {
             restoreDefaultDisplayFocusIfLegacy(displayId, d0TaskId, d0ImeVisible, settleMs = 18L)
         }
@@ -2648,9 +2654,14 @@ class SolBgShellService(
                 textArg.isNullOrEmpty() || skydiveInputUntil[displayId]?.untilMs?.let { it > SystemClock.uptimeMillis() } != true
             ) return 0
             val key = shellUiTree.preparePaste(displayId, query, null) ?: return 0
-            return if (injectUnicodeViaClipboard(displayId, textArg) {
-                    shellUiTree.preparePaste(displayId, query, key) == key
-                }) 1 else 0
+            val editorIdentity = shellUiTree.captureFocusedEditorIdentity(displayId) ?: return 0
+            return if (injectUnicodeViaClipboard(
+                    displayId = displayId,
+                    text = textArg,
+                    prepare = { shellUiTree.preparePaste(displayId, query, key) == key },
+                    revalidateTarget = { shellUiTree.verifyFocusedEditorIdentity(displayId, editorIdentity) },
+                )
+            ) 1 else 0
         }
         if (actionType == SolShellUiTree.ACTION_EDIT_SHORTCUT) {
             if (displayId <= 0 || !ownDisplay(displayId) || !permitsInput(displayId) || query.isNullOrBlank() ||
@@ -4180,8 +4191,8 @@ class SolBgShellService(
     }.getOrNull()
 
     @SuppressLint("PrivateApi")
-    private fun setClipboardViaDirectBinder(text: String): Boolean {
-        val clip = ClipData.newPlainText(SOL_CLIP_LABEL, text).apply {
+    private fun setClipboardViaDirectBinder(text: String, label: String = SOL_CLIP_LABEL): Boolean {
+        val clip = ClipData.newPlainText(label, text).apply {
             description.extras = PersistableBundle().apply {
                 putBoolean(EXTRA_SUPPRESS_CLIPBOARD_OVERLAY, true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -4192,10 +4203,10 @@ class SolBgShellService(
         return setPrimaryClipViaDirectBinder(clip)
     }
 
-    private fun setClipboardViaCachedManager(text: String): Boolean {
+    private fun setClipboardViaCachedManager(text: String, label: String = SOL_CLIP_LABEL): Boolean {
         val cm = cachedClipboardManager ?: return false
         return runCatching {
-            val clip = ClipData.newPlainText(SOL_CLIP_LABEL, text)
+            val clip = ClipData.newPlainText(label, text)
             clip.description.extras = PersistableBundle().apply {
                 putBoolean(EXTRA_SUPPRESS_CLIPBOARD_OVERLAY, true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -4207,33 +4218,123 @@ class SolBgShellService(
         }.getOrDefault(false)
     }
 
+    private fun isSolInternalClipLabel(label: String?): Boolean {
+        val s = label ?: return false
+        return s == SOL_CLIP_LABEL || s.startsWith("sol-next-clip:") || s.startsWith("sol-next-input-")
+    }
+
+    private fun isActiveCrossProcessSolLease(label: String?): Boolean {
+        val s = label ?: return false
+        if (!s.startsWith("sol-next-clip:")) return false
+        val ts = s.removePrefix("sol-next-clip:").substringBefore(':').toLongOrNull() ?: return false
+        val age = System.currentTimeMillis() - ts
+        return age in -5_000L..6_000L
+    }
+
     @SuppressLint("PrivateApi")
     private fun injectUnicodeViaClipboard(
-        displayId: Int, text: String, prepare: (() -> Boolean)? = null,
+        displayId: Int,
+        text: String,
+        prepare: (() -> Boolean)? = null,
+        revalidateTarget: (() -> Boolean)? = null,
     ): Boolean = synchronized(clipLock) {
         if (!permitsInput(displayId) || wechatUsers[displayId]?.let { it != myUser } == true) return false
         val cm = cachedClipboardManager
-        fun readClip(): ClipData? = getPrimaryClipViaDirectBinder() ?: runCatching { cm?.primaryClip }.getOrNull()
-        val original = readClip()?.takeIf { it.itemCount > 0 } ?: return false
-        if (original.description.label?.toString() == SOL_CLIP_LABEL) return false
-        fun stillOurs(): Boolean {
-            val live = readClip() ?: return false
-            return live.itemCount == 1 && live.description.label?.toString() == SOL_CLIP_LABEL &&
-                live.getItemAt(0).text?.toString() == text
+        fun hasPrimaryClipViaDirectBinder(): Boolean? = runCatching {
+            val iClipboard = getIClipboardService() ?: return@runCatching null
+            val methods = iClipboard.javaClass.methods.filter { it.name == "hasPrimaryClip" }
+            val pkg = SolShellContext.SHELL_PACKAGE
+            for (m in methods.sortedByDescending { it.parameterCount }) {
+                val args: Array<Any?> = when (m.parameterCount) {
+                    4 -> arrayOf(pkg, null, myUser, 0)
+                    3 -> arrayOf(pkg, null, myUser)
+                    2 -> arrayOf(pkg, myUser)
+                    1 -> arrayOf(pkg)
+                    else -> continue
+                }
+                val res = runCatching { m.invoke(iClipboard, *args) as? Boolean }.getOrNull()
+                if (res != null) return@runCatching res
+            }
+            null
+        }.getOrNull()
+        fun readClipChecked(): Pair<ClipData?, Boolean> {
+            val viaBinder = getPrimaryClipViaDirectBinder()
+            if (viaBinder != null) return viaBinder to false
+            if (cm != null) {
+                return try {
+                    val has = cm.hasPrimaryClip()
+                    val clip = cm.primaryClip
+                    if (has && clip == null) null to true else clip to false
+                } catch (_: Throwable) {
+                    null to true
+                }
+            }
+            // Without ClipboardManager, require explicit Binder confirmation that clipboard is empty;
+            // never treat an unreadable/unavailable Binder service as an empty clipboard!
+            val binderHasClip = hasPrimaryClipViaDirectBinder()
+            return if (binderHasClip == false) null to false else null to true
         }
-        if (!setClipboardViaDirectBinder(text) && !setClipboardViaCachedManager(text)) return false
+        fun readClip(): ClipData? = readClipChecked().first
+        // Cross-process lease coordination: wait briefly if Accessibility paste currently owns the clipboard.
+        val waitDeadline = SystemClock.uptimeMillis() + 1_500L
+        while (true) {
+            val (probeClip, readDenied) = readClipChecked()
+            if (readDenied) return false
+            val probeLabel = probeClip?.description?.label?.toString()
+            if (!isActiveCrossProcessSolLease(probeLabel)) break
+            if (SystemClock.uptimeMillis() >= waitDeadline) return false
+            SystemClock.sleep(50L)
+        }
+        val (rawClip0, readDenied0) = readClipChecked()
+        if (readDenied0) return false
+        val rawOriginal = rawClip0?.takeIf { it.itemCount > 0 }
+        val rawLabel = rawOriginal?.description?.label?.toString()
+        if (isActiveCrossProcessSolLease(rawLabel)) return false
+        val original = rawOriginal?.takeUnless { isSolInternalClipLabel(it.description.label?.toString()) }
+        val leaseLabel = "sol-next-clip:${System.currentTimeMillis()}:sh:${System.nanoTime() and 0xFFFF}"
+        val chunks = if (text.length <= 20_000) listOf(text) else text.chunked(16_000)
+        var lastWritten = ""
+        fun stillOurs(expected: String): Boolean {
+            val live = readClip() ?: return false
+            val lbl = live.description.label?.toString()
+            return live.itemCount == 1 && lbl == leaseLabel &&
+                live.getItemAt(0).text?.toString() == expected
+        }
         try {
-            SystemClock.sleep(CLIPBOARD_PRE_PASTE_SETTLE_MS)
-            if (!stillOurs() || !permitsInput(displayId) || prepare?.invoke() == false) return false
-            val pasted = injectKey(displayId, KeyEvent.KEYCODE_PASTE) ||
-                (permitsInput(displayId) && stillOurs() && prepare?.invoke() != false &&
-                    injectCtrlShortcut(displayId, KeyEvent.KEYCODE_V, topTaskUid(displayId)))
-            SystemClock.sleep(CLIPBOARD_POST_PASTE_HOLD_MS)
-            pasted
+            for ((idx, chunk) in chunks.withIndex()) {
+                // Before writing any subsequent chunk, verify user did not copy something else AND
+                // verify focus is still on the exact same editor identity!
+                if (idx > 0 && (!stillOurs(lastWritten) || revalidateTarget?.invoke() == false)) return false
+                val wrote = setClipboardViaCachedManager(chunk, leaseLabel) || setClipboardViaDirectBinder(chunk, leaseLabel)
+                if (!wrote) return false
+                lastWritten = chunk
+                val preSettleMs = CLIPBOARD_PRE_PASTE_SETTLE_MS + (chunk.length / 80L).coerceAtMost(120L)
+                SystemClock.sleep(preSettleMs)
+                val targetReady = if (idx == 0 && prepare != null) {
+                    prepare.invoke() && revalidateTarget?.invoke() != false
+                } else {
+                    revalidateTarget?.invoke() != false
+                }
+                if (!stillOurs(chunk) || !permitsInput(displayId) || !targetReady) return false
+                val pasted = injectKey(displayId, KeyEvent.KEYCODE_PASTE) ||
+                    (permitsInput(displayId) && stillOurs(chunk) &&
+                        (if (idx == 0 && prepare != null) prepare.invoke() && revalidateTarget?.invoke() != false else revalidateTarget?.invoke() != false) &&
+                        injectCtrlShortcut(displayId, KeyEvent.KEYCODE_V, topTaskUid(displayId)))
+                val postHoldMs = CLIPBOARD_POST_PASTE_HOLD_MS + (chunk.length / 10L).coerceAtMost(1_200L)
+                SystemClock.sleep(postHoldMs)
+                if (!pasted) return false
+            }
+            true
         } finally {
-            // Never replace another user's newer copy, including another clip with the same label.
-            if (stillOurs() && !setPrimaryClipViaDirectBinder(original)) {
-                runCatching { cm?.setPrimaryClip(original) }
+            // Never replace another user's newer copy, including another clip with a different lease.
+            if (lastWritten.isNotEmpty() && stillOurs(lastWritten)) {
+                if (original != null) {
+                    if (!setPrimaryClipViaDirectBinder(original)) {
+                        runCatching { cm?.setPrimaryClip(original) }
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    runCatching { cm?.clearPrimaryClip() }
+                }
             }
         }
     }

@@ -89,6 +89,12 @@ type IpcMainBridgeState = {
     args: unknown[],
     windowId: number,
   ) => void;
+  getAvatarOverlayWindow?: () => {
+    id: number;
+    webContents: { id: number };
+    destroy: () => void;
+  } | null;
+  markAvatarOverlayReady?: (windowId: number) => void;
 };
 
 function getIpcMainBridgeState(): IpcMainBridgeState {
@@ -341,7 +347,13 @@ function createIpcMainEvent(
     );
   }
   const sender = window.webContents as unknown as StubWebContents;
-  if (process.env.SOL_MOBILE === "1") mobileViews.add(window);
+  if (process.env.SOL_MOBILE === "1" && !window.isAvatarOverlay) {
+    const firstAttach = !mobileViews.has(window);
+    mobileViews.add(window);
+    if (firstAttach) {
+      BrowserWindow.reattachAvatarOverlayIfUnowned(window);
+    }
+  }
   return {
     returnValue: undefined,
     processId: windowId,
@@ -599,17 +611,114 @@ class BrowserWindow {
   static nextId = 1;
   static allWindows: BrowserWindow[] = [];
   static focusedWindow: BrowserWindow | null = null;
+  static avatarOverlayWindow: BrowserWindow | null = null;
+  static avatarOverlayOwnerView: BrowserWindow | null = null;
   id: number;
+  isAvatarOverlay = false;
   private destroyed = false;
   private visible = true;
+  private ignoreMouseEvents = false;
+  private forwardMouseEvents = false;
   private title = "Codex";
   private bounds = { x: 0, y: 0, width: 1280, height: 820 };
   webContents: Record<string, unknown>;
   private readonly emitter: ReturnType<typeof createEmitterStub>;
 
+  private static isAvatarOverlayUrl(url: string): boolean {
+    const lower = url.toLowerCase();
+    return lower.includes("/avatar-overlay") || lower.includes("%2favatar-overlay");
+  }
+
+  static reattachAvatarOverlayIfUnowned(view: BrowserWindow): void {
+    if (process.env.SOL_MOBILE !== "1" || view.destroyed || view.isAvatarOverlay) return;
+    const overlay = BrowserWindow.avatarOverlayWindow;
+    if (!overlay || overlay.destroyed) return;
+    const current = BrowserWindow.avatarOverlayOwnerView;
+    if (current && !current.destroyed && mobileViews.has(current)) return;
+    BrowserWindow.avatarOverlayOwnerView = view;
+    try {
+      (view.webContents as unknown as StubWebContents).send("solnext:avatar-overlay", {
+        action: overlay.visible ? "show" : "mount",
+        windowId: overlay.id,
+        bounds: overlay.getBounds(),
+        ignore: overlay.ignoreMouseEvents,
+        forward: overlay.forwardMouseEvents,
+      });
+    } catch {}
+  }
+
+  private static resolveAvatarOverlayOwner(): BrowserWindow | null {
+    const current = BrowserWindow.avatarOverlayOwnerView;
+    if (current && !current.destroyed && !current.isAvatarOverlay && mobileViews.has(current)) {
+      return current;
+    }
+    const focused = BrowserWindow.focusedWindow;
+    const next = (focused && !focused.destroyed && !focused.isAvatarOverlay && mobileViews.has(focused))
+      ? focused
+      : [...BrowserWindow.getAllWindows()].reverse().find((w) => !w.destroyed && !w.isAvatarOverlay && mobileViews.has(w)) ?? null;
+    if (current && current !== next && !current.destroyed) {
+      try {
+        (current.webContents as unknown as StubWebContents).send("solnext:avatar-overlay", { action: "close" });
+      } catch {}
+    }
+    BrowserWindow.avatarOverlayOwnerView = next;
+    return next;
+  }
+
+  private static notifyAvatarOverlay(payload: Record<string, unknown>): void {
+    if (process.env.SOL_MOBILE !== "1") return;
+    if (payload.action === "close") {
+      const owner = BrowserWindow.avatarOverlayOwnerView;
+      BrowserWindow.avatarOverlayOwnerView = null;
+      if (owner && !owner.destroyed) {
+        try {
+          (owner.webContents as unknown as StubWebContents).send("solnext:avatar-overlay", payload);
+        } catch {}
+      }
+      return;
+    }
+    const owner = BrowserWindow.resolveAvatarOverlayOwner();
+    if (!owner) return;
+    try {
+      (owner.webContents as unknown as StubWebContents).send("solnext:avatar-overlay", payload);
+    } catch {}
+  }
+
+  private markIfAvatarOverlay(url: string): void {
+    if (!BrowserWindow.isAvatarOverlayUrl(url)) return;
+    this.isAvatarOverlay = true;
+    mobileViews.delete(this);
+    BrowserWindow.avatarOverlayWindow = this;
+    if (BrowserWindow.focusedWindow === this) {
+      BrowserWindow.focusedWindow = BrowserWindow.getAllWindows().find((w) => !w.isAvatarOverlay) ?? null;
+    }
+    BrowserWindow.notifyAvatarOverlay({
+      action: "mount",
+      windowId: this.id,
+      bounds: this.getBounds(),
+    });
+  }
+
+  emitReadyToShow(): void {
+    if (this.destroyed) return;
+    this.emitter.emit("ready-to-show");
+    (this.webContents.emit as StubFunction)("did-finish-load");
+  }
+
   constructor(...args: unknown[]) {
     log("new BrowserWindow", args);
-    this.visible = (args[0] as { show?: boolean } | undefined)?.show !== false;
+    const opts = args[0] as
+      | { show?: boolean; focusable?: boolean; x?: number; y?: number; width?: number; height?: number }
+      | undefined;
+    this.visible = opts?.show !== false;
+    if (opts) {
+      this.bounds = {
+        x: typeof opts.x === "number" ? opts.x : this.bounds.x,
+        y: typeof opts.y === "number" ? opts.y : this.bounds.y,
+        width: typeof opts.width === "number" && opts.width > 0 ? opts.width : this.bounds.width,
+        height: typeof opts.height === "number" && opts.height > 0 ? opts.height : this.bounds.height,
+      };
+    }
     this.id = BrowserWindow.nextId++;
     this.emitter = createEmitterStub(`BrowserWindow#${this.id}`);
 
@@ -641,6 +750,7 @@ class BrowserWindow {
         loadURL: async (url: string): Promise<void> => {
           log(`BrowserWindow#${this.id}.webContents.loadURL`, [url]);
           (this.webContents.mainFrame as { url: string }).url = url;
+          this.markIfAvatarOverlay(url);
         },
         loadFile: async (...loadFileArgs: unknown[]): Promise<void> => {
           log(`BrowserWindow#${this.id}.webContents.loadFile`, loadFileArgs);
@@ -715,7 +825,9 @@ class BrowserWindow {
       },
     });
     BrowserWindow.allWindows.push(window);
-    BrowserWindow.focusedWindow = window;
+    if (opts?.focusable !== false || !BrowserWindow.focusedWindow || BrowserWindow.focusedWindow.isDestroyed()) {
+      BrowserWindow.focusedWindow = window;
+    }
     return window;
   }
 
@@ -768,14 +880,16 @@ class BrowserWindow {
   async loadURL(url: string): Promise<void> {
     log(`BrowserWindow#${this.id}.loadURL`, [url]);
     (this.webContents.mainFrame as { url: string }).url = url;
+    this.markIfAvatarOverlay(url);
   }
 
   close(): void {
     log(`BrowserWindow#${this.id}.close`, []);
+    let prevented = false;
     this.emitter.emit("close", {
-      preventDefault: () => undefined,
+      preventDefault: () => { prevented = true; },
     });
-    this.destroy();
+    if (!prevented) this.destroy();
   }
 
   destroy(): void {
@@ -788,6 +902,24 @@ class BrowserWindow {
     );
     if (BrowserWindow.focusedWindow === this) {
       BrowserWindow.focusedWindow = null;
+    }
+    if (this.isAvatarOverlay) {
+      if (BrowserWindow.avatarOverlayWindow === this) {
+        BrowserWindow.avatarOverlayWindow = null;
+      }
+      BrowserWindow.notifyAvatarOverlay({ action: "close", windowId: this.id });
+    } else if (BrowserWindow.avatarOverlayOwnerView === this) {
+      BrowserWindow.avatarOverlayOwnerView = null;
+      const overlay = BrowserWindow.avatarOverlayWindow;
+      if (overlay && !overlay.destroyed) {
+        BrowserWindow.notifyAvatarOverlay({
+          action: overlay.visible ? "show" : "mount",
+          windowId: overlay.id,
+          bounds: overlay.getBounds(),
+          ignore: overlay.ignoreMouseEvents,
+          forward: overlay.forwardMouseEvents,
+        });
+      }
     }
     this.emitter.emit("closed");
   }
@@ -829,6 +961,10 @@ class BrowserWindow {
     return this.getBounds();
   }
 
+  getContentBounds(): { height: number; width: number; x: number; y: number } {
+    return this.getBounds();
+  }
+
   setBounds(nextBounds: {
     height?: number;
     width?: number;
@@ -842,24 +978,102 @@ class BrowserWindow {
       width: nextBounds.width ?? this.bounds.width,
       height: nextBounds.height ?? this.bounds.height,
     };
+    if (this.isAvatarOverlay) {
+      BrowserWindow.notifyAvatarOverlay({
+        action: "bounds",
+        windowId: this.id,
+        bounds: this.getBounds(),
+      });
+    }
+  }
+
+  setContentBounds(nextBounds: {
+    height?: number;
+    width?: number;
+    x?: number;
+    y?: number;
+  }): void {
+    this.setBounds(nextBounds);
+  }
+
+  setIgnoreMouseEvents(ignore: boolean, options?: { forward?: boolean }): void {
+    log(`BrowserWindow#${this.id}.setIgnoreMouseEvents`, [ignore, options]);
+    this.ignoreMouseEvents = !!ignore;
+    this.forwardMouseEvents = !!options?.forward;
+    if (this.isAvatarOverlay) {
+      BrowserWindow.notifyAvatarOverlay({
+        action: "pointer",
+        windowId: this.id,
+        ignore: this.ignoreMouseEvents,
+        forward: this.forwardMouseEvents,
+      });
+    }
   }
 
   show(): void {
     log(`BrowserWindow#${this.id}.show`, []);
     this.visible = true;
+    this.emitter.emit("show");
+    if (this.isAvatarOverlay) {
+      BrowserWindow.notifyAvatarOverlay({
+        action: "show",
+        windowId: this.id,
+        bounds: this.getBounds(),
+        ignore: this.ignoreMouseEvents,
+        forward: this.forwardMouseEvents,
+      });
+    }
+  }
+
+  showInactive(): void {
+    log(`BrowserWindow#${this.id}.showInactive`, []);
+    this.visible = true;
+    this.emitter.emit("show");
+    if (this.isAvatarOverlay) {
+      BrowserWindow.notifyAvatarOverlay({
+        action: "show",
+        windowId: this.id,
+        bounds: this.getBounds(),
+        ignore: this.ignoreMouseEvents,
+        forward: this.forwardMouseEvents,
+      });
+    }
   }
 
   hide(): void {
     log(`BrowserWindow#${this.id}.hide`, []);
     mobileViews.delete(this);
     this.visible = false;
+    this.emitter.emit("hide");
+    if (this.isAvatarOverlay) {
+      BrowserWindow.notifyAvatarOverlay({
+        action: "hide",
+        windowId: this.id,
+      });
+    }
   }
 
   focus(): void {
     log(`BrowserWindow#${this.id}.focus`, []);
-    BrowserWindow.focusedWindow = this;
+    if (!this.isAvatarOverlay) {
+      BrowserWindow.focusedWindow = this;
+    }
     this.emitter.emit("focus");
   }
+}
+
+{
+  const bridge = getIpcMainBridgeState();
+  bridge.getAvatarOverlayWindow = () => {
+    const win = BrowserWindow.avatarOverlayWindow;
+    return win && !win.isDestroyed() ? (win as unknown as { id: number; webContents: { id: number }; destroy: () => void }) : null;
+  };
+  bridge.markAvatarOverlayReady = (windowId: number) => {
+    const win = BrowserWindow.fromId(windowId);
+    if (win && win.isAvatarOverlay && !win.isDestroyed()) {
+      win.emitReadyToShow();
+    }
+  };
 }
 
 class WebContentsView {
@@ -1345,6 +1559,17 @@ const screen = {
     bounds: { height: number; width: number; x: number; y: number };
   } {
     log("screen.getDisplayMatching", []);
+    return this.getPrimaryDisplay();
+  },
+  getDisplayNearestPoint(point?: { x?: number; y?: number }): {
+    id: number;
+    scaleFactor: number;
+    size: { height: number; width: number };
+    workArea: { height: number; width: number; x: number; y: number };
+    workAreaSize: { height: number; width: number };
+    bounds: { height: number; width: number; x: number; y: number };
+  } {
+    log("screen.getDisplayNearestPoint", [point]);
     return this.getPrimaryDisplay();
   },
   getPrimaryDisplay(): {

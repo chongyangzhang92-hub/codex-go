@@ -8,7 +8,9 @@ import ai.sol.next.assist.SpokenRecognizer
 import ai.sol.next.assist.SpokenText
 import ai.sol.next.superapp.SolCcSwitchStore
 import ai.sol.next.superapp.SolCcSwitchStore.ProviderProfile
+import ai.sol.next.voice.SolAsrResult
 import ai.sol.next.voice.SolCloudAsrClient
+import ai.sol.next.voice.SolFreeCloudVoice
 import ai.sol.next.voice.SolRealtimeVoiceConfig
 import ai.sol.next.voice.SolSenseVoiceModelManager
 import ai.sol.next.voice.SolSenseVoiceOnDeviceEngine
@@ -23,11 +25,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.*
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -352,20 +357,26 @@ internal class MobileDockVoice(
         val local = turn.policy.localOnly
         val profile = voiceProfile()
         val cloud = route?.takeIf { !local && relay == null }
+        val device = cloud == null && relay == null
+        val useSenseVoice = device && SolSenseVoiceModelManager.isReady(app)
+        // Strictly honor the user's "Built-in Free Cloud Voice" privacy toggle before selecting or falling back.
+        fun freeCloudAllowed(): Boolean = !turn.policy.localOnly &&
+            turn.policy.permitsCloud() &&
+            app.realtimeVoicePrefs.state.value.useBuiltInFreeCloudVoice
+        val useFreeCloudFallback = device && !useSenseVoice && freeCloudAllowed() && !SolFreeCloudVoice.isAsrCoolingDown()
         fun routeCurrent() = when {
             relay != null -> turn.policy.permitsCloud() && voiceProfile() == profile &&
                 offerSponsoredSpeech(app.realtimeVoicePrefs.state.value, app.ccSwitch.state.value, profile)
             cloud != null -> cloud.recognizes && cloud.unchanged(voiceProfile())
+            useFreeCloudFallback -> freeCloudAllowed()
             else -> true
         }
         if (!routeCurrent()) return finish(null, ERROR_SETTINGS)
-        val device = cloud == null && relay == null
-        val useSenseVoice = device && SolSenseVoiceModelManager.isReady(app)
-        val offline = device && !useSenseVoice && recognizer.localAvailable()
-        if (!cloud.canListen(!local && phoneApproved, useSenseVoice || offline, relay != null)) {
+        val offline = device && !useSenseVoice && !useFreeCloudFallback && recognizer.localAvailable()
+        if (!cloud.canListen(!local && phoneApproved, useSenseVoice || offline, relay != null || useFreeCloudFallback)) {
             return finish(null, if (local) ERROR_LOCAL else ERROR_MODEL)
         }
-        if (device && !useSenseVoice) {
+        if (device && !useSenseVoice && !useFreeCloudFallback) {
             if (!offline && !recognizer.hasUsableSystemService()) return finish(null, ERROR_MODEL)
             turn.onStop = {
                 turn.scope.launch {
@@ -423,7 +434,75 @@ internal class MobileDockVoice(
                         val wav = encodePcm16ToWav(pcm)
                         ensureActive()
                         if (!turn.policy.permitsCloud() || !routeCurrent()) throw VoiceFailure(ERROR_SETTINGS)
-                        if (relay != null) relay.transcribe(wav) else checkNotNull(cloud).transcribe(wav) ?: ""
+                        suspend fun transcribeFreeCloudCancellable(): SolAsrResult =
+                            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                                val aborted = AtomicBoolean(false)
+                                val activeCall = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+                                fun isAborted(): Boolean = aborted.get() || !cont.isActive ||
+                                    !turn.policy.permitsCloud() || !routeCurrent() || !freeCloudAllowed()
+                                cont.invokeOnCancellation {
+                                    aborted.set(true)
+                                    activeCall.getAndSet(null)?.cancel()
+                                }
+                                Dispatchers.IO.dispatch(cont.context) {
+                                    val result = try {
+                                        if (isAborted()) {
+                                            SolAsrResult.Failure(SolAsrResult.Kind.NETWORK, "cancelled")
+                                        } else {
+                                            SolFreeCloudVoice.transcribeWav(
+                                                wav,
+                                                onCall = { call ->
+                                                    activeCall.set(call)
+                                                    if (isAborted()) call.cancel()
+                                                },
+                                                isCancelled = ::isAborted,
+                                            )
+                                        }
+                                    } finally {
+                                        activeCall.set(null)
+                                    }
+                                    if (cont.isActive) {
+                                        cont.resumeWith(Result.success(result))
+                                    }
+                                }
+                            }
+                        when {
+                            relay != null -> {
+                                val relayResult = try {
+                                    relay.transcribe(wav).orEmpty().trim()
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (_: Throwable) {
+                                    ""
+                                }
+                                if (relayResult.isNotEmpty()) {
+                                    relayResult
+                                } else {
+                                    ensureActive()
+                                    if (!turn.policy.permitsCloud() || !routeCurrent()) throw VoiceFailure(ERROR_SETTINGS)
+                                    if (freeCloudAllowed() && !SolFreeCloudVoice.isAsrCoolingDown()) {
+                                        when (val fb = transcribeFreeCloudCancellable()) {
+                                            is SolAsrResult.Text -> fb.text.trim()
+                                            is SolAsrResult.Failure -> ""
+                                        }
+                                    } else ""
+                                }
+                            }
+                            useFreeCloudFallback -> {
+                                ensureActive()
+                                if (!freeCloudAllowed()) throw VoiceFailure(ERROR_SETTINGS)
+                                when (val fb = transcribeFreeCloudCancellable()) {
+                                    is SolAsrResult.Text -> fb.text.trim()
+                                    is SolAsrResult.Failure -> when (fb.kind) {
+                                        SolAsrResult.Kind.EMPTY -> ""
+                                        SolAsrResult.Kind.NETWORK, SolAsrResult.Kind.RATE_LIMITED ->
+                                            throw java.io.IOException("free_cloud_asr_${fb.kind}")
+                                        else -> throw VoiceFailure(ERROR_MODEL)
+                                    }
+                                }
+                            }
+                            else -> checkNotNull(cloud).transcribe(wav) ?: ""
+                        }
                     } } ?: throw VoiceFailure(SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
                 }
             } catch (e: CancellationException) {
@@ -456,30 +535,67 @@ internal class MobileDockVoice(
         val format = AudioFormat.ENCODING_PCM_16BIT
         val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, channel, format)
         if (minBuffer <= 0) throw VoiceFailure(SpeechRecognizer.ERROR_AUDIO)
-        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-            channel, format, maxOf(6400, minBuffer))
+        val bufferBytes = maxOf(6400, minBuffer * 2)
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
+        )
+        var recorder: AudioRecord? = null
+        for (src in sources) {
+            val candidate = runCatching { AudioRecord(src, SAMPLE_RATE, channel, format, bufferBytes) }.getOrNull()
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = candidate
+                break
+            }
+            runCatching { candidate?.release() }
+        }
+        val activeRecorder = recorder ?: throw VoiceFailure(SpeechRecognizer.ERROR_AUDIO)
+        val aec = runCatching {
+            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(activeRecorder.audioSessionId)?.apply { enabled = true } else null
+        }.getOrNull()
+        val ns = runCatching {
+            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(activeRecorder.audioSessionId)?.apply { enabled = true } else null
+        }.getOrNull()
         val chunk = ByteArray(640)
-        val vad = MobileVoiceGate()
+        // Mobile microphones (especially Samsung/Xiaomi high-pass DSP) have higher spectral
+        // variation ratios and lower gain than desktop headsets; keep noise rejection while
+        // reliably capturing bright Mandarin/English speech.
+        val vad = MobileVoiceGate(
+            silenceMs = 720,
+            minDb = -54.0,
+            marginDb = 8.0,
+            maxVariationRatio = 0.65,
+        )
+        val rawFallback = ByteArrayOutputStream(32_000)
+        var consecutiveSpeechFrames = 0
+        var maxConsecutiveSpeechFrames = 0
+        var silencedStrikes = 0
         try {
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) throw VoiceFailure(SpeechRecognizer.ERROR_AUDIO)
             currentCoroutineContext().ensureActive()
             if (stopping.get()) throw VoiceFailure(SpeechRecognizer.ERROR_NO_MATCH)
-            recorder.startRecording()
-            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw VoiceFailure(ERROR_BACKGROUND)
+            activeRecorder.startRecording()
+            if (activeRecorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw VoiceFailure(ERROR_BACKGROUND)
             val start = SystemClock.elapsedRealtime()
             var offset = 0
-            var nextCheck = start
+            // Grace period for Android audio-focus transition so transient t=0ms silenced flags do not abort capture.
+            var nextCheck = start + 650L
             while (!stopping.get()) {
                 currentCoroutineContext().ensureActive()
                 val now = SystemClock.elapsedRealtime()
                 if (now >= nextCheck) {
-                    if (!unlocked() || recorder.activeRecordingConfiguration?.isClientSilenced == true) {
-                        throw VoiceFailure(ERROR_BACKGROUND)
+                    if (!unlocked()) throw VoiceFailure(ERROR_BACKGROUND)
+                    val silenced = activeRecorder.activeRecordingConfiguration?.isClientSilenced == true
+                    if (silenced) {
+                        silencedStrikes++
+                        if (silencedStrikes >= 2) throw VoiceFailure(ERROR_BACKGROUND)
+                    } else {
+                        silencedStrikes = 0
                     }
-                    nextCheck = now + 350
+                    nextCheck = now + 350L
                 }
-                if (now - start >= MAX_LISTEN_MS || !vad.speechDetected && now - start >= 6_000L) break
-                val count = recorder.read(chunk, offset, chunk.size - offset, AudioRecord.READ_NON_BLOCKING)
+                if (now - start >= MAX_LISTEN_MS || !vad.speechDetected && now - start >= 8_000L) break
+                val count = activeRecorder.read(chunk, offset, chunk.size - offset, AudioRecord.READ_NON_BLOCKING)
                 if (count < 0) throw VoiceFailure(SpeechRecognizer.ERROR_AUDIO)
                 offset += count
                 if (offset < chunk.size) {
@@ -487,14 +603,56 @@ internal class MobileDockVoice(
                     continue
                 }
                 offset = 0
+                if (!vad.speechDetected && rawFallback.size() < MAX_LISTEN_MS * 32) {
+                    rawFallback.write(chunk)
+                    // Reject DC offset / single impulse clicks: compute AC RMS around frame mean + zero crossings.
+                    var sum = 0.0
+                    var idx = 0
+                    while (idx < chunk.size) {
+                        val s = ((chunk[idx].toInt() and 255) or (chunk[idx + 1].toInt() shl 8)).toShort().toDouble()
+                        sum += s
+                        idx += 2
+                    }
+                    val mean = sum / 320.0
+                    var acEnergy = 0.0
+                    var zeroCrossings = 0
+                    var prevCentered = 0.0
+                    idx = 0
+                    while (idx < chunk.size) {
+                        val s = ((chunk[idx].toInt() and 255) or (chunk[idx + 1].toInt() shl 8)).toShort().toDouble() - mean
+                        acEnergy += s * s
+                        if (idx > 0 && ((prevCentered >= 0.0 && s < 0.0) || (prevCentered < 0.0 && s >= 0.0))) {
+                            zeroCrossings++
+                        }
+                        prevCentered = s
+                        idx += 2
+                    }
+                    val acDb = if (acEnergy > 0.0) 10.0 * kotlin.math.log10(acEnergy / (32768.0 * 32768.0 * 320.0)) else -120.0
+                    if (acDb > -52.0 && zeroCrossings in 4..180) {
+                        consecutiveSpeechFrames++
+                        if (consecutiveSpeechFrames > maxConsecutiveSpeechFrames) {
+                            maxConsecutiveSpeechFrames = consecutiveSpeechFrames
+                        }
+                    } else {
+                        consecutiveSpeechFrames = 0
+                    }
+                }
                 if (vad.accept(chunk)) break
             }
         } finally {
-            runCatching { recorder.stop() }
-            recorder.release()
+            runCatching { ns?.release() }
+            runCatching { aec?.release() }
+            runCatching { activeRecorder.stop() }
+            activeRecorder.release()
         }
-        if (!vad.speechDetected) throw VoiceFailure(SpeechRecognizer.ERROR_NO_MATCH)
-        return vad.audio()
+        if (vad.speechDetected) return vad.audio()
+        // Only on deliberate manual stop, allow relaxed recovery when sustained non-DC speech-like frames
+        // (>= 3 consecutive 20 ms frames = 60 ms) were captured so silent timeouts / single pops never upload.
+        val captured = rawFallback.toByteArray()
+        if (stopping.get() && maxConsecutiveSpeechFrames >= 3 && captured.size >= 12_800) {
+            return captured
+        }
+        throw VoiceFailure(SpeechRecognizer.ERROR_NO_MATCH)
     }
 
     fun speak(text: String, completed: (Boolean) -> Unit) {

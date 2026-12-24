@@ -431,9 +431,10 @@
     ["mydot","我的 Dot"],["computer","连接电脑"],
     ["models","模型设置"],["permissions","权限与连接"],["community","用户群与支持"],["reconnect","重新连接"]
   ];
-  // Desktop 26.1103 profileFooter.showPet and showMini both dispatch
-  // avatar-overlay-open. Its Electron BrowserWindow has no Android surface.
-  // Keep the renderer's localized label, Radix selection and focus restoration.
+  // Desktop profileFooter.showPet / hidePet / showMini dispatch official
+  // avatar-overlay-open directly to Codex main process (rendered via official
+  // /avatar-overlay companion frame). Only hide desktop keyboard shortcut hints
+  // and close the mobile drawer when the user taps the item.
   const profileMenu='[role="menu"][aria-labelledby]';
   const menuKey='[data-menu-row-content] > span.ms-2.text-xs.text-codex-description';
   const petIcon='[data-leading-icon-slot="menu"] svg :is(path[d^="M8.72925 8.8789V7.93135"],use[href*="pet-egg-"],g[id="window-mini"])';
@@ -445,8 +446,6 @@
   function petRow(item){
     if(!item || item.closest('[data-plugin-id],[data-skill-id]'))return false;
     const hint=item.querySelector(menuKey);
-    // The shortcut can be localized, changed or unset. The leading asset is
-    // stable across those variants in the pinned renderer.
     return !!item.querySelector(petIcon) || /^Alt\+(?:Super|Meta)\+P$/i.test(hint?.textContent.trim());
   }
   function mountProfileMenu(){
@@ -457,36 +456,15 @@
       }
     }
   }
-  let petPending=false;
   function routePet(event){
     if(!port || !event.isTrusted || event.defaultPrevented || document.hidden)return;
     const item=event.target.closest?.('[role="menuitem"]');
     if(!item || !profileOwner(item.closest(profileMenu)) || !petRow(item) || !visible(item) ||
        item.closest('[aria-disabled="true"],[data-disabled],[data-state="closed"]'))return;
-    const bridge=window.electronBridge,send=bridge?.sendMessageFromView;
-    if(typeof send!=="function")return;
-    if(petPending || event.repeat){
-      event.preventDefault();event.stopImmediatePropagation();return;
-    }
-    // Limit the adapter to this trusted gesture. Renderer dispatch is synchronous
-    // and reads electronBridge on every call. No JS event can open a native page.
-    const client=port;
-    let selected=false;
-    function forward(message,...args){
-      if(message?.type!=="avatar-overlay-open" || !event.eventPhase)
-        return send.call(this,message,...args);
-      selected=true;
-      return Promise.resolve();
-    }
-    if(!Reflect.set(bridge,"sendMessageFromView",forward))return;
-    petPending=true;
+    // Allow official Codex Desktop avatar-overlay-open flow to run untouched;
+    // simply fold the mobile sidebar drawer afterward so the companion is visible.
     requestAnimationFrame(()=>{
-      if(bridge.sendMessageFromView===forward)Reflect.set(bridge,"sendMessageFromView",send);
-      petPending=false;
-      if(!selected || client!==port || document.hidden)return;
-      if(busy){toast(localLabel("请等待任务提交完成"));return}
       if(root.hasAttribute("data-codex-drawer-open"))window.__codexMobile?.closeIfOpen();
-      post({type:"open",page:"mydot"});
     });
   }
   new MutationObserver(()=>{
@@ -1270,6 +1248,118 @@
     if(!active||(!current?.contains(event.target)&&!event.target.contains(current)))return;
     event.preventDefault();event.stopImmediatePropagation();
     if(event.isTrusted&&!commitEcho(event))submit();
+  },true);
+  // Protect large-text / rich-HTML paste in Android WebView ProseMirror composer:
+  // upstream transformPastedHTML drops HTML > 100 KB into a single space (" "),
+  // and giant rich-HTML DOM trees can stall Android WebView. When pasting large
+  // text or bloated HTML without files, insert the full plain text cleanly in chunks.
+  let bypassingLargePaste=false;
+  const selectableInputTypes=new Set(["text","search","url","tel","password"]);
+  function dispatchPlainPasteFallback(editor,value){
+    if(!value)return true;
+    bypassingLargePaste=true;
+    try{
+      const dt=new DataTransfer();
+      dt.setData("text/plain",value);
+      const ev=new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:dt});
+      editor.dispatchEvent(ev);
+      return true;
+    }catch{
+      return false;
+    }finally{
+      bypassingLargePaste=false;
+    }
+  }
+  function insertRemainderViaSelectionRange(editor,value){
+    if(!value)return true;
+    try{
+      const sel=window.getSelection?.();
+      if(sel && sel.rangeCount>0){
+        const range=sel.getRangeAt(0);
+        if(editor.contains(range.commonAncestorContainer)){
+          range.deleteContents();
+          const node=document.createTextNode(value);
+          range.insertNode(node);
+          range.setStartAfter(node);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          editor.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertFromPaste",data:value}));
+          return true;
+        }
+      }
+      editor.append(document.createTextNode(value));
+      editor.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertFromPaste",data:value}));
+      return true;
+    }catch{
+      return false;
+    }
+  }
+  document.addEventListener("paste",event=>{
+    if(bypassingLargePaste)return;
+    const target=event.target;
+    const editor=target?.closest?.(editorSelector+",textarea,input");
+    if(!editor)return;
+    if(editor instanceof HTMLInputElement){
+      const t=(editor.type||"text").toLowerCase();
+      if(!selectableInputTypes.has(t) || typeof editor.setRangeText!=="function")return;
+    }
+    const cd=event.clipboardData;
+    if(!cd || (cd.files && cd.files.length>0))return;
+    const plain=cd.getData("text/plain")||"";
+    const html=cd.getData("text/html")||"";
+    if(html.length<=50000 && plain.length<=4000)return;
+    let text=plain;
+    if(!text && html){
+      try{
+        const doc=new DOMParser().parseFromString(html,"text/html");
+        text=(doc.body?.innerText||doc.body?.textContent||"").trim();
+      }catch{}
+    }
+    if(!text)return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if(editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement){
+      const start=editor.selectionStart??editor.value.length;
+      const end=editor.selectionEnd??editor.value.length;
+      let insertText=text;
+      if(typeof editor.maxLength==="number" && editor.maxLength>=0){
+        const kept=editor.value.length-(end-start);
+        const room=Math.max(0,editor.maxLength-kept);
+        insertText=insertText.slice(0,room);
+      }
+      editor.setRangeText(insertText,start,end,"end");
+      editor.dispatchEvent(new Event("input",{bubbles:true}));
+      return;
+    }
+    const chunkSize=24000;
+    let committed=0;
+    for(let i=0;i<text.length;i+=chunkSize){
+      const slice=text.slice(i,i+chunkSize);
+      if(document.execCommand?.("insertText",false,slice)){
+        committed+=slice.length;
+      }else{
+        break;
+      }
+    }
+    if(committed<text.length){
+      const remainder=text.slice(committed);
+      const beforeLen=(editor.textContent||"").length;
+      const ok=dispatchPlainPasteFallback(editor,remainder);
+      const afterLen=(editor.textContent||"").length;
+      const insertedNow=Math.max(0,afterLen-beforeLen);
+      const stillMissing=ok ? remainder.slice(insertedNow) : remainder;
+      if(stillMissing.length>0){
+        const beforeRangeLen=(editor.textContent||"").length;
+        const rangeOk=insertRemainderViaSelectionRange(editor,stillMissing);
+        const afterRangeLen=(editor.textContent||"").length;
+        if(!rangeOk || afterRangeLen-beforeRangeLen<stillMissing.length){
+          const lost=stillMissing.slice(Math.max(0,afterRangeLen-beforeRangeLen));
+          window.__solLastUncommittedPaste=lost;
+          console.error("[codex-phone] large paste incomplete; preserved uncommitted suffix length:",lost.length);
+        }
+      }
+    }
   },true);
   window.codexPhoneBack=()=>{
     if(closeContextActions())return true;

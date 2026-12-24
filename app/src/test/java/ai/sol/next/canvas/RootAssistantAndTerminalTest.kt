@@ -519,4 +519,87 @@ class RootAssistantAndTerminalTest {
         assertEquals(CodexTerminalAction.SwitchMode(CodexTerminalMode.CODEX), CodexTerminalRouter.parse("codex", CodexTerminalMode.SHELL))
         assertNull(CodexTerminalRouter.parse("   ", CodexTerminalMode.CODEX))
     }
+
+    @Test
+    fun rootStrategyAdvisorAndTempRootScriptsSupportPermanentAndZeroFlashTempRoot() {
+        val gkiPixel = DeviceRootSnapshot(
+            manufacturer = "Google", brand = "google", model = "Pixel 9", deviceCodename = "tokay",
+            hardware = "tokay", androidRelease = "15", sdkInt = 35, securityPatch = "2026-12-05",
+            abi = "arm64-v8a", kernelVersion = "6.1.99-android14-11-g1234", gkiKmi = "android14-6.1",
+            isGkiKernel = true, abPartition = true, activeSlot = "_a", recommendedPartition = "init_boot",
+            bootloaderStatus = BootloaderStatus.UNLOCKED, verifiedBootState = "orange",
+            devOptionsEnabled = true, usbDebuggingEnabled = true, oemUnlockAllowed = true,
+            suBinaryPath = null, installedManagers = emptyList(), wirelessHelperOnline = true,
+        )
+        val gkiPlan = RootStrategyAdvisor.plan(gkiPixel)
+        assertEquals(OfficialRootManager.KERNELSU_NEXT, gkiPlan.recommendedManager)
+        assertTrue(gkiPlan.tempRootSupported)
+        assertTrue(gkiPlan.gkiArtifactHint.contains("android14-6.1"))
+        assertTrue(gkiPlan.tempRootCommands.any { it.contains("fastboot boot") })
+
+        val samsung = gkiPixel.copy(manufacturer = "Samsung", brand = "samsung", model = "SM-S9380")
+        val samsungPlan = RootStrategyAdvisor.plan(samsung)
+        assertEquals(OfficialRootManager.MAGISK, samsungPlan.recommendedManager)
+        assertFalse(samsungPlan.tempRootSupported)
+        assertTrue(samsungPlan.tempRootCommands.isEmpty())
+
+        // GKI kernel with empty KMI must stay consistent (GKI 2.0 wording, never contradicting as Non-GKI)
+        val unknownKmiGki = gkiPixel.copy(kernelVersion = "6.1.99-gki", gkiKmi = "", isGkiKernel = true)
+        val unknownKmiPlan = RootStrategyAdvisor.plan(unknownKmiGki)
+        assertEquals(OfficialRootManager.KERNELSU, unknownKmiPlan.recommendedManager)
+        assertTrue(unknownKmiPlan.permanentSummaryZh.contains("GKI 2.0"))
+        assertFalse(unknownKmiPlan.permanentSummaryZh.contains("非 GKI"))
+        assertTrue(unknownKmiPlan.permanentSummaryEn.contains("GKI 2.0"))
+        assertFalse(unknownKmiPlan.permanentSummaryEn.contains("Non-GKI"))
+
+        // Kernel-carrying boot.img generates zero-flash temp-root scripts; ramdisk-only init_boot does NOT.
+        val bootFile = temp.newFile("temp_boot.img").apply { writeBytes(makeAndroidBootImage(headerVersion = 4, kernelSize = 65536, ramdiskSize = 4096)) }
+        val bootImg = PreparedBootImage("boot", "temp_boot.img", bootFile, "Downloads/codex-root/temp_boot.img", BootImageValidator.inspect(bootFile)!!, BootImageProvenance.PATCHED_USER)
+        val bootScripts = FirmwareBootWorkbench.buildPcFlashScripts(gkiPixel, bootImg, null)
+        assertTrue(bootScripts["temp-root-mac-linux.sh"]!!.contains("fastboot boot"))
+        assertTrue(bootScripts["temp-root-windows.bat"]!!.contains("fastboot boot"))
+
+        // Dedicated temp-root bundle builder outputs ONLY temp-root scripts (never permanent flash scripts!)
+        // and works cleanly even when device recommendedPartition is init_boot.
+        val tempOnly = FirmwareBootWorkbench.buildTempRootPcScripts(gkiPixel, bootImg)
+        assertEquals(setOf("temp-root-mac-linux.sh", "temp-root-windows.bat"), tempOnly.keys)
+        assertTrue(tempOnly["temp-root-mac-linux.sh"]!!.contains("fastboot boot"))
+        assertFalse(tempOnly["temp-root-mac-linux.sh"]!!.contains("fastboot flash"))
+
+        // Disjoint cache prefixes prevent KernelSU_Next_ from colliding with KernelSU_
+        assertFalse(OfficialRootManager.KERNELSU.cachePrefix == OfficialRootManager.KERNELSU_NEXT.cachePrefix)
+        assertFalse(OfficialRootManager.KERNELSU_NEXT.cachePrefix.startsWith(OfficialRootManager.KERNELSU.cachePrefix))
+
+        val initFile = temp.newFile("only_init.img").apply { writeBytes(makeAndroidBootImage(headerVersion = 4, kernelSize = 0, ramdiskSize = 65536)) }
+        val initImg = PreparedBootImage("init_boot", "only_init.img", initFile, "Downloads/codex-root/only_init.img", BootImageValidator.inspect(initFile)!!, BootImageProvenance.PATCHED_USER)
+        val initScripts = FirmwareBootWorkbench.buildPcFlashScripts(gkiPixel, initImg, null)
+        assertFalse(initScripts.containsKey("temp-root-mac-linux.sh"))
+        assertFalse(initScripts.containsKey("temp-root-windows.bat"))
+        try {
+            FirmwareBootWorkbench.buildTempRootPcScripts(gkiPixel, initImg)
+            fail("Expected ramdisk-only init_boot to be rejected for temp-root bundle")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+
+        // setActiveSlot rejects non-a/b slots cleanly
+        val dummyTransport = object : FastbootTransport {
+            override fun write(data: ByteArray, length: Int, timeoutMs: Int): Int = length
+            override fun read(buffer: ByteArray, timeoutMs: Int): Int {
+                val ok = "OKAY".toByteArray()
+                System.arraycopy(ok, 0, buffer, 0, ok.size)
+                return ok.size
+            }
+            override fun close() {}
+        }
+        val fb = FastbootProtocolClient(dummyTransport)
+        assertTrue(fb.setActiveSlot("a").ok)
+        assertTrue(fb.setActiveSlot("_b").ok)
+        try {
+            fb.setActiveSlot("c")
+            fail("Expected invalid slot to throw")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
+    }
 }

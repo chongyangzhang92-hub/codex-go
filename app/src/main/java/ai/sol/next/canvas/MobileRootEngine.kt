@@ -772,6 +772,15 @@ internal class FastbootProtocolClient(private val transport: FastbootTransport) 
     fun flashingUnlock(onInfo: (String) -> Unit = {}): FastbootResponse =
         command("flashing unlock", timeoutMs = 60_000, onInfo = onInfo)
 
+    fun getAllVars(onInfo: (String) -> Unit = {}): FastbootResponse =
+        command("getvar:all", timeoutMs = 20_000, onInfo = onInfo)
+
+    fun setActiveSlot(slot: String, onInfo: (String) -> Unit = {}): FastbootResponse {
+        val clean = slot.trim().lowercase(Locale.US).removePrefix("_")
+        require(clean == "a" || clean == "b") { "仅支持切换 A/B 槽位 (a 或 b)，已拒绝：$slot" }
+        return command("set_active:$clean", timeoutMs = 15_000, onInfo = onInfo)
+    }
+
     fun reboot(): FastbootResponse = command("reboot", timeoutMs = 15_000)
 
     fun downloadImage(
@@ -995,10 +1004,177 @@ internal enum class OfficialRootManager(
     val packageName: String,
     val repoPath: String,
     val assetPrefix: String,
+    val cachePrefix: String,
 ) {
-    MAGISK("Magisk", "com.topjohnwu.magisk", "topjohnwu/Magisk", "Magisk-v"),
-    KERNELSU("KernelSU", "me.weishu.kernelsu", "tiann/KernelSU", "KernelSU_"),
-    APATCH("APatch", "me.bmax.apatch", "bmax121/APatch", "APatch_"),
+    MAGISK("Magisk", "com.topjohnwu.magisk", "topjohnwu/Magisk", "Magisk-v", "magisk_official_"),
+    KERNELSU_NEXT("KernelSU Next", "com.rifsxd.ksunext", "KernelSU-Next/KernelSU-Next", "KernelSU_Next_", "kernelsu_next_"),
+    KERNELSU("KernelSU", "me.weishu.kernelsu", "tiann/KernelSU", "KernelSU_", "kernelsu_classic_"),
+    APATCH("APatch", "me.bmax.apatch", "bmax121/APatch", "APatch_", "apatch_official_"),
+}
+
+internal data class RootStrategyPlan(
+    val recommendedManager: OfficialRootManager,
+    val gkiArtifactHint: String,
+    val permanentSummaryZh: String,
+    val permanentSummaryEn: String,
+    val tempRootSupported: Boolean,
+    val tempRootModeLabelZh: String,
+    val tempRootModeLabelEn: String,
+    val tempRootSummaryZh: String,
+    val tempRootSummaryEn: String,
+    val tempRootStepsZh: List<String>,
+    val tempRootStepsEn: List<String>,
+    val tempRootCommands: List<String>,
+)
+
+/**
+ * Pure, deterministic Root & Temporary-Root planner based on real device hardware telemetry.
+ * Strictly grounded in real Android Bootloader / GKI / Fastboot architecture (zero fake claims).
+ */
+internal object RootStrategyAdvisor {
+    fun plan(snap: DeviceRootSnapshot, patchedBoot: PreparedBootImage? = null): RootStrategyPlan {
+        val isSamsung = "samsung" in "${snap.manufacturer} ${snap.brand}".lowercase(Locale.US)
+        val hasKmi = snap.isGkiKernel && snap.gkiKmi.isNotBlank()
+        val recommended = when {
+            isSamsung -> OfficialRootManager.MAGISK
+            hasKmi -> OfficialRootManager.KERNELSU_NEXT
+            snap.isGkiKernel -> OfficialRootManager.KERNELSU
+            else -> OfficialRootManager.MAGISK
+        }
+        val kmiHint = if (hasKmi) {
+            "${snap.gkiKmi} GKI (${snap.gkiKmi}-boot.img / LKM)"
+        } else if (snap.isGkiKernel) {
+            "GKI 2.0 (${snap.recommendedPartition}.img)"
+        } else {
+            "Non-GKI (${snap.recommendedPartition}.img · Magisk / APatch)"
+        }
+        val permZh = when {
+            isSamsung -> "三星机型无标准 Fastboot，推荐使用 Magisk 修补同版本五件套 AP_*.tar.md5 后经 Odin 刷入（需先解 BL，会触发 Knox）。"
+            hasKmi && snap.recommendedPartition == "init_boot" ->
+                "本机为 Android ${snap.androidRelease} GKI 2.0（KMI ${snap.gkiKmi} · init_boot 分区）。首选 KernelSU Next / KernelSU（LKM 模式修补 init_boot.img，内核级隐蔽性强），或用 Magisk 通用修补 init_boot.img。"
+            hasKmi ->
+                "本机为 GKI 2.0（KMI ${snap.gkiKmi} · boot 分区）。推荐 KernelSU Next / KernelSU（支持 GKI 内核替换或 LKM 修补 boot.img）或 Magisk。"
+            snap.isGkiKernel ->
+                "本机为 GKI 2.0 内核（未识别到具体 KMI 字符串，目标分区 ${snap.recommendedPartition}.img）。推荐 KernelSU / KernelSU Next（LKM 模式修补 ${snap.recommendedPartition}.img，或核对内核版本后选择 GKI 镜像），亦可使用 Magisk 通用修补。"
+            else ->
+                "本机为非 GKI 架构（目标分区 ${snap.recommendedPartition}.img），首选 Magisk 通用修补（或 APatch 内核补丁）。"
+        }
+        val permEn = when {
+            isSamsung -> "Samsung uses Odin Download Mode (no standard Fastboot). Patch the matching AP_*.tar.md5 with Magisk and flash via Odin."
+            hasKmi -> "GKI 2.0 (${snap.gkiKmi}, partition ${snap.recommendedPartition}). KernelSU Next / KernelSU LKM or Magisk patching is recommended."
+            snap.isGkiKernel -> "GKI 2.0 kernel (exact KMI string not reported, partition ${snap.recommendedPartition}). KernelSU / KernelSU Next LKM or Magisk patching is recommended."
+            else -> "Non-GKI device (${snap.recommendedPartition}.img). Magisk (or APatch) patching is recommended."
+        }
+        val tempFile = patchedBoot?.takeIf { it.info.supportsTempBoot }?.displayName
+            ?: if (hasKmi) "kernelsu_${snap.gkiKmi}_boot.img" else "patched_boot.img"
+
+        val (tempSupported, modeZh, modeEn, tempSummaryZh, tempSummaryEn, stepsZh, stepsEn) = when {
+            isSamsung -> TempSpec(
+                supported = false,
+                modeZh = "三星无标准 fastboot boot",
+                modeEn = "No fastboot boot on Samsung",
+                summaryZh = "三星手机使用 Odin Download 模式，不支持标准 fastboot boot 内存临时启动；如需 Root 请切换到「永久 Root」页使用 Magisk + Odin。",
+                summaryEn = "Samsung Download Mode does not support standard fastboot boot RAM booting. Use Permanent Root (Magisk + Odin).",
+                stepsZh = listOf(
+                    "三星机型无法零刷写临时启动；若只需免 Root 自动化，直接使用本应用的「免 Root 无线调试」即可。",
+                    "若需真机 Root，请切换到「永久 Root」页按 Magisk + Odin AP 修补流程操作。",
+                ),
+                stepsEn = listOf(
+                    "Samsung devices do not support RAM-only fastboot boot; use Wireless Debugging for no-root automation.",
+                    "For real root, switch to the Permanent Root tab and follow Magisk + Odin AP patching.",
+                ),
+            )
+            snap.recommendedPartition == "boot" -> TempSpec(
+                supported = true,
+                modeZh = "原生支持 · 零刷写 fastboot boot",
+                modeEn = "Native · Zero-flash fastboot boot",
+                summaryZh = "本机使用 boot.img（含完整内核与 ramdisk），已解锁 Bootloader 后可直接执行 fastboot boot 在内存中临时启动 Root——完全不改写闪存分区，重启即 100% 恢复官方原厂系统且保留 OTA！",
+                summaryEn = "This device uses boot.img (kernel + ramdisk). With unlocked Bootloader, fastboot boot runs Root purely in RAM without touching flash; reboot restores 100% stock!",
+                stepsZh = listOf(
+                    "确认 Bootloader 已解锁（未解锁时无法使用 fastboot boot）。",
+                    "从官方全量包提取同版本原厂 boot.img，用 Magisk / KernelSU Next / APatch 修补得到 $tempFile。",
+                    "在本页加载该 boot.img（确认通过「支持临时启动」内核头校验）。",
+                    "手机进入 Fastboot 模式，点下方「USB-OTG 临时 Root 试启动」或导出电脑一键临时 Root 脚本运行 fastboot boot。",
+                    "开机后即拥有完整临时 Root（uid=0），用完重启手机立刻恢复无痕原厂状态！",
+                ),
+                stepsEn = listOf(
+                    "Ensure Bootloader is unlocked (required for fastboot boot).",
+                    "Extract stock boot.img and patch it with Magisk / KernelSU Next / APatch to produce $tempFile.",
+                    "Load the patched boot.img below (must pass kernel header temp-boot check).",
+                    "Boot into Fastboot and tap USB-OTG Temp Boot or run the exported temp-root PC script.",
+                    "Enjoy full temporary root (uid=0); a normal reboot restores 100% untouched stock!",
+                ),
+            )
+            hasKmi -> TempSpec(
+                supported = true,
+                modeZh = "GKI 内核支持 · fastboot boot (${snap.gkiKmi})",
+                modeEn = "GKI Temp Boot (${snap.gkiKmi})",
+                summaryZh = "本机日常永久 Root 在 init_boot，但 Android GKI 2.0 同样支持零刷写临时 Root！只需下载与本机 KMI（${snap.gkiKmi}）一致的官方 KernelSU / KernelSU Next GKI boot.img，通过 fastboot boot 直接内存启动——不改写任何分区，重启立刻还原原厂！",
+                summaryEn = "Although permanent Magisk uses init_boot, GKI 2.0 (${snap.gkiKmi}) supports zero-flash Temporary Root using a KMI-matching KernelSU / KernelSU Next GKI boot.img via fastboot boot!",
+                stepsZh = listOf(
+                    "确认 Bootloader 已解锁，并核对本机内核 KMI：${snap.gkiKmi}。",
+                    "前往 KernelSU Next / KernelSU 官方 Releases 下载匹配 ${snap.gkiKmi} 的 GKI boot.img（注意：不要选 init_boot.img，因为 init_boot 不含内核无法 fastboot boot）。",
+                    "在本页加载该 GKI boot.img，本助手会自动校验其 ANDROID! 内核头与 supportsTempBoot 标志。",
+                    "进入 Fastboot 后通过 USB-OTG「临时 Root 试启动」或导出电脑 temp-root 一键脚本执行 fastboot boot。",
+                    "开机打开 KernelSU Next / KernelSU 即可临时使用 Root，重启手机即 100% 恢复原厂无痕迹！",
+                ),
+                stepsEn = listOf(
+                    "Ensure Bootloader is unlocked and confirm exact KMI: ${snap.gkiKmi}.",
+                    "Download the matching ${snap.gkiKmi} GKI boot.img from KernelSU Next / KernelSU Releases (do NOT use init_boot for fastboot boot).",
+                    "Load that GKI boot.img here to verify its ANDROID! kernel header.",
+                    "Enter Fastboot and run USB-OTG Temp Boot or the exported temp-root PC script.",
+                    "Use temporary root until next reboot — rebooting restores 100% stock!",
+                ),
+            )
+            else -> TempSpec(
+                supported = true,
+                modeZh = "需含内核 boot.img · fastboot boot",
+                modeEn = "Requires kernel boot.img",
+                summaryZh = "init_boot.img 仅含 ramdisk 无法单独 fastboot boot；如需零刷写临时 Root，请加载包含内核的修补版 boot.img 后再执行 fastboot boot。",
+                summaryEn = "Ramdisk-only init_boot cannot be passed to fastboot boot. Load a kernel-carrying patched boot.img for RAM-only temporary root.",
+                stepsZh = listOf(
+                    "确认 Bootloader 已解锁。",
+                    "准备含内核的修补版 boot.img（非 init_boot.img）并在下方加载校验。",
+                    "进入 Fastboot 执行 fastboot boot $tempFile 内存临时启动。",
+                ),
+                stepsEn = listOf(
+                    "Ensure Bootloader is unlocked.",
+                    "Load a kernel-carrying patched boot.img (not init_boot.img) below.",
+                    "Enter Fastboot and execute fastboot boot $tempFile.",
+                ),
+            )
+        }
+        val tempCmds = if (isSamsung) emptyList() else listOf(
+            "# 零刷写临时 Root（仅加载到内存，重启 100% 恢复原厂，不改写分区！）",
+            "adb reboot bootloader",
+            "fastboot devices",
+            "fastboot boot $tempFile",
+        )
+        return RootStrategyPlan(
+            recommendedManager = recommended,
+            gkiArtifactHint = kmiHint,
+            permanentSummaryZh = permZh,
+            permanentSummaryEn = permEn,
+            tempRootSupported = tempSupported,
+            tempRootModeLabelZh = modeZh,
+            tempRootModeLabelEn = modeEn,
+            tempRootSummaryZh = tempSummaryZh,
+            tempRootSummaryEn = tempSummaryEn,
+            tempRootStepsZh = stepsZh,
+            tempRootStepsEn = stepsEn,
+            tempRootCommands = tempCmds,
+        )
+    }
+
+    private data class TempSpec(
+        val supported: Boolean,
+        val modeZh: String,
+        val modeEn: String,
+        val summaryZh: String,
+        val summaryEn: String,
+        val stepsZh: List<String>,
+        val stepsEn: List<String>,
+    )
 }
 
 internal data class DownloadedManagerApk(
@@ -1037,17 +1213,48 @@ internal object RootManagerInstaller {
             magic[2] == 0x03.toByte() && magic[3] == 0x04.toByte()
     }
 
+    private fun matchesCachedFilename(fileName: String, manager: OfficialRootManager): Boolean {
+        if (!fileName.endsWith(".apk", ignoreCase = true)) return false
+        if (fileName.startsWith(manager.cachePrefix, ignoreCase = true)) return true
+        // Legacy cache filename compatibility while preventing KernelSU_Next_ from colliding with KernelSU_.
+        if (manager == OfficialRootManager.KERNELSU &&
+            fileName.startsWith(OfficialRootManager.KERNELSU_NEXT.assetPrefix, ignoreCase = true)
+        ) {
+            return false
+        }
+        return fileName.startsWith(manager.assetPrefix, ignoreCase = true)
+    }
+
+    private fun verifyApkPackageIdentity(context: Context, apkFile: File, expectedPackage: String): Boolean {
+        val pkgInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            }
+        }.getOrNull() ?: return false
+        return pkgInfo.packageName == expectedPackage
+    }
+
     fun findCachedApk(app: SolNextApp, manager: OfficialRootManager): DownloadedManagerApk? {
         val dir = File(app.cacheDir, "sol-updates")
         if (!dir.isDirectory) return null
         val match = dir.listFiles()
-            ?.filter { it.isFile && it.name.startsWith(manager.assetPrefix, ignoreCase = true) && it.name.endsWith(".apk", ignoreCase = true) }
-            ?.maxByOrNull { it.lastModified() }
+            ?.filter { it.isFile && matchesCachedFilename(it.name, manager) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.firstOrNull { isValidApkZip(it) && verifyApkPackageIdentity(app, it, manager.packageName) }
             ?: return null
-        if (!isValidApkZip(match)) return null
+        val ver = match.nameWithoutExtension
+            .removePrefix(manager.cachePrefix)
+            .removePrefix(manager.assetPrefix)
+            .ifBlank { "cached" }
         return DownloadedManagerApk(
             manager = manager,
-            versionTag = match.nameWithoutExtension.removePrefix(manager.assetPrefix).ifBlank { "cached" },
+            versionTag = ver,
             file = match,
             sha256 = BootImageValidator.sha256File(match),
         )
@@ -1088,9 +1295,12 @@ internal object RootManagerInstaller {
         if (apkUrl.isEmpty()) throw IOException("官方发布页未包含可安装的 ${manager.displayName} APK")
 
         val dir = File(app.cacheDir, "sol-updates").apply { mkdirs() }
-        val safeName = apkName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val rawSafe = apkName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val safeName = if (rawSafe.startsWith(manager.cachePrefix, ignoreCase = true)) rawSafe else "${manager.cachePrefix}$rawSafe"
         val target = File(dir, safeName)
-        if (isValidApkZip(target) && (expectedSize <= 0L || target.length() == expectedSize)) {
+        if (isValidApkZip(target) && (expectedSize <= 0L || target.length() == expectedSize) &&
+            verifyApkPackageIdentity(app, target, manager.packageName)
+        ) {
             return@withContext DownloadedManagerApk(
                 manager = manager,
                 versionTag = tag,
@@ -1107,9 +1317,9 @@ internal object RootManagerInstaller {
                 else "正在下载 ${manager.displayName} $tag · ${done / 1024} KB",
             )
         }
-        if (!isValidApkZip(tmp)) {
+        if (!isValidApkZip(tmp) || !verifyApkPackageIdentity(app, tmp, manager.packageName)) {
             tmp.delete()
-            throw IOException("下载的 ${manager.displayName} 文件不是有效 APK")
+            throw IOException("下载的 ${manager.displayName} 文件校验失败（包名或 APK 格式不匹配）")
         }
         if (target.exists()) target.delete()
         if (!tmp.renameTo(target)) {
@@ -1406,7 +1616,9 @@ internal object FirmwareBootWorkbench {
                     val lower = name.lowercase(Locale.US)
                     if (lower.endsWith(".img") &&
                         size in BootImageValidator.MIN_BOOT_IMAGE_BYTES..BootImageValidator.MAX_BOOT_IMAGE_BYTES &&
-                        (lower.startsWith("magisk_patched") || lower.startsWith("kernelsu_patched") || lower.startsWith("apatch_patched"))
+                        (lower.startsWith("magisk_patched") || lower.startsWith("kernelsu_patched") ||
+                            lower.startsWith("kernelsu_next") || lower.startsWith("ksu_patched") ||
+                            lower.startsWith("apatch_patched"))
                     ) {
                         return@use Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(idCol).toString())
                     }
@@ -1538,6 +1750,9 @@ internal object FirmwareBootWorkbench {
             "flash-root-mac-linux.sh" to shFlash,
             "flash-root-windows.bat" to batFlash,
         )
+        if (patched.info.supportsTempBoot) {
+            scripts.putAll(buildTempRootPcScripts(snapshot, patched))
+        }
         if (factoryStock != null) {
             val stockTargetPart = "${factoryStock.partitionName}$slotSuffix"
             require(FastbootProtocolClient.isSafeBootPartition(stockTargetPart)) {
@@ -1597,12 +1812,108 @@ internal object FirmwareBootWorkbench {
         return scripts
     }
 
+    /**
+     * Builds strictly temporary-boot-only scripts (`fastboot boot`, zero flash writes) for a
+     * kernel-carrying image. Independent of any permanent `init_boot` stock image so a user with
+     * stock `init_boot` + temporary GKI `boot.img` never gets blocked or handed permanent flash scripts.
+     */
+    fun buildTempRootPcScripts(
+        snapshot: DeviceRootSnapshot,
+        tempBoot: PreparedBootImage,
+    ): Map<String, String> {
+        require(tempBoot.info.supportsTempBoot) {
+            "${tempBoot.displayName} 不包含内核（${tempBoot.partitionName}），不支持 fastboot boot 零刷写临时 Root"
+        }
+        val codename = snapshot.deviceCodename.ifBlank { "unknown" }
+        val patchedName = tempBoot.displayName
+        val patchedSha = tempBoot.info.sha256
+        val shTemp = """
+            |#!/usr/bin/env bash
+            |# codex go Root 助手自动生成的「零刷写临时 Root」脚本 (macOS / Linux)
+            |# 原理：使用 fastboot boot 将镜像加载至内存启动，不改写任何闪存分区，重启即 100% 恢复原厂！
+            |# 目标机型：${snapshot.manufacturer} ${snapshot.model} ($codename)
+            |set -euo pipefail
+            |
+            |PATCHED="$patchedName"
+            |EXPECTED_SHA="$patchedSha"
+            |EXPECTED_PRODUCT="$codename"
+            |
+            |command -v fastboot >/dev/null 2>&1 || { echo "未检测到 fastboot，请先安装 Android Platform-Tools"; exit 1; }
+            |[ -f "${'$'}PATCHED" ] || { echo "找不到镜像文件：${'$'}PATCHED"; exit 1; }
+            |
+            |echo "[1/3] 校验临时 Root 镜像 SHA-256..."
+            |if command -v sha256sum >/dev/null 2>&1; then
+            |  ACTUAL_SHA=${'$'}(sha256sum "${'$'}PATCHED" | awk '{print ${'$'}1}')
+            |else
+            |  ACTUAL_SHA=${'$'}(shasum -a 256 "${'$'}PATCHED" | awk '{print ${'$'}1}')
+            |fi
+            |[ "${'$'}ACTUAL_SHA" = "${'$'}EXPECTED_SHA" ] || { echo "SHA-256 校验失败，已安全中止！"; exit 1; }
+            |
+            |echo "[2/3] 校验已连接 Fastboot 设备..."
+            |fastboot devices
+            |PROD=${'$'}(fastboot getvar product 2>&1 | awk -F': ' '/product:/{print ${'$'}2; exit}' | tr -d '\r')
+            |if [ -n "${'$'}PROD" ] && [ "${'$'}EXPECTED_PRODUCT" != "unknown" ] && [ "${'$'}PROD" != "${'$'}EXPECTED_PRODUCT" ]; then
+            |  echo "警告：设备代号 (${'$'}PROD) 与目标机型 (${'$'}EXPECTED_PRODUCT) 不一致，已中止。"
+            |  exit 1
+            |fi
+            |
+            |echo "[3/3] 执行零刷写内存临时启动 (fastboot boot)... 重启手机即可恢复原厂！"
+            |fastboot boot "${'$'}PATCHED"
+        """.trimMargin() + "\n"
+
+        val batTemp = """
+            |@echo off
+            |chcp 65001 >nul
+            |setlocal
+            |REM codex go Root 助手自动生成的「零刷写临时 Root」脚本 (Windows)
+            |REM 仅加载至内存运行，不改写闪存分区，重启即 100% 恢复原厂！
+            |set PATCHED=$patchedName
+            |set EXPECTED_SHA=$patchedSha
+            |
+            |where fastboot >nul 2>nul || (echo 未检测到 fastboot，请先安装 Android Platform-Tools & pause & exit /b 1)
+            |if not exist "%PATCHED%" (echo 找不到镜像：%PATCHED% & pause & exit /b 1)
+            |for /f "usebackq delims=" %%H in (`powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 '%PATCHED%').Hash.ToLower()"`) do set ACTUAL_SHA=%%H
+            |if /i not "%ACTUAL_SHA%"=="%EXPECTED_SHA%" (echo SHA-256 校验失败，已中止！ & pause & exit /b 1)
+            |fastboot devices
+            |echo 即将执行零刷写临时 Root (fastboot boot "%PATCHED%")...
+            |pause
+            |fastboot boot "%PATCHED%" || (pause & exit /b 1)
+            |echo 临时 Root 启动成功！开机即可使用 Root，重启手机自动恢复原厂。
+            |pause
+        """.trimMargin() + "\r\n"
+
+        return linkedMapOf(
+            "temp-root-mac-linux.sh" to shTemp,
+            "temp-root-windows.bat" to batTemp,
+        )
+    }
+
+    suspend fun exportTempRootBundleToDownloads(
+        app: SolNextApp,
+        snapshot: DeviceRootSnapshot,
+        tempBoot: PreparedBootImage,
+    ): String = withContext(Dispatchers.IO) {
+        val bundleSubDir = "$DOWNLOADS_SUBDIR/temp-root-${System.currentTimeMillis() / 1000L}"
+        val scripts = buildTempRootPcScripts(snapshot, tempBoot)
+        val bundleItems = ArrayList<Triple<File, String, String>>()
+        bundleItems.add(Triple(tempBoot.localFile, tempBoot.displayName, "application/octet-stream"))
+        val work = workbenchDir(app)
+        for ((name, content) in scripts) {
+            val tmp = File(work, name)
+            tmp.writeText(content, Charsets.UTF_8)
+            bundleItems.add(Triple(tmp, name, "text/plain"))
+        }
+        val published = saveBundleToDownloadsRoot(app, bundleItems, subDir = bundleSubDir)
+        "Downloads/$bundleSubDir/ (已原子发布 ${published.size} 个临时 Root 文件：仅含 fastboot boot 脚本 + 镜像)"
+    }
+
     suspend fun exportFlashBundleToDownloads(
         app: SolNextApp,
         snapshot: DeviceRootSnapshot,
         patched: PreparedBootImage,
         stock: PreparedBootImage?,
     ): String = withContext(Dispatchers.IO) {
+        val bundleSubDir = "$DOWNLOADS_SUBDIR/flash-bundle-${System.currentTimeMillis() / 1000L}"
         val scripts = buildPcFlashScripts(snapshot, patched, stock)
         val bundleItems = ArrayList<Triple<File, String, String>>()
         bundleItems.add(Triple(patched.localFile, patched.displayName, "application/octet-stream"))
@@ -1619,8 +1930,8 @@ internal object FirmwareBootWorkbench {
             tmp.writeText(content, Charsets.UTF_8)
             bundleItems.add(Triple(tmp, name, "text/plain"))
         }
-        val published = saveBundleToDownloadsRoot(app, bundleItems)
-        "Downloads/$DOWNLOADS_SUBDIR/ (已校验并原子发布 ${published.size} 个文件：${scripts.size} 个脚本 + 校验镜像)"
+        val published = saveBundleToDownloadsRoot(app, bundleItems, subDir = bundleSubDir)
+        "Downloads/$bundleSubDir/ (已校验并原子发布 ${published.size} 个文件：${scripts.size} 个脚本 + 校验镜像)"
     }
 
     internal fun extractFromTarStream(
@@ -1842,8 +2153,9 @@ internal object FirmwareBootWorkbench {
     fun saveBundleToDownloadsRoot(
         app: SolNextApp,
         items: List<Triple<File, String, String>>,
+        subDir: String = DOWNLOADS_SUBDIR,
     ): List<String> {
-        val rel = "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOADS_SUBDIR"
+        val rel = "${Environment.DIRECTORY_DOWNLOADS}/$subDir"
         val resolver = app.contentResolver
         val oldIds = ArrayList<Long>()
         for ((_, displayName, _) in items) {
@@ -1870,14 +2182,14 @@ internal object FirmwareBootWorkbench {
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IOException("系统拒绝写入 Downloads/$DOWNLOADS_SUBDIR/$displayName")
+                    ?: throw IOException("系统拒绝写入 Downloads/$subDir/$displayName")
                 stagedUris.add(uri to displayName)
                 var copied = 0L
                 resolver.openOutputStream(uri)?.use { out ->
                     src.inputStream().use { inp -> copied = inp.copyTo(out, 65536) }
                 } ?: throw IOException("无法打开下载目录输出流：$displayName")
                 if (copied != src.length()) {
-                    throw IOException("写入 Downloads/$DOWNLOADS_SUBDIR/$displayName 字节不完整 ($copied != ${src.length()})")
+                    throw IOException("写入 Downloads/$subDir/$displayName 字节不完整 ($copied != ${src.length()})")
                 }
             }
             val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
@@ -1900,7 +2212,10 @@ internal object FirmwareBootWorkbench {
                 )
             }
         }
-        return stagedUris.map { "Downloads/$DOWNLOADS_SUBDIR/${it.second}" }
+        return stagedUris.map { (uri, fallbackName) ->
+            val actual = queryDisplayName(app, uri).ifBlank { fallbackName }
+            "Downloads/$subDir/$actual"
+        }
     }
 
     fun saveFileToDownloadsRoot(app: SolNextApp, src: File, displayName: String, mime: String): String =

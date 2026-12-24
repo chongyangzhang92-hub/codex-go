@@ -148,6 +148,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
     private val foreground get()=visibility.foreground
     private var pendingMicrophone:DockVoiceRequest?=null
     private var voicePreparation:Job?=null
+    private var activeVoiceMode:DockVoiceMode?=null
     private var hiddenForFrame=false
     private var lock=false
     private var attached=false
@@ -388,6 +389,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
     }
     private fun silence(){
         pendingMicrophone=null
+        activeVoiceMode=null
         voicePreparation?.cancel()
         voicePreparation=null
         conversation?.close()
@@ -614,7 +616,11 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
             val ready=relay.available()
             val offlineFallback = if (!ready) {
                 withContext(Dispatchers.IO) {
-                    ai.sol.next.voice.SolSenseVoiceModelManager.isReady(app) ||
+                    val freeCloudEnabled = !voice.localOnly &&
+                        app.realtimeVoicePrefs.state.value.useBuiltInFreeCloudVoice &&
+                        !ai.sol.next.voice.SolFreeCloudVoice.isAsrCoolingDown()
+                    freeCloudEnabled ||
+                        ai.sol.next.voice.SolSenseVoiceModelManager.isReady(app) ||
                         ai.sol.next.assist.SpokenRecognizer(app).localAvailable()
                 }
             } else false
@@ -638,6 +644,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
 
     private fun beginVoice(request:DockVoiceRequest,relay:SponsoredSpeech?) {
         if(!attached || !request.current())return
+        activeVoiceMode=request.mode
         val phoneApproved=!voice.localOnly && voiceChoice.getBoolean(voiceKey,false)
         if(request.mode!=DockVoiceMode.DICTATE) {
             startConversation(phoneApproved,relay)
@@ -662,6 +669,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
         },onResult={text,code->
             if(valid() && epoch==generation && state.listening){
                 speechTimer?.cancel()
+                activeVoiceMode=null
                 val accepted=!text.isNullOrBlank() && revision==inputRevision
                 val error=when(code){
                     MobileDockVoice.ERROR_LOCAL,MobileDockVoice.ERROR_MODEL,
@@ -717,7 +725,10 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
             DockAction.SHARE -> if(state.sharing)endShare() else if(!state.working){
                 silence();fold();draw();MobileScreenShare.request(app)
             }
-            DockAction.VOICE -> if(state.voiceActive) {
+            DockAction.VOICE -> if(state.listening && activeVoiceMode == DockVoiceMode.DICTATE) {
+                set(state.copy(status="正在识别语音…"))
+                voice.stop()
+            } else if(state.voiceActive) {
                 silence();set(state.copy(status=""))
             } else listen()
             DockAction.READ -> if(state.speaking){silence();draw()}else {silence();speak()}

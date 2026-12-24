@@ -86,17 +86,17 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = when {
-            mobileRelease == "public" -> 1099
+            mobileRelease == "public" -> 1100
             mobileRelease == "dev" -> 1070
-            codexWebAssets != null -> 1099
+            codexWebAssets != null -> 1100
             aurora -> 1050
-            else -> 1047
+            else -> 1069
         }
         if (solLite || aurora) ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "SOL_RUNTIME_SHA", "\"${if (solLite) runtimeSha else ""}\"")
         buildConfigField("String", "SOL_RUNTIME_URL", "\"${if (solLite) runtimeUrl else ""}\"")
         buildConfigField("boolean", "SOL_CODEX_MOBILE", (codexWebAssets != null).toString())
-        versionName = if (mobileRelease != null) "0.3.8" else if (codexWebAssets != null) "0.3.8-preview.1099" else if (aurora) "0.3.8-aurora.3" else "0.3.7"
+        versionName = if (mobileRelease != null) "0.3.8" else if (codexWebAssets != null) "0.3.8-preview.1100" else if (aurora) "0.3.8-aurora.3" else "0.3.8-source"
 
         val deepseekUrl = providers.gradleProperty("solDeepseekUrl")
             .orElse("https://api.deepseek.com/v1").get().trim()
@@ -108,17 +108,19 @@ android {
         val lanEngineUrl = ""
         val publicEngineUrl = ""
         val updateRepo = providers.gradleProperty("solUpdateRepo")
-            .orElse(if (solPublicEdition) "chongyangzhang92-hub/Sol-Next" else "chongyangzhang92-hub/sol-android-releases").get().trim()
-        // Unified China High-Speed OTA Mirror enabled for BOTH Public AND Private Editions!
+            .orElse(if (mobileRelease == "dev") "chongyangzhang92-hub/sol-android-releases" else "chongyangzhang92-hub/codex-go").get().trim()
+        // Unified China High-Speed OTA Mirror enabled for BOTH Public AND Open-Source Builds!
         val updateVpsMirror = "https://webui.67-230-181-51.sslip.io/assets/sol-updates/"
-        val updateFallbackJson = if (solPublicEdition) {
-            "https://dl.solnext.app/latest.json"
-        } else {
+        val updateFallbackJson = if (mobileRelease == "dev") {
             "https://webui.67-230-181-51.sslip.io/sol-world/v1/ota/latest"
+        } else {
+            "https://dl.solnext.app/latest.json"
         }
-        val publicDirectMirror = if (solPublicEdition) {
+        val publicDirectMirror = if (mobileRelease == "dev") {
+            ""
+        } else {
             "https://dl.solnext.app/"
-        } else ""
+        }
 
         buildConfigField("boolean", "SOL_TINY_OCR", (ocrDir != null).toString())
         buildConfigField("boolean", "SOL_PUBLIC_EDITION", solPublicEdition.toString())

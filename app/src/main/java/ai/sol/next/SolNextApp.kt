@@ -1818,7 +1818,7 @@ class SolNextApp : Application() {
         appScope.launch {
             runCatching {
                 val initIoTask = async(Dispatchers.IO) {
-                    if (BuildConfig.SOL_CODEX_MOBILE && otaManager.mobileChannelAvailable) {
+                    if (BuildConfig.SOL_CODEX_MOBILE && otaManager.updateUiEnabled) {
                         runCatching { otaManager.startAutonomousChecks() }
                     }
                     runCatching { SolModelCredentials.load(this@SolNextApp) }

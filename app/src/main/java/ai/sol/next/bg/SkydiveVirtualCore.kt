@@ -630,6 +630,7 @@ class SkydiveVirtualCore(
                 if (targetItem?.isPassword == true) return ToolResult(false, "type_text: protected editor")
                 val focusX = targetItem?.nx ?: rawNx
                 val focusY = targetItem?.ny ?: rawNy
+                var resolvedEditor: UiItem? = null
                 if (targetItem?.focused != true && focusX != null && focusY != null) {
                     val focusResult = performVerifiedTap(vd, focusX, focusY, label = "聚焦输入框", canAct = ::canAct)
                     if (!focusResult.changed && focusResult.mode != "no_ui_change") {
@@ -637,11 +638,11 @@ class SkydiveVirtualCore(
                     }
                 }
                 if (focusX != null && focusY != null) {
-                    val fields = readScreenTree(vd, recordState = false).items.filter { it.editable }
-                    val editor = fields.singleOrNull { it.focused } ?: fields.singleOrNull()
-                    if (editor == null || editor.isPassword || !SkydiveActionPolicy.matchesTargetEditor(editor, targetItem, focusX, focusY)) {
+                    val focusedOrDirect = ensureTargetEditorFocused(vd, targetItem, focusX, focusY, ::canAct)
+                    if (focusedOrDirect == null || focusedOrDirect.isPassword) {
                         return ToolResult(false, "type_text: focused editor could not be matched to target")
                     }
+                    resolvedEditor = focusedOrDirect
                 }
                 if (!canAct()) return ToolResult(false, "type_text: screen unavailable")
 
@@ -653,7 +654,27 @@ class SkydiveVirtualCore(
                 vd.boostPreview(2_400L)
                 app.vscreenPool.updateSkydiveSlotProgress(slotId, "Skydive 输入文字…", status = "running", logLine = "type: ${text.length} chars")
 
-                val write = performVerifiedText(vd, text, clear, ::canAct)
+                val targetEditorQuery = resolvedEditor?.resId?.takeIf { it.isNotBlank() }
+                    ?: targetItem?.takeIf { it.editable }?.resId?.takeIf { it.isNotBlank() }
+                val targetSnap = if (focusX != null && focusY != null) readScreenTree(vd, recordState = false) else null
+                val targetPxX = if (focusX != null && targetSnap != null) {
+                    ((focusX.coerceIn(0, 999) / 999.0) * (targetSnap.width - 1).coerceAtLeast(1)).roundToInt()
+                } else null
+                val targetPxY = if (focusY != null && targetSnap != null) {
+                    ((focusY.coerceIn(0, 999) / 999.0) * (targetSnap.height - 1).coerceAtLeast(1)).roundToInt()
+                } else null
+                val write = performVerifiedText(
+                    vd = vd,
+                    text = text,
+                    clear = clear,
+                    canAct = ::canAct,
+                    targetEditorQuery = targetEditorQuery,
+                    targetPxX = targetPxX,
+                    targetPxY = targetPxY,
+                    targetItem = resolvedEditor ?: targetItem,
+                    focusX = focusX,
+                    focusY = focusY,
+                )
                 val typedOk = write.changed
                 val method = write.mode
                 var submitNote = ""
@@ -1169,17 +1190,88 @@ class SkydiveVirtualCore(
         )
     }
 
+    /**
+     * Reliably focuses a target editable field on a secondary VirtualDisplay, including multi-editor
+     * screens (e.g. Title + Body novel/note editors) where Display 0 holds IME focus and a raw touch
+     * tap alone can take 60–200 ms to propagate `isFocused` or require direct Accessibility `ACTION_FOCUS`.
+     */
+    private suspend fun ensureTargetEditorFocused(
+        vd: SolVirtualDisplay,
+        targetItem: UiItem?,
+        focusX: Int,
+        focusY: Int,
+        canAct: () -> Boolean,
+    ): UiItem? {
+        val displayId = vd.displayId
+        fun findMatched(): Pair<UiItem?, UiItem?> {
+            val tree = readScreenTree(vd, recordState = false)
+            val fields = tree.items.filter { it.editable }
+            val focused = fields.singleOrNull { it.focused } ?: fields.singleOrNull()
+            if (focused != null && !focused.isPassword &&
+                SkydiveActionPolicy.matchesTargetEditor(focused, targetItem, focusX, focusY)
+            ) {
+                return focused to focused
+            }
+            val direct = fields.filter {
+                !it.isPassword && SkydiveActionPolicy.matchesTargetEditor(it, targetItem, focusX, focusY)
+            }.singleOrNull()
+            // Never accept an unfocused direct match if a *different* editable field currently holds focus.
+            val otherFocused = fields.any { it.focused && it != direct }
+            return null to if (otherFocused) null else direct
+        }
+
+        // Brief settle poll after touch tap so virtual display focus propagation finishes.
+        for (waitMs in longArrayOf(0L, 65L, 110L)) {
+            if (waitMs > 0L) delay(waitMs)
+            if (!canAct()) return null
+            val (focused, _) = findMatched()
+            if (focused != null) return focused
+        }
+
+        // Escalate to direct Accessibility ACTION_FOCUS + ACTION_CLICK on the exact editable node.
+        val snap = readScreenTree(vd, recordState = false)
+        val px = ((focusX.coerceIn(0, 999) / 999.0) * (snap.width - 1).coerceAtLeast(1)).roundToInt()
+        val py = ((focusY.coerceIn(0, 999) / 999.0) * (snap.height - 1).coerceAtLeast(1)).roundToInt()
+        val preferredResId = targetItem?.takeIf { it.editable }?.resId?.takeIf { it.isNotBlank() }
+        val access = SolOsAccessibilityService.instance
+        val nudged = if (access != null) {
+            access.focusEditableAtPoint(displayId, px, py, preferredResId)
+        } else {
+            vd.performNodeAction("$px,$py", SolShellUiTree.ACTION_CLICK_AT_COORD) == 1
+        }
+        if (nudged) {
+            for (waitMs in longArrayOf(55L, 95L, 130L)) {
+                delay(waitMs)
+                if (!canAct()) return null
+                val (focused, _) = findMatched()
+                if (focused != null) return focused
+            }
+        }
+        // On some Android 14–16 ROMs, a secondary VirtualDisplay keeps reporting `isFocused=false`
+        // while Display 0 holds window focus, even though the target editable node is unambiguously
+        // identified and accepts direct `ACTION_SET_TEXT` / `ACTION_PASTE`.
+        val (focused, uniqueDirect) = findMatched()
+        return focused ?: uniqueDirect
+    }
+
     internal suspend fun performVerifiedText(
         vd: SolVirtualDisplay,
         text: String,
         clear: Boolean,
         canAct: () -> Boolean,
+        targetEditorQuery: String? = null,
+        targetPxX: Int? = null,
+        targetPxY: Int? = null,
+        targetItem: UiItem? = null,
+        focusX: Int? = null,
+        focusY: Int? = null,
     ): SkydiveActionOutcome {
         val id = vd.displayId
         if (id <= 0 || !canAct() || !vd.aliveCached || vd.isSecureProtected) return SkydiveActionOutcome(false, "unavailable")
         val pkg = vd.topPackage().trim()
         val window = quickWindowSig(id)
         val access = SolOsAccessibilityService.instance
+        val hasExplicitTarget = !targetEditorQuery.isNullOrBlank() || (targetPxX != null && targetPxY != null)
         val before = readScreenTree(vd, recordState = false)
         if (before.items.any { it.isPassword && (it.focused || before.items.none { e -> e.editable && e.focused }) }) {
             return SkydiveActionOutcome(false, "protected_password_field")
@@ -1189,23 +1281,78 @@ class SkydiveVirtualCore(
                 screenText = before.items.joinToString(" ") { it.label }.take(2048), policy = app.settings.currentSensitivePolicy(),
             )?.requiresConfirmation == true
         ) return SkydiveActionOutcome(false, "protected_editor")
+        fun shellFocusedMatchesExplicitTarget(): Boolean {
+            if (!hasExplicitTarget) return true
+            val tree = readScreenTree(vd, recordState = false)
+            val fields = tree.items.filter { it.editable }
+            val focused = fields.singleOrNull { it.focused } ?: return false
+            if (focused.isPassword) return false
+            if (focusX != null && focusY != null) {
+                return SkydiveActionPolicy.matchesTargetEditor(focused, targetItem, focusX, focusY)
+            }
+            val cleanRes = targetEditorQuery?.trim()?.substringAfterLast('/').orEmpty()
+            return cleanRes.isNotEmpty() && focused.resId.substringAfterLast('/') == cleanRes
+        }
+        fun a11yNodeMatchesExplicitTarget(editor: AccessibilityNodeInfo): Boolean {
+            if (!hasExplicitTarget) return true
+            val cleanRes = targetEditorQuery?.trim()?.substringAfterLast('/').orEmpty()
+            val nodeRes = editor.viewIdResourceName?.substringAfterLast('/')?.trim().orEmpty()
+            if (cleanRes.isNotEmpty() && nodeRes.isNotEmpty() && nodeRes != cleanRes) return false
+            if (targetPxX != null && targetPxY != null) {
+                val r = android.graphics.Rect()
+                editor.getBoundsInScreen(r)
+                if (!r.isEmpty && targetPxX in r.left..r.right && targetPxY in r.top..r.bottom) return true
+            }
+            return cleanRes.isNotEmpty() && nodeRes == cleanRes
+        }
         fun read(): String? {
             if (!canAct() || !vd.aliveCached || vd.isSecureProtected ||
                 !SkydiveActionPolicy.sameScreen(pkg, window, vd.topPackage().trim(), quickWindowSig(id))
             ) return null
-            val live = access?.readFocusedInputReadback(id, allowUniqueEditableFallback = true, expectedPackage = pkg.ifBlank { null })
-            if (live?.isPassword == true) return null
-            if (live?.available == true) return live.text.takeIf { live.isEditable }
+            if (access != null) {
+                val live = access.readFocusedInputReadback(
+                    displayId = id,
+                    allowUniqueEditableFallback = !hasExplicitTarget,
+                    expectedPackage = pkg.ifBlank { null },
+                    targetResId = targetEditorQuery,
+                    targetPxX = targetPxX,
+                    targetPxY = targetPxY,
+                )
+                if (live.isPassword) return null
+                if (live.available) return live.text.takeIf { live.isEditable }
+                if (hasExplicitTarget) return null
+            }
+            if (hasExplicitTarget && !shellFocusedMatchesExplicitTarget()) return null
             return vd.readFocusedInputText()
         }
         return vd.withSkydiveInputFocus {
             SkydiveActionPolicy.verifyText(text, clear, ::read) { method, original, expected ->
                 when (method) {
                     SkydiveActionPolicy.Write.SET_TEXT ->
-                        (access?.performTypeTextOnDisplay(id, expected, clearFirst = true) == true) ||
-                            vd.performNodeAction(null, SolShellUiTree.ACTION_SET_TEXT, expected) == 1
+                        (access?.performTypeTextOnDisplay(
+                            displayId = id,
+                            text = expected,
+                            clearFirst = true,
+                            targetResId = targetEditorQuery,
+                            targetPxX = targetPxX,
+                            targetPxY = targetPxY,
+                        ) == true) ||
+                            (!hasExplicitTarget && vd.performNodeAction(null, SolShellUiTree.ACTION_SET_TEXT, expected) == 1) ||
+                            (!targetEditorQuery.isNullOrBlank() && shellFocusedMatchesExplicitTarget() &&
+                                vd.performNodeAction(targetEditorQuery, SolShellUiTree.ACTION_SET_TEXT, expected) == 1) ||
+                            (hasExplicitTarget && targetEditorQuery.isNullOrBlank() && shellFocusedMatchesExplicitTarget() &&
+                                vd.performNodeAction(null, SolShellUiTree.ACTION_SET_TEXT, expected) == 1)
                     SkydiveActionPolicy.Write.PASTE ->
-                        vd.performNodeAction(original, SolShellUiTree.ACTION_INPUT_PASTE, expected) == 1
+                        (access?.performClipboardPasteOnDisplay(
+                            displayId = id,
+                            text = expected,
+                            clearFirst = true,
+                            targetResId = targetEditorQuery,
+                            targetPxX = targetPxX,
+                            targetPxY = targetPxY,
+                        ) == true) ||
+                            (shellFocusedMatchesExplicitTarget() &&
+                                vd.performNodeAction(original, SolShellUiTree.ACTION_INPUT_PASTE, expected) == 1)
                     SkydiveActionPolicy.Write.IME -> {
                         // The global accessibility IME usually points to Display 0. A package check
                         // alone is insufficient when the same app has two windows.
@@ -1220,6 +1367,7 @@ class SkydiveVirtualCore(
                             var editor: AccessibilityNodeInfo? = null
                             try {
                                 editor = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@runCatching false
+                                if (!a11yNodeMatchesExplicitTarget(editor)) return@runCatching false
                                 if (editor.windowId != win.id || editor.packageName?.toString() != pkg ||
                                     !SolShellUiTree.selectVerifiedDraft(id, editor, original) || !canAct() ||
                                     binding != access.currentImeBinding()) return@runCatching false
@@ -1232,8 +1380,9 @@ class SkydiveVirtualCore(
                     }
                     SkydiveActionPolicy.Write.INJECT -> {
                         // injectText appends (including KEYCODE_PASTE for Unicode). Never clear an
-                        // existing draft merely because a delayed edit could not be confirmed.
-                        if (clear && original.isNotEmpty()) false else vd.injectText(text)
+                        // existing draft merely because a delayed edit could not be confirmed, and
+                        // always verify focused editor matches explicit target before injecting.
+                        if ((clear && original.isNotEmpty()) || !shellFocusedMatchesExplicitTarget()) false else vd.injectText(text)
                     }
                 }
             }
@@ -2401,7 +2550,11 @@ class SkydiveVirtualCore(
         ): Boolean = !changed && !windowChanged && diffCells == 0 &&
             (beforeHash == 0L || afterHash == 0L || beforeHash == afterHash)
 
-        internal fun matchesEnteredText(actual: String?, expected: String): Boolean {
+        internal fun matchesEnteredText(
+            actual: String?,
+            expected: String,
+            allowEditorParagraphIndent: Boolean = false,
+        ): Boolean {
             if (actual == null) return false
             fun normalize(value: String): String = java.text.Normalizer.normalize(
                 value.replace('\u00A0', ' '),
@@ -2409,7 +2562,27 @@ class SkydiveVirtualCore(
             )
             val live = normalize(actual)
             val target = normalize(expected)
-            return live == target || (target == target.trim() && live.trim() == target)
+            if (live == target) return true
+            // Pre-write checks must remain strictly exact so trimming/whitespace edits are never skipped.
+            if (!allowEditorParagraphIndent) return false
+            if (target == target.trim(' ') && live.trim(' ') == target) return true
+            // Post-write readback ONLY: Chinese novel/article editors (e.g. Fanqie Writer) auto-insert
+            // full-width CJK paragraph indentation (\u3000) at line starts and normalize CRLF / blank
+            // lines between paragraphs. Preserve ALL ASCII spaces, tabs, code indentation, word
+            // separators, and exact trailing newline counts so whitespace edits are never skipped.
+            if (target.length >= 80) {
+                fun normalizeCjkParagraphIndent(s: String): String {
+                    val lf = s.replace("\r\n", "\n").replace('\r', '\n')
+                    val trailingNl = lf.takeLastWhile { it == '\n' }
+                    val body = lf.dropLast(trailingNl.length)
+                    val lines = body.split('\n')
+                        .map { it.trimStart('\u3000') }
+                        .filter { it.isNotEmpty() }
+                    return lines.joinToString("\n") + trailingNl
+                }
+                if (normalizeCjkParagraphIndent(live) == normalizeCjkParagraphIndent(target)) return true
+            }
+            return false
         }
 
         internal fun shellSwipeCommand(

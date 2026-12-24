@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -27,12 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -45,6 +45,16 @@ internal enum class DeviceReading(val command: String, val zh: String, val en: S
         "/system/bin/uname -r && /system/bin/getprop ro.boot.verifiedbootstate && (/system/bin/getenforce 2>/dev/null || true) && (magisk -v 2>/dev/null || ksud -V 2>/dev/null || apd -V 2>/dev/null || true)",
         "验证 Root 授权与框架版本",
         "Verify root & framework version",
+    ),
+    INTEGRITY(
+        "echo \"SELinux: \$(/system/bin/getenforce 2>/dev/null || echo unknown)\" && echo \"VerifiedBoot: \$(/system/bin/getprop ro.boot.verifiedbootstate)\" && echo \"Slot: \$(/system/bin/getprop ro.boot.slot_suffix)\" && echo \"VBMeta: \$(/system/bin/getprop ro.boot.vbmeta.device_state)\" && (ls -d /data/adb/ksu /data/adb/magisk /data/adb/ap 2>/dev/null || true)",
+        "Root 隐蔽性与分区完整性体检",
+        "Root integrity & SELinux audit",
+    ),
+    MODULES(
+        "ls -1 /data/adb/modules 2>/dev/null || echo \"(当前未安装模块)\"",
+        "列出已安装 Magisk / KernelSU 模块",
+        "List installed root modules",
     ),
     MEMORY("/system/bin/cat /proc/meminfo", "内存详情", "Memory details"),
     THERMAL("/system/bin/dumpsys thermalservice", "温控服务", "Thermal service"),
@@ -655,7 +665,16 @@ internal object LocalAdmin {
     }
 }
 
-private enum class FastbootConfirmAction { UNLOCK, TEMP_BOOT, FLASH_PATCHED, FLASH_STOCK, REBOOT, REBOOT_SELF_BOOTLOADER }
+private enum class RootWorkbenchTab(val zh: String, val en: String) {
+    OVERVIEW("设备体检", "Overview"),
+    PERMANENT("永久 Root", "Permanent"),
+    TEMPORARY("临时 Root", "Temp Root"),
+    USB_FASTBOOT("USB 直刷 & 救砖", "USB & Unbrick"),
+}
+
+private enum class FastbootConfirmAction {
+    UNLOCK, TEMP_BOOT, FLASH_PATCHED, FLASH_STOCK, SET_SLOT_A, SET_SLOT_B, GETVAR_ALL, REBOOT, REBOOT_SELF_BOOTLOADER
+}
 
 /** Immutable frozen snapshot captured at confirmation time so target/partition/image can never drift. */
 private data class PendingFastbootOp(
@@ -695,6 +714,7 @@ internal fun MobileSystemTools(
     var statusBanner by remember { mutableStateOf("") }
     var confirmReading by remember { mutableStateOf<DeviceReading?>(null) }
     var confirmFastboot by remember { mutableStateOf<PendingFastbootOp?>(null) }
+    var activeTab by remember { mutableStateOf(RootWorkbenchTab.OVERVIEW) }
     var tick by remember { mutableIntStateOf(0) }
 
     // Real workbench state (strictly separating manifest-verified factory images from unverified archives / live su backups)
@@ -796,6 +816,9 @@ internal fun MobileSystemTools(
     val guidance = remember(snap?.manufacturer, snap?.brand, snap?.model) {
         snap?.let { RootGuideAdvisor.brandGuidance(it.manufacturer, it.brand, it.model) }
     }
+    val strategy = remember(snap, patchedImage) {
+        snap?.let { RootStrategyAdvisor.plan(it, patchedImage) }
+    }
     val fastbootLines = remember(snap, patchedImage) {
         snap?.let { RootGuideAdvisor.buildFastbootCommands(it, patchedImage) }.orEmpty()
     }
@@ -867,6 +890,7 @@ internal fun MobileSystemTools(
         scope.launch {
             try {
                 val logs = StringBuilder()
+                var probedAfterSlotSwitch: FastbootDeviceInfo? = null
                 val res = AndroidUsbFastboot.withClient(context, target) { client ->
                     when (op.action) {
                         FastbootConfirmAction.UNLOCK -> {
@@ -895,6 +919,12 @@ internal fun MobileSystemTools(
                             require(FastbootProtocolClient.basePartitionOf(part) == img.partitionName) {
                                 "镜像分区 (${img.partitionName}) 与目标分区 ($part) 不一致，已禁止刷入"
                             }
+                            val liveInfo = client.probeDeviceInfo()
+                            val confirmedSlot = op.deviceInfo?.currentSlot?.trim()?.removePrefix("_").orEmpty()
+                            val liveSlot = liveInfo.currentSlot.trim().removePrefix("_")
+                            if (confirmedSlot.isNotEmpty() && !confirmedSlot.equals(liveSlot, ignoreCase = true)) {
+                                throw java.io.IOException("设备实时活动槽位 (${liveSlot.ifBlank { "未知/读取失败" }}) 与确认时 (_$confirmedSlot) 不一致，已中止刷入以防错刷槽位")
+                            }
                             client.flashBootImage(
                                 partition = part,
                                 imageFile = img.localFile,
@@ -917,6 +947,12 @@ internal fun MobileSystemTools(
                             require(FastbootProtocolClient.basePartitionOf(part) == img.partitionName) {
                                 "原厂镜像分区 (${img.partitionName}) 与目标分区 ($part) 不一致，已禁止刷入"
                             }
+                            val liveInfo = client.probeDeviceInfo()
+                            val confirmedSlot = op.deviceInfo?.currentSlot?.trim()?.removePrefix("_").orEmpty()
+                            val liveSlot = liveInfo.currentSlot.trim().removePrefix("_")
+                            if (confirmedSlot.isNotEmpty() && !confirmedSlot.equals(liveSlot, ignoreCase = true)) {
+                                throw java.io.IOException("设备实时活动槽位 (${liveSlot.ifBlank { "未知/读取失败" }}) 与确认时 (_$confirmedSlot) 不一致，已中止还原")
+                            }
                             client.flashBootImage(
                                 partition = part,
                                 imageFile = img.localFile,
@@ -930,6 +966,16 @@ internal fun MobileSystemTools(
                                 onInfo = { logs.appendLine("INFO: $it") },
                             )
                         }
+                        FastbootConfirmAction.SET_SLOT_A,
+                        FastbootConfirmAction.SET_SLOT_B -> {
+                            val nextSlot = if (op.action == FastbootConfirmAction.SET_SLOT_A) "a" else "b"
+                            val setRes = client.setActiveSlot(nextSlot) { logs.appendLine("INFO: $it") }
+                            if (setRes.ok) {
+                                probedAfterSlotSwitch = runCatching { client.probeDeviceInfo() }.getOrNull()
+                            }
+                            setRes
+                        }
+                        FastbootConfirmAction.GETVAR_ALL -> client.getAllVars { logs.appendLine(it) }
                         FastbootConfirmAction.REBOOT -> client.reboot()
                         FastbootConfirmAction.REBOOT_SELF_BOOTLOADER -> FastbootResponse(true, "", emptyList())
                     }
@@ -941,6 +987,22 @@ internal fun MobileSystemTools(
                 fastbootLog = summary
                 if (res.ok && op.action == FastbootConfirmAction.FLASH_PATCHED) {
                     statusBanner = t("已成功刷入 ${op.partition}！请点击「重启手机」开机验证 Root。", "Flashed ${op.partition}! Tap Reboot to verify Root.")
+                } else if (res.ok && op.action == FastbootConfirmAction.TEMP_BOOT) {
+                    statusBanner = t("⚡ 临时 Root 试启动指令已下发！手机正在内存中启动临时 Root（重启即恢复原厂）。", "Temp Root fastboot boot succeeded! Reboot restores stock.")
+                } else if (res.ok && (op.action == FastbootConfirmAction.SET_SLOT_A || op.action == FastbootConfirmAction.SET_SLOT_B)) {
+                    val slotName = if (op.action == FastbootConfirmAction.SET_SLOT_A) "a" else "b"
+                    val verified = probedAfterSlotSwitch?.takeIf {
+                        it.currentSlot.trim().removePrefix("_").equals(slotName, ignoreCase = true)
+                    }
+                    // Always invalidate stale partition selection; never fabricate slot state if re-probe fails or disagrees!
+                    usbPartition = null
+                    if (verified != null) {
+                        fastbootInfo = verified
+                        statusBanner = t("✓ 已切换并实时校验活动槽位为 _$slotName，目标分区已重置，请核对后再操作。", "Verified active slot switch to _$slotName and reset partition selection.")
+                    } else {
+                        fastbootInfo = null
+                        statusBanner = t("⚠ 已发送切换槽位指令，但重新探测到的实时槽位与 _$slotName 不符或读取失败；已锁定刷入，请点击「扫描 USB-OTG 设备」重新确认。", "Slot switch sent, but fresh probe failed or disagreed with _$slotName. Flashing locked; tap Scan USB Fastboot to re-verify.")
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -952,37 +1014,77 @@ internal fun MobileSystemTools(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-            Surface(Modifier.fillMaxSize()) {
+    BackHandler(onBack = onDismiss)
+    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("root-assistant-screen"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                // Sticky Professional Top App Bar + 4-Tab Workbench Strip (never clipped on OneUI/Android 15!)
+                Surface(
+                    tonalElevation = 2.dp,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    t("Root 助手 Pro", "Root Assistant Pro"),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    t("永久 Root · 零刷写临时 Root · GKI KMI 匹配 · USB-OTG 直刷与救砖", "Permanent & Temp Root · GKI KMI · USB-OTG Fastboot & Unbrick"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = onDismiss) { Text(t("完成", "Done")) }
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RootWorkbenchTab.entries.forEach { tab ->
+                                FilterChip(
+                                    selected = activeTab == tab,
+                                    onClick = { activeTab = tab },
+                                    label = { Text(t(tab.zh, tab.en), fontSize = 12.5.sp, fontWeight = if (activeTab == tab) FontWeight.SemiBold else FontWeight.Normal) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
                 Column(
                     Modifier
-                        .safeDrawingPadding()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Header
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t("Root 助手", "Root assistant"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                t("端到端实操：直装管理器 · 解析 payload.bin/LZ4 · 校验修补 · USB-OTG 直刷与一键脚本", "End-to-end Root workbench: manager install, payload/LZ4 extractor, USB-OTG Fastboot & verified PC scripts"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        TextButton(onClick = onDismiss) { Text(t("完成", "Done")) }
-                    }
-
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (statusBanner.isNotBlank()) {
                         Surface(
                             Modifier.fillMaxWidth(),
@@ -994,7 +1096,8 @@ internal fun MobileSystemTools(
                         }
                     }
 
-                    // 0. Hardware & Bootloader Probe
+                    // ══ TAB 1: 设备体检 (Hardware Probe + Smart Strategy + Brand Policy + Post-Root Audit) ══
+                    if (activeTab == RootWorkbenchTab.OVERVIEW) {
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text(t("本机 Root 环境实时探测", "Live Device & Bootloader Status"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1002,7 +1105,7 @@ internal fun MobileSystemTools(
                                 Text(t("正在检测机型、分区表、内核 KMI 与 Bootloader 状态…", "Probing device, partition layout, kernel KMI and bootloader…"))
                             } else {
                                 val blText = when (snap.bootloaderStatus) {
-                                    BootloaderStatus.UNLOCKED -> t("已解锁（可直接刷入修补镜像）", "Unlocked (ready to flash)")
+                                    BootloaderStatus.UNLOCKED -> t("已解锁（可直接刷入修补镜像或临时 Root）", "Unlocked (ready to flash or temp-boot)")
                                     BootloaderStatus.LOCKED -> t("已锁定（需先解锁 Bootloader）", "Locked (Bootloader unlock required)")
                                     BootloaderStatus.UNKNOWN -> t("系统隐藏（请在开发者选项或 Fastboot 确认）", "Hidden by ROM (check Dev options / Fastboot)")
                                 }
@@ -1014,7 +1117,7 @@ internal fun MobileSystemTools(
                                 val rootStateText = when {
                                     snap.suBinaryPath != null -> t("已 Root · 检测到 su（${snap.suBinaryPath}）", "Rooted · su detected (${snap.suBinaryPath})")
                                     snap.installedManagers.isNotEmpty() -> t("已装管理器（${snap.installedManagers.joinToString(" / ")}）· 尚未刷入镜像", "Manager installed (${snap.installedManagers.joinToString(" / ")}) · not yet flashed")
-                                    else -> t("未 Root（按下方 4 步即可完成真机 Root）", "Not rooted (follow Steps 1–4 below)")
+                                    else -> t("未 Root（支持永久 Root 或零刷写临时 Root）", "Not rooted (Permanent or Temp Root available)")
                                 }
                                 RootInfoRow(t("机型 / 代号", "Model / Code"), "${snap.manufacturer} ${snap.model} (${snap.deviceCodename})")
                                 RootInfoRow(t("系统 / 补丁", "OS / Patch"), "Android ${snap.androidRelease} (API ${snap.sdkInt}) · ${snap.securityPatch.ifBlank { "—" }} · ${snap.abi}")
@@ -1026,7 +1129,7 @@ internal fun MobileSystemTools(
                                 RootInfoRow(
                                     t("内核 / KMI", "Kernel / KMI"),
                                     buildString {
-                                        append(if (snap.isGkiKernel) t("GKI 2.0", "GKI 2.0") else t("非 GKI", "Non-GKI"))
+                                        append(if (snap.isGkiKernel) "GKI 2.0" else t("非 GKI", "Non-GKI"))
                                         if (snap.gkiKmi.isNotBlank()) append(" (${snap.gkiKmi})")
                                         append("\n${snap.kernelVersion}")
                                     },
@@ -1048,26 +1151,61 @@ internal fun MobileSystemTools(
                                     OutlinedButton(
                                         onClick = { confirmFastboot = PendingFastbootOp(FastbootConfirmAction.REBOOT_SELF_BOOTLOADER) },
                                         enabled = !busy,
-                                    ) { Text(t("本机重启进 Fastboot", "Reboot Bootloader")) }
+                                    ) { Text(t("本机进 Fastboot", "Reboot Fastboot")) }
                                 }
-                                TextButton(onClick = onPermissions) { Text(t("免 Root 无线调试", "No-root wireless")) }
+                                TextButton(onClick = onPermissions) { Text(t("免 Root 无线调试", "No-root ADB")) }
                             }
                         }
                     }
 
+                    // Smart Strategy Recommendation Card (Permanent + Temp Root + GKI KMI)
+                    if (strategy != null) {
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (dark) Color(0xFF141E2E) else Color(0xFFF0F6FF),
+                            ),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("智能 Root 方案诊断", "Smart Root Strategy"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                RootInfoRow(t("首选方案", "Recommended"), strategy.recommendedManager.displayName, valueColor = MaterialTheme.colorScheme.primary)
+                                RootInfoRow(t("内核匹配", "Kernel Target"), strategy.gkiArtifactHint)
+                                RootInfoRow(
+                                    t("临时 Root", "Temp Root"),
+                                    t(strategy.tempRootModeLabelZh, strategy.tempRootModeLabelEn),
+                                    valueColor = if (strategy.tempRootSupported) Color(0xFF1A7F37) else Color(0xFFB45309),
+                                )
+                                Text(t(strategy.permanentSummaryZh, strategy.permanentSummaryEn), style = MaterialTheme.typography.bodySmall)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { activeTab = RootWorkbenchTab.PERMANENT },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(t("开始永久 Root", "Permanent Root")) }
+                                    OutlinedButton(
+                                        onClick = { activeTab = RootWorkbenchTab.TEMPORARY },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(t("零刷写临时 Root", "Temp Root")) }
+                                }
+                            }
+                        }
+                    }
+                    } // end OVERVIEW top
+
+                    // ══ TAB 2: 永久 Root (Step 1 Managers + Step 2 Extract + Step 3 Patch + Anti-Brick Checklist + Step 4B PC Bundle) ══
+                    if (activeTab == RootWorkbenchTab.PERMANENT) {
                     // Step 1: Real In-App Official Root Manager Download & Install
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(t("第 1 步 · 应用内直装官方 Root 管理器", "Step 1 · Install Official Root Manager"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                t("直接从官方 GitHub Releases 校验下载并调起系统安装器；已安装时可一键启动去修补镜像。", "Downloads official APKs directly from GitHub Releases and launches Android installer; opens installed managers in one tap."),
+                                t("直接从官方 GitHub Releases 校验下载并调起系统安装器；支持 Magisk、KernelSU Next、KernelSU 与 APatch。", "Downloads official APKs directly from GitHub Releases (Magisk, KernelSU Next, KernelSU, APatch)."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             OfficialRootManager.entries.forEach { mgr ->
                                 val installed = LocalAdmin.isPackageInstalled(context, mgr.packageName)
-                                val recommended = (mgr == OfficialRootManager.KERNELSU && snap?.isGkiKernel == true) ||
-                                    (mgr == OfficialRootManager.MAGISK && snap?.isGkiKernel != true)
+                                val recommended = strategy?.recommendedManager == mgr
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1085,7 +1223,8 @@ internal fun MobileSystemTools(
                                         Text(
                                             when (mgr) {
                                                 OfficialRootManager.MAGISK -> t("最通用，支持修补 init_boot / boot / 三星 AP", "Universal boot / init_boot / Samsung AP patcher")
-                                                OfficialRootManager.KERNELSU -> t("GKI 2.0 内核级 Root，隐藏能力更强", "GKI 2.0 kernel-level root with strong hiding")
+                                                OfficialRootManager.KERNELSU_NEXT -> t("新一代 GKI 2.0 内核 Root，强隐蔽性与活跃维护", "Next-gen GKI 2.0 kernel root with strong stealth")
+                                                OfficialRootManager.KERNELSU -> t("官方 GKI 2.0 内核级 Root（LKM / GKI 模式）", "Official GKI 2.0 kernel-level root (LKM / GKI)")
                                                 OfficialRootManager.APATCH -> t("基于内核补丁的开源方案，支持任意 ARM64 内核", "Open-source kernel patch root for ARM64")
                                             },
                                             style = MaterialTheme.typography.bodySmall,
@@ -1284,7 +1423,7 @@ internal fun MobileSystemTools(
                                     color = if (dark) Color(0xFF0D1117) else Color(0xFFF6F8FA),
                                 ) {
                                     Text(
-                                        "✓ 就绪：${img.displayName}\n  分区: ${img.partitionName} · ANDROID! v${img.info.headerVersion} · ${img.info.fileSize / 1024} KB\n  SHA-256: ${img.info.sha256.take(28)}…",
+                                        "✓ 就绪：${img.displayName}\n  分区: ${img.partitionName} · ANDROID! v${img.info.headerVersion} · ${img.info.fileSize / 1024} KB\n  临时启动: ${if (img.info.supportsTempBoot) "支持 fastboot boot" else "仅支持 flash 刷入"}\n  SHA-256: ${img.info.sha256.take(28)}…",
                                         Modifier.padding(10.dp),
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.5.sp,
@@ -1294,28 +1433,202 @@ internal fun MobileSystemTools(
                         }
                     }
 
-                    // Step 4A: REAL Phone-to-Phone USB-OTG Hardware Fastboot Flasher (Zero PC Needed!)
+                    // Pre-Flight Anti-Brick Safety Checklist
+                    if (snap != null) {
+                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(t("刷前防变砖 4 项安全核检", "Pre-Flight Anti-Brick Checklist"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                val blOk = snap.bootloaderStatus == BootloaderStatus.UNLOCKED
+                                val imgOk = patchedImage != null
+                                val partMatch = patchedImage == null || patchedImage!!.partitionName == snap.recommendedPartition
+                                val stockReady = stockImage?.provenance == BootImageProvenance.VERIFIED_PAYLOAD_FACTORY
+                                RootInfoRow(t("1. BL 解锁", "1. Bootloader"), if (blOk) t("✓ 已解锁", "✓ Unlocked") else t("⚠ 未确认解锁（刷前务必解锁）", "⚠ Unlock BL before flashing"), valueColor = if (blOk) Color(0xFF1A7F37) else Color(0xFFB45309))
+                                RootInfoRow(t("2. 引导头校验", "2. Boot Header"), if (imgOk) t("✓ ANDROID! 完整通过", "✓ Verified ANDROID! image") else t("待第 3 步加载修补镜像", "Pending Step 3"), valueColor = if (imgOk) Color(0xFF1A7F37) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                RootInfoRow(t("3. 分区匹配", "3. Partition"), if (partMatch) t("✓ 与 ${snap.recommendedPartition} 一致", "✓ Matches ${snap.recommendedPartition}") else t("⚠ 镜像为 ${patchedImage?.partitionName}，本机推荐 ${snap.recommendedPartition}", "⚠ Partition mismatch"), valueColor = if (partMatch) Color(0xFF1A7F37) else Color(0xFFB45309))
+                                RootInfoRow(t("4. 原厂救砖包", "4. Stock Backup"), if (stockReady) t("✓ 已就绪（payload 清单已校验）", "✓ Factory stock ready") else t("建议第 2 步提取同版本原厂包留底", "Recommended in Step 2"), valueColor = if (stockReady) Color(0xFF1A7F37) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    } // end PERMANENT part 1
+
+                    // ══ TAB 3: 临时 Root (Zero-Flash fastboot boot Workbench) ══
+                    if (activeTab == RootWorkbenchTab.TEMPORARY && snap != null && strategy != null) {
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (dark) Color(0xFF14241B) else Color(0xFFEEF9F2),
+                            ),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("⚡ 零刷写临时 Root（fastboot boot）", "Zero-Flash Temporary Root (fastboot boot)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                RootInfoRow(
+                                    t("本机支持度", "Compatibility"),
+                                    t(strategy.tempRootModeLabelZh, strategy.tempRootModeLabelEn),
+                                    valueColor = if (strategy.tempRootSupported) Color(0xFF1A7F37) else Color(0xFFB45309),
+                                )
+                                RootInfoRow(t("内核 KMI", "Kernel KMI"), strategy.gkiArtifactHint)
+                                Text(t(strategy.tempRootSummaryZh, strategy.tempRootSummaryEn), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+
+                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("临时 Root 实操步骤（重启即恢复原厂）", "Temp Root Steps (100% Stock on Reboot)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                (if (english) strategy.tempRootStepsEn else strategy.tempRootStepsZh).forEachIndexed { idx, step ->
+                                    Text("${idx + 1}. $step", style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp)
+                                }
+                                if (strategy.tempRootSupported) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { openTrustedExternalUrl(context, "https://github.com/KernelSU-Next/KernelSU-Next/releases", t("无法打开浏览器", "No browser")) },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text(t("KernelSU Next GKI", "KernelSU Next GKI"), fontSize = 12.sp) }
+                                        OutlinedButton(
+                                            onClick = { openTrustedExternalUrl(context, "https://github.com/tiann/KernelSU/releases", t("无法打开浏览器", "No browser")) },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text(t("KernelSU 官方 GKI", "KernelSU GKI"), fontSize = 12.sp) }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { pickPatchedLauncher.launch(arrayOf("*/*")) },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text(t("加载 boot.img 校验", "Load boot.img")) }
+                                        OutlinedButton(
+                                            onClick = { activeTab = RootWorkbenchTab.USB_FASTBOOT },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text(t("去 USB-OTG 试启动", "USB-OTG Boot")) }
+                                    }
+                                    patchedImage?.let { img ->
+                                        val ok = img.info.supportsTempBoot
+                                        Surface(
+                                            Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (ok) (if (dark) Color(0xFF132A1E) else Color(0xFFEAF7EE)) else (if (dark) Color(0xFF2D2212) else Color(0xFFFFF8E6)),
+                                        ) {
+                                            Text(
+                                                if (ok) {
+                                                    t("✓ ${img.displayName} 包含完整内核（${img.info.kernelSize / 1024} KB），已通过 fastboot boot 零刷写临时 Root 校验！", "✓ ${img.displayName} carries a valid kernel (${img.info.kernelSize / 1024} KB) and supports fastboot boot!")
+                                                } else {
+                                                    t("⚠ ${img.displayName} 属于 ${img.partitionName}（无内核），不能用于 fastboot boot；请加载含内核的 boot.img（如 ${snap.gkiKmi.ifBlank { "GKI" }} boot.img）。", "⚠ ${img.displayName} is ${img.partitionName} (no kernel) and cannot be fastboot booted. Load a kernel-carrying boot.img.")
+                                                },
+                                                Modifier.padding(10.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                        if (ok) {
+                                            Button(
+                                                onClick = {
+                                                    busy = true
+                                                    scope.launch {
+                                                        try {
+                                                            exportedBundleInfo = FirmwareBootWorkbench.exportTempRootBundleToDownloads(app, snap, img)
+                                                            statusBanner = t("已导出零刷写临时 Root 专用包（仅含 temp-root-mac-linux.sh / temp-root-windows.bat）至 $exportedBundleInfo", "Exported temp-root-only PC bundle to $exportedBundleInfo")
+                                                        } catch (ce: CancellationException) {
+                                                            throw ce
+                                                        } catch (e: Exception) {
+                                                            statusBanner = "${t("导出失败：", "Export failed: ")}${e.message}"
+                                                        } finally {
+                                                            busy = false
+                                                        }
+                                                    }
+                                                },
+                                                enabled = !busy,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) { Text(t("导出电脑一键临时 Root 脚本 (.sh / .bat)", "Export Temp-Root PC Scripts (.sh / .bat)")) }
+                                        }
+                                    }
+                                    if (strategy.tempRootCommands.isNotEmpty()) {
+                                        val cmdText = strategy.tempRootCommands.joinToString("\n")
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(t("手动临时 Root 命令", "Manual Temp-Root Commands"), style = MaterialTheme.typography.labelLarge)
+                                            TextButton(onClick = {
+                                                val cm = context.getSystemService(ClipboardManager::class.java)
+                                                cm?.setPrimaryClip(ClipData.newPlainText("fastboot-temp-root", cmdText))
+                                                Toast.makeText(context, t("已复制临时 Root 命令", "Temp-root commands copied"), Toast.LENGTH_SHORT).show()
+                                            }) { Text(t("复制", "Copy")) }
+                                        }
+                                        Surface(
+                                            Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (dark) Color(0xFF0D1117) else Color(0xFFF6F8FA),
+                                        ) {
+                                            Text(cmdText, Modifier.padding(10.dp), fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 17.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ══ TAB 4: USB 直刷 & 救砖 (Real Phone-to-Phone USB-OTG Hardware Fastboot Pro) ══
+                    if (activeTab == RootWorkbenchTab.USB_FASTBOOT) {
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(t("第 4 步 A · USB-OTG 手机直刷 Fastboot（无需电脑）", "Step 4A · Direct USB-OTG Fastboot Flasher (No PC)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(t("USB-OTG 手机直刷 Fastboot Pro（免电脑）", "USB-OTG Hardware Fastboot Pro (No PC)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
                                 t(
-                                    "用双头 Type-C / OTG 线把这台手机连接到进入 Fastboot 模式的待 Root 手机，即可通过底层 USB Bulk 协议直接解锁、临时试启动或刷入修补镜像（刷入前强制校验 ANDROID! 引导头防变砖）。",
-                                    "Connect a second Android phone in Fastboot mode via USB-C / OTG cable to unlock, temp-boot, or flash verified boot images directly over USB Bulk transfer.",
+                                    "用双头 Type-C / OTG 线把这台手机连接到进入 Fastboot 模式的待 Root 手机，直接支持 getvar all 诊断、A/B 槽位切换、解锁 BL、零刷写临时 Root、永久刷入与救砖还原。",
+                                    "Connect a target Android phone in Fastboot mode via USB-C/OTG cable for getvar all, A/B slot switch, unlock, Temp Root boot, permanent flash & unbrick.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Button(
-                                onClick = { scanUsbFastboot() },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(t("扫描并连接 USB-OTG Fastboot 设备", "Scan & Connect USB-OTG Fastboot"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { scanUsbFastboot() },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(t("扫描 USB-OTG 设备", "Scan USB Fastboot"))
+                                }
+                                if (usbTarget != null && fastbootInfo != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            confirmFastboot = PendingFastbootOp(
+                                                action = FastbootConfirmAction.GETVAR_ALL,
+                                                target = usbTarget,
+                                                deviceInfo = fastbootInfo,
+                                            )
+                                        },
+                                        enabled = !busy,
+                                    ) { Text("getvar all", fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
+                                }
                             }
 
                             if (usbTarget != null && fastbootInfo != null) {
                                 val targetInfo = fastbootInfo!!
+                                if (targetInfo.currentSlot.isNotBlank()) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                confirmFastboot = PendingFastbootOp(
+                                                    action = FastbootConfirmAction.SET_SLOT_A,
+                                                    target = usbTarget,
+                                                    deviceInfo = targetInfo,
+                                                )
+                                            },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text(t("切换槽位 A", "Set Slot A")) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                confirmFastboot = PendingFastbootOp(
+                                                    action = FastbootConfirmAction.SET_SLOT_B,
+                                                    target = usbTarget,
+                                                    deviceInfo = targetInfo,
+                                                )
+                                            },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text(t("切换槽位 B", "Set Slot B")) }
+                                    }
+                                }
                                 val targetSlotOptions = if (targetInfo.currentSlot.isNotBlank()) {
                                     val s = targetInfo.currentSlot.trim().removePrefix("_")
                                     val other = if (s == "a") "b" else "a"
@@ -1365,7 +1678,7 @@ internal fun MobileSystemTools(
                                         },
                                         enabled = !busy && canTempBoot,
                                         modifier = Modifier.weight(1f),
-                                    ) { Text(if (canTempBoot) t("安全试启动", "Temp Boot") else t("仅 boot 支持试启动", "boot only")) }
+                                    ) { Text(if (canTempBoot) t("⚡ 临时 Root 启动", "Temp Root Boot") else t("仅 boot 支持临时", "boot only")) }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
@@ -1430,9 +1743,10 @@ internal fun MobileSystemTools(
                             }
                         }
                     }
+                    } // end USB_FASTBOOT
 
-                    // Step 4B: Verified One-Click PC Flash + Stock Unbrick Bundle Export
-                    if (snap != null) {
+                    // Step 4B: Verified One-Click PC Flash + Temp-Root + Stock Unbrick Bundle Export (in PERMANENT tab)
+                    if (activeTab == RootWorkbenchTab.PERMANENT && snap != null) {
                         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(t("第 4 步 B · 导出电脑一键刷机 + 救砖工具包", "Step 4B · Export Verified PC Flash & Restore Bundle"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1499,7 +1813,8 @@ internal fun MobileSystemTools(
                         }
                     }
 
-                    // Brand Unlock Guidance + Safety Notice
+                    // Brand Unlock Guidance + Post-Root Audit + Codex Handoff (in OVERVIEW tab)
+                    if (activeTab == RootWorkbenchTab.OVERVIEW) {
                     if (snap != null && guidance != null) {
                         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1576,8 +1891,11 @@ internal fun MobileSystemTools(
                     ) {
                         Text(t("发给 Codex 协助排障或查找本机全量包", "Ask Codex for ROM links & troubleshooting"))
                     }
+                    } // end OVERVIEW bottom
+                    Spacer(Modifier.height(28.dp))
                 }
             }
+        }
 
             confirmReading?.let { action ->
                 AlertDialog(
@@ -1615,6 +1933,12 @@ internal fun MobileSystemTools(
                         t("目标设备：${op.deviceInfo?.product ?: "unknown"}\n目标分区：${op.partition}\n镜像文件：${op.image?.displayName}\nSHA-256：${op.image?.info?.sha256?.take(24)}…\n刷入过程中请勿拔掉数据线！", "Target: ${op.deviceInfo?.product}\nPartition: ${op.partition}\nImage: ${op.image?.displayName}\nDo not unplug the USB cable during flashing.")
                     FastbootConfirmAction.FLASH_STOCK -> t("确认刷回原厂镜像救砖？", "Restore stock image to ${op.partition}?") to
                         t("目标设备：${op.deviceInfo?.product ?: "unknown"}\n目标分区：${op.partition}\n原厂镜像：${op.image?.displayName}\nSHA-256：${op.image?.info?.sha256?.take(24)}…", "Flashes verified factory ${op.image?.displayName} back to ${op.partition}.")
+                    FastbootConfirmAction.SET_SLOT_A -> t("切换活动槽位至 A？", "Switch active slot to A?") to
+                        t("将执行 fastboot set_active a。A/B 救砖切槽后请点击重启验证是否能正常开机。", "Runs fastboot set_active a for A/B slot recovery.")
+                    FastbootConfirmAction.SET_SLOT_B -> t("切换活动槽位至 B？", "Switch active slot to B?") to
+                        t("将执行 fastboot set_active b。A/B 救砖切槽后请点击重启验证是否能正常开机。", "Runs fastboot set_active b for A/B slot recovery.")
+                    FastbootConfirmAction.GETVAR_ALL -> t("读取目标设备全部 Fastboot 变量？", "Read all Fastboot variables?") to
+                        t("将执行只读命令 fastboot getvar all，读取分区表、槽位、安全启动与硬件参数。", "Runs read-only fastboot getvar all to inspect bootloader parameters.")
                     FastbootConfirmAction.REBOOT -> t("重启目标手机？", "Reboot target phone?") to
                         t("将执行 fastboot reboot 使目标手机进入系统。", "Executes fastboot reboot.")
                     FastbootConfirmAction.REBOOT_SELF_BOOTLOADER -> t("本机重启进入 Bootloader？", "Reboot this phone to Bootloader?") to
@@ -1634,7 +1958,6 @@ internal fun MobileSystemTools(
                 )
             }
         }
-    }
 }
 
 @Composable

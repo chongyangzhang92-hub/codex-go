@@ -309,29 +309,29 @@ test("a pending draft waits for a dialog inside the transcript and restores once
   expect(appended).toEqual(["keep this draft"]);
 });
 
-test("profile Show Pet and Mini keep their localized label and open native My Dot once per selection",()=>{
+test("profile Show Pet and Mini keep their localized label and forward official avatar-overlay-open untouched",()=>{
   const f=fixture();
   f.editor.innerText="draft remains";
   f.replaceSidebar();
   const opened=()=>f.messages.filter(m=>m.type==="open").map(m=>m.page);
-  for(const [index,[label,keys,icon]] of [
+  for(const [label,keys,icon] of [
     ["显示智能伙伴","Alt+Super+P","pet"],["Show Pet","⌥⌘P","pet"],
     ["ペットを表示","Alt+Super+P",""],["Afficher Mini","Alt+Meta+P","mini"],
-  ].entries()){
+  ]){
     const p=f.profile(label,keys,icon);
     expect(p.hint.hidden).toBe(true);
     expect(p.item.textContent).toContain(label);
     expect(p.tap()).toBe(false);
-    expect(p.tap()).toBe(true);
     f.flush();
-    expect(p.forwarded).toEqual([]);
-    expect(opened()).toEqual(Array(index+1).fill("mydot"));
+    expect(p.forwarded).toEqual(["avatar-overlay-open"]);
+    expect(opened()).toEqual([]);
     expect(f.window.electronBridge.sendMessageFromView).toBe(p.send);
   }
   const p=f.profile("Show Pet","","pet");
   p.tap("avatar-overlay-open",true,"Enter");
   f.flush();
-  expect(opened()).toEqual(Array(5).fill("mydot"));
+  expect(p.forwarded).toEqual(["avatar-overlay-open"]);
+  expect(opened()).toEqual([]);
   expect(f.editor.innerText).toBe("draft remains");
   expect(f.messages.some(m=>m.type==="send"||m.type==="mode")).toBe(false);
 });

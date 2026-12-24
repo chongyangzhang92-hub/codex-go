@@ -234,9 +234,137 @@ export function emitRendererEvent(
   }
 }
 
+const isAvatarOverlayFrame = window.location.pathname === "/avatar-overlay";
+if (isAvatarOverlayFrame) {
+  document.documentElement.dataset.avatarOverlay = "1";
+}
+let avatarOverlayFrame: HTMLIFrameElement | null = null;
+let avatarOverlayOpen = false;
+let avatarOverlayIgnorePointer = false;
+let avatarOverlayForwardPointer = false;
+let avatarOverlayLastBounds: { x?: number; y?: number; width?: number; height?: number } | null = null;
+
+function applyAvatarOverlayPointerMode(): void {
+  const frame = avatarOverlayFrame;
+  if (!frame) return;
+  frame.style.pointerEvents = avatarOverlayIgnorePointer ? "none" : "auto";
+}
+
+// On touch screens, when Electron calls setIgnoreMouseEvents(true, { forward: true }),
+// pointer-events: none lets all transparent-region taps pass cleanly to chat while
+// tapping the central avatar hitbox restores iframe interaction cleanly.
+document.addEventListener("pointerdown", (ev) => {
+  if (isAvatarOverlayFrame || !avatarOverlayOpen || !avatarOverlayFrame) return;
+  if (!avatarOverlayIgnorePointer || !avatarOverlayForwardPointer) return;
+  const rect = avatarOverlayFrame.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const rx = Math.min(rect.width * 0.32, 52);
+  const ry = Math.min(rect.height * 0.32, 52);
+  if (Math.abs(ev.clientX - cx) <= rx && Math.abs(ev.clientY - cy) <= ry) {
+    avatarOverlayIgnorePointer = false;
+    applyAvatarOverlayPointerMode();
+  }
+}, true);
+
+function layoutAvatarOverlayFrame(): void {
+  const frame = avatarOverlayFrame;
+  if (!frame) return;
+  const vw = Math.max(240, window.innerWidth || 390);
+  const vh = Math.max(320, window.innerHeight || 780);
+  const b = avatarOverlayLastBounds;
+  const rawW = typeof b?.width === "number" && b.width > 40 ? b.width : 220;
+  const rawH = typeof b?.height === "number" && b.height > 40 ? b.height : 240;
+  const width = Math.min(Math.max(rawW, 140), Math.max(160, vw - 16));
+  const height = Math.min(Math.max(rawH, 140), Math.max(180, vh - 96));
+  // Anchor inside the visible mobile viewport cleanly without clipping off-screen.
+  const marginX = 8;
+  const topSafe = 54;
+  const bottomSafe = 96;
+  let left = vw - width - marginX;
+  let top = Math.max(topSafe, vh - height - bottomSafe);
+  if (typeof b?.x === "number" && typeof b?.y === "number" && b.x >= 0 && b.y >= 0 && b.x < vw && b.y < vh) {
+    left = Math.min(Math.max(marginX, b.x), Math.max(marginX, vw - width - marginX));
+    top = Math.min(Math.max(topSafe, b.y), Math.max(topSafe, vh - height - 24));
+  }
+  frame.style.width = `${Math.round(width)}px`;
+  frame.style.height = `${Math.round(height)}px`;
+  frame.style.left = `${Math.round(left)}px`;
+  frame.style.top = `${Math.round(top)}px`;
+}
+
+function handleAvatarOverlayControl(payload: unknown): void {
+  if (isAvatarOverlayFrame || !isRecord(payload)) return;
+  const action = typeof payload.action === "string" ? payload.action : "";
+  if (isRecord(payload.bounds)) {
+    avatarOverlayLastBounds = payload.bounds as { x?: number; y?: number; width?: number; height?: number };
+  }
+  if (typeof payload.ignore === "boolean") {
+    avatarOverlayIgnorePointer = payload.ignore;
+    if (typeof payload.forward === "boolean") {
+      avatarOverlayForwardPointer = payload.forward;
+    }
+    applyAvatarOverlayPointerMode();
+  }
+  if (action === "pointer") {
+    return;
+  }
+  if (action === "close") {
+    avatarOverlayOpen = false;
+    avatarOverlayIgnorePointer = false;
+    avatarOverlayForwardPointer = false;
+    avatarOverlayFrame?.remove();
+    avatarOverlayFrame = null;
+    return;
+  }
+  if (action === "hide") {
+    avatarOverlayOpen = false;
+    if (avatarOverlayFrame) {
+      avatarOverlayFrame.style.display = "none";
+    }
+    return;
+  }
+  if (action === "mount" || action === "show" || action === "bounds") {
+    if (!avatarOverlayFrame) {
+      const frame = document.createElement("iframe");
+      frame.id = "solnext-avatar-overlay-frame";
+      frame.title = "Codex Companion";
+      frame.src = "/avatar-overlay";
+      frame.setAttribute("allow", "microphone; autoplay; clipboard-read; clipboard-write");
+      frame.setAttribute("allowtransparency", "true");
+      Object.assign(frame.style, {
+        position: "fixed",
+        border: "0",
+        background: "transparent",
+        zIndex: "9998",
+        display: action === "show" ? "block" : "none",
+        colorScheme: "normal",
+        overflow: "hidden",
+      });
+      document.body.append(frame);
+      avatarOverlayFrame = frame;
+      applyAvatarOverlayPointerMode();
+    }
+    if (action === "show") {
+      avatarOverlayOpen = true;
+      avatarOverlayFrame.style.display = "block";
+    }
+    layoutAvatarOverlayFrame();
+  }
+}
+
+window.addEventListener("resize", () => {
+  if (avatarOverlayOpen) layoutAvatarOverlayFrame();
+});
+
 function handleIncomingMessage(message: MainToRendererMessage): void {
   if (message.type === "ipc-main-event") {
     const event = message.args[0];
+    if (message.channel === "solnext:avatar-overlay" && sessionStorage.getItem("codex.mobile")) {
+      handleAvatarOverlayControl(event);
+      return;
+    }
     if (message.channel === "solnext:display" && typeof event === "boolean" && sessionStorage.getItem("codex.mobile")) {
       window.codexDesktopSignal?.("display", event);
       return;
@@ -412,8 +540,9 @@ function ensureSocket(): void {
     early.socket.readyState === WebSocket.OPEN ||
     early.socket.readyState === WebSocket.CONNECTING
   );
+  const ipcPath = isAvatarOverlayFrame ? "/__backend/ipc?role=avatar-overlay" : "/__backend/ipc";
   socket = reusable ? early.socket : new WebSocket(
-    `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/__backend/ipc`,
+    `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}${ipcPath}`,
     sessionStorage.getItem("codex.mobile") ? ["sol-ipc", sessionStorage.getItem("codex.mobile")!] : [],
   );
   const opened = () => {

@@ -1,90 +1,97 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1099",
+  "tag": "v0.3.8-build.1100",
   "versionName": "0.3.8",
-  "versionCode": 1099,
-  "version_code": 1099,
-  "publishedAt": "2026-12-24T14:22:00Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099",
-  "notes": "codex go · Android ARM64 · Build 1099\n\n• 内置 Codex CLI 升级至官方 0.181.0-alpha.15（6227901），同步最新模型目录与提示词配置。\n• 实时语音即点即说：在普通对话中直接点击「Codex 实时语音」即可开口对话并朗读回复，首次使用按系统提示允许麦克风权限即可。\n• 无线调试离线保活：配对连接后，关闭 Wi-Fi 或切换至 4G/5G 期间本机助手持续在线，应用切回前台或重启后免 Wi-Fi 自动恢复连接。\n• 实操级 Root 助手：实时探测机型代号、Bootloader 状态、A/B 槽位、GKI 2.0 KMI 与目标分区；支持应用内直装官方 Magisk / KernelSU / APatch、手机端解析官方刷机包（payload.bin / Pixel 嵌套包 / 三星 AP_*.tar.md5）提取并校验引导镜像、自动扫描修补镜像、USB-OTG 手机直刷 Fastboot 与导出含 SHA-256 校验的电脑一键刷机/救砖脚本。\n• 内置 Codex CLI 终端命令行：命令面板打开即进入交互式终端，支持 Codex CLI 多轮对话、!命令 与 /sh 原生终端。\n• 扩展工具包全自动托管：取消手动入口，登录后在应用内按校验值自动下载并保持最新。\n• 全球社区 1:1 GitHub 体验：升级 Primer 浅色/深色双主题、全局导航与 / 搜索、仓库与 Code 菜单、文件树与语言构成条、Issues / PR 与代码差异对比。\n\nUpgrades the bundled official Codex CLI to 0.181.0-alpha.15 (6227901). Tap Talk with Codex in any chat to speak directly right away. Local helper stays online across Wi-Fi disconnects and mobile data switches and re-attaches without Wi-Fi. Root assistant adds live hardware detection, in-app Magisk/KernelSU/APatch installation, on-device payload.bin/Pixel/Samsung boot image extraction, USB-OTG Fastboot flashing, and verified PC flash/restore scripts. Command panel opens directly into an interactive Codex CLI terminal with !shell and /sh PTY support. Extension packs now download and update automatically inside the app after sign-in. Global Community is rebuilt with a 1:1 GitHub Primer Light/Dark interface.",
+  "versionCode": 1100,
+  "version_code": 1100,
+  "publishedAt": "2026-12-24T16:10:00Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1100",
+  "notes": "codex go · Android ARM64 · Build 1100\n\n• Root 助手 Pro 全面升级：新增「设备体检 / 永久 Root / 临时 Root / USB 直刷 & 救砖」四页专业工作台，支持 KernelSU Next / KernelSU / Magisk / APatch、GKI 2.0 KMI 策略规划、零刷写 fastboot boot 临时 Root 专用脚本包、USB-OTG getvar all 与实时二次校验 A/B 槽位切换、刷前防变砖核对清单及 Root 后模块与完整性诊断。\n• 启用官方原生「显示智能伙伴」体验：完整接入官方 /avatar-overlay 智能伙伴窗口与拖拽/点击透传交互；修复侧边栏「内置浏览器」直接保留并打开 Codex 原生内置浏览器面板。\n• 无线调试体验全面完善：新增可拖动配对悬浮窗，支持在系统配对弹窗上方直接输入 6 位配对码或一键「自动识别配对码」，连接后自动完成应用权限配置与后台保活。\n• 虚拟屏编辑器焦点与超长文本粘贴修复：重构多输入框目标焦点定位、中文段落缩进校验与跨进程剪贴板分块粘贴，解决长文写作应用正文焦点错位、长文无法粘贴与超长富文本粘贴丢失问题。\n• 显示与交互细节全面打磨：修复首页中文引导标题跨词换行异常、修复 Android 15 / OneUI 下「Codex CLI 终端」与「Root 助手」状态栏遮罩与底部裁切；优化悬浮窗语音采集、点击停止即识别，并完善热升级缓存失效机制。\n• 全版本与源码编译版升级通道：支持历史正式版增量补丁升级（Build 1099 → 1100 补丁仅 37.0 MiB，节省 93.4% 流量），并为源码自编译版提供自动检测、工作区安全归档与官方正式版迁移指引。\n\nUpgrades Root Assistant to a 4-tab Pro workbench with KernelSU Next, GKI 2.0 KMI strategy advisor, zero-flash fastboot boot Temporary Root bundles, USB-OTG getvar all and live-verified A/B slot switching, and anti-brick pre-flight checks. Enables the genuine official Codex AI Companion (/avatar-overlay) and restores Codex's native built-in browser panel from the sidebar. Adds a draggable wireless debugging pairing overlay with manual 6-digit input and one-tap auto-recognition, plus automatic permission and app keep-alive setup. Fixes multi-editor virtual screen focus, large-text chunked clipboard paste across WebView, floating dock and virtual displays, Chinese home headline line-breaking, Android 15/OneUI full-screen inset clipping on CLI Terminal and Root Assistant, floating voice capture/stop behavior, warm WebView cache revalidation on upgrades, and source-build upgrade migration.",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1099",
-  "name": "codex go 0.3.8 · Codex CLI 0.181.0-alpha.15、Root 助手、终端与全球社区 · Build 1099",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1099",
-  "published_at": "2026-12-24T14:22:00Z",
+  "tag_name": "v0.3.8-build.1100",
+  "name": "codex go 0.3.8 · Root 助手 Pro、官方智能伙伴、原生内置浏览器、无线配对悬浮窗与长文焦点修复 · Build 1100",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1100",
+  "published_at": "2026-12-24T16:10:00Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1099-arm64.apk",
-      "size": 589618609,
-      "digest": "sha256:0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951",
-      "sha256": "0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1099-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1100-arm64.apk",
+      "size": 589716913,
+      "digest": "sha256:0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6",
+      "sha256": "0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1100-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1099-arm64.apk",
-  "arm64SizeBytes": 589618609,
-  "arm64Sha256": "0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951",
-  "body": "## codex go 0.3.8 · Build 1099\n\ncodex go · Android ARM64 · Build 1099\n\n• 内置 Codex CLI 升级至官方 0.181.0-alpha.15（6227901），同步最新模型目录与提示词配置。\n• 实时语音即点即说：在普通对话中直接点击「Codex 实时语音」即可开口对话并朗读回复，首次使用按系统提示允许麦克风权限即可。\n• 无线调试离线保活：配对连接后，关闭 Wi-Fi 或切换至 4G/5G 期间本机助手持续在线，应用切回前台或重启后免 Wi-Fi 自动恢复连接。\n• 实操级 Root 助手：实时探测机型代号、Bootloader 状态、A/B 槽位、GKI 2.0 KMI 与目标分区；支持应用内直装官方 Magisk / KernelSU / APatch、手机端解析官方刷机包（payload.bin / Pixel 嵌套包 / 三星 AP_*.tar.md5）提取并校验引导镜像、自动扫描修补镜像、USB-OTG 手机直刷 Fastboot 与导出含 SHA-256 校验的电脑一键刷机/救砖脚本。\n• 内置 Codex CLI 终端命令行：命令面板打开即进入交互式终端，支持 Codex CLI 多轮对话、!命令 与 /sh 原生终端。\n• 扩展工具包全自动托管：取消手动入口，登录后在应用内按校验值自动下载并保持最新。\n• 全球社区 1:1 GitHub 体验：升级 Primer 浅色/深色双主题、全局导航与 / 搜索、仓库与 Code 菜单、文件树与语言构成条、Issues / PR 与代码差异对比。\n\nUpgrades the bundled official Codex CLI to 0.181.0-alpha.15 (6227901). Tap Talk with Codex in any chat to speak directly right away. Local helper stays online across Wi-Fi disconnects and mobile data switches and re-attaches without Wi-Fi. Root assistant adds live hardware detection, in-app Magisk/KernelSU/APatch installation, on-device payload.bin/Pixel/Samsung boot image extraction, USB-OTG Fastboot flashing, and verified PC flash/restore scripts. Command panel opens directly into an interactive Codex CLI terminal with !shell and /sh PTY support. Extension packs now download and update automatically inside the app after sign-in. Global Community is rebuilt with a 1:1 GitHub Primer Light/Dark interface.\n\n**Availability** Voice, desktop, and rooting features depend on device capabilities, unlocked bootloader status, system permissions, and configured providers. Community publishing uses a separate account. No shared API key is included. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1099` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1099-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1099-arm64.apk) · 589,618,609 bytes (562.3 MiB)\n- SHA-256 `0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951`\n- Direct incremental updates from Builds 1098, 1097, 1096, 1094, 1093, 1086 and 1085. The Build 1098 → 1099 patch is 159.2 MiB (saves 71.7% over the full APK while upgrading the bundled CLI to 0.181.0-alpha.15). Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download.\n",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1099/Sol-Next-v0.3.8-build.1099-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1100-arm64.apk",
+  "arm64SizeBytes": 589716913,
+  "arm64Sha256": "0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6",
+  "body": "## codex go 0.3.8 · Build 1100\n\ncodex go · Android ARM64 · Build 1100\n\n• Root 助手 Pro 全面升级：新增「设备体检 / 永久 Root / 临时 Root / USB 直刷 & 救砖」四页专业工作台，支持 KernelSU Next / KernelSU / Magisk / APatch、GKI 2.0 KMI 策略规划、零刷写 fastboot boot 临时 Root 专用脚本包、USB-OTG getvar all 与实时二次校验 A/B 槽位切换、刷前防变砖核对清单及 Root 后模块与完整性诊断。\n• 启用官方原生「显示智能伙伴」体验：完整接入官方 /avatar-overlay 智能伙伴窗口与拖拽/点击透传交互；修复侧边栏「内置浏览器」直接保留并打开 Codex 原生内置浏览器面板。\n• 无线调试体验全面完善：新增可拖动配对悬浮窗，支持在系统配对弹窗上方直接输入 6 位配对码或一键「自动识别配对码」，连接后自动完成应用权限配置与后台保活。\n• 虚拟屏编辑器焦点与超长文本粘贴修复：重构多输入框目标焦点定位、中文段落缩进校验与跨进程剪贴板分块粘贴，解决长文写作应用正文焦点错位、长文无法粘贴与超长富文本粘贴丢失问题。\n• 显示与交互细节全面打磨：修复首页中文引导标题跨词换行异常、修复 Android 15 / OneUI 下「Codex CLI 终端」与「Root 助手」状态栏遮罩与底部裁切；优化悬浮窗语音采集、点击停止即识别，并完善热升级缓存失效机制。\n• 全版本与源码编译版升级通道：支持历史正式版增量补丁升级（Build 1099 → 1100 补丁仅 37.0 MiB，节省 93.4% 流量），并为源码自编译版提供自动检测、工作区安全归档与官方正式版迁移指引。\n\nUpgrades Root Assistant to a 4-tab Pro workbench with KernelSU Next, GKI 2.0 KMI strategy advisor, zero-flash fastboot boot Temporary Root bundles, USB-OTG getvar all and live-verified A/B slot switching, and anti-brick pre-flight checks. Enables the genuine official Codex AI Companion (/avatar-overlay) and restores Codex's native built-in browser panel from the sidebar. Adds a draggable wireless debugging pairing overlay with manual 6-digit input and one-tap auto-recognition, plus automatic permission and app keep-alive setup. Fixes multi-editor virtual screen focus, large-text chunked clipboard paste across WebView, floating dock and virtual displays, Chinese home headline line-breaking, Android 15/OneUI full-screen inset clipping on CLI Terminal and Root Assistant, floating voice capture/stop behavior, warm WebView cache revalidation on upgrades, and source-build upgrade migration.\n\n**Availability** Voice, desktop, and rooting features depend on device capabilities, unlocked bootloader status, system permissions, and configured providers. Community publishing uses a separate account. No shared API key is included. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1100` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1100-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1100-arm64.apk) · 589,716,913 bytes (562.4 MiB)\n- SHA-256 `0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6`\n- Direct incremental updates from Builds 1099, 1098, 1097, 1096, 1094, 1093, 1086 and 1085. The Build 1099 → 1100 patch is 37.0 MiB (saves 93.4% over the full APK). Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download.\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1100/Sol-Next-v0.3.8-build.1100-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1099.sidx",
-      "size": 1657548,
-      "sha256": "56db3b4f0c4fbc9b91144c13c22dfabd0bb057c1d2cb0995e389eb8802fb2362"
+      "name": "arm64-1100.sidx",
+      "size": 1656488,
+      "sha256": "0ce5145897b76d5e85217b7e083fc6006daefe4cee5f1b4ec93ae8bdf0ac8a95"
     },
     "from": [
       {
+        "versionCode": 1099,
+        "baseSha256": "0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951",
+        "name": "arm64-1099-1100.snd.gz",
+        "size": 38765955,
+        "sha256": "c32755ba23916d0668f0a173fa38913571adb1a9039e5c46ba43c012962270c5"
+      },
+      {
         "versionCode": 1098,
         "baseSha256": "f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
-        "name": "arm64-1098-1099.snd.gz",
-        "size": 166904998,
-        "sha256": "b9289476cab98c7ce5828fb89bb5733ae55734218414bbb723cefa019ad2d97c"
+        "name": "arm64-1098-1100.snd.gz",
+        "size": 171985289,
+        "sha256": "9e9318b8d83393cf955f7c2986c6dded29dd4cb47c14ae48e9a59919fdb43d58"
       },
       {
         "versionCode": 1097,
         "baseSha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-        "name": "arm64-1097-1099.snd.gz",
-        "size": 166990962,
-        "sha256": "f6c95247a61ee968bb6e7f78ee7c2e086bd755556d5e8602b14099b8939dd66d"
+        "name": "arm64-1097-1100.snd.gz",
+        "size": 172235072,
+        "sha256": "08d09263166c966f2c08ffd0be13cef59ff3eb0f0063970c368c32cc784cb4cf"
       },
       {
         "versionCode": 1096,
         "baseSha256": "593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
-        "name": "arm64-1096-1099.snd.gz",
-        "size": 166990739,
-        "sha256": "b66916504665af2b070cd721df0480457c4fb71d9ea077e471a53c4c7b25281c"
+        "name": "arm64-1096-1100.snd.gz",
+        "size": 172229778,
+        "sha256": "7e14b00a2533d0a7c946289c2fdd56578033d84f4ba45a6566a169ec29b4dd36"
       },
       {
         "versionCode": 1094,
         "baseSha256": "8b8d8cc119dcec5f0bc904d4bcc177a0091e8bd79317753437ac03c1a85225cf",
-        "name": "arm64-1094-1099.snd.gz",
-        "size": 172218664,
-        "sha256": "4533dd040f79726f630fcd0e61eb92c467e29a59d0c5a4f90dd6dc636d49b878"
+        "name": "arm64-1094-1100.snd.gz",
+        "size": 177143563,
+        "sha256": "b2a6ab8432c62f52622d77bc6900e8bb27b951b4e2b3a93a035427988b7a226a"
       },
       {
         "versionCode": 1093,
         "baseSha256": "8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19",
-        "name": "arm64-1093-1099.snd.gz",
-        "size": 383176347,
-        "sha256": "2394c2ee59fcec6d16ace3d2ae25321907e901ef5eafd481619d1b56e9745160"
+        "name": "arm64-1093-1100.snd.gz",
+        "size": 383238748,
+        "sha256": "a7d8c5a3233aebf17f1a327c2259763fd29c0d00e16115e7711bdc9218935d9f"
       },
       {
         "versionCode": 1086,
         "baseSha256": "dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0",
-        "name": "arm64-1086-1099.snd.gz",
-        "size": 388794548,
-        "sha256": "e720e82c4ee1aa85e0df9bb062ad1bb1e39637d566a631231708204cd8d6a3a1"
+        "name": "arm64-1086-1100.snd.gz",
+        "size": 388894571,
+        "sha256": "7dae0970e1a7989793f9a9f3b4557aa0549d79f335cc8863be14f66c35dbba13"
       },
       {
         "versionCode": 1085,
         "baseSha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
-        "name": "arm64-1085-1099.snd.gz",
-        "size": 395335157,
-        "sha256": "28f29c656dc956e8d7f1c4fabdcddd4ccbe5248d2825a03eb23248790cde4872"
+        "name": "arm64-1085-1100.snd.gz",
+        "size": 395470021,
+        "sha256": "dab9355106dde2e57755c2eb9df0b01f3968804c28c1be61c12ba26d955c1c79"
       }
     ]
   },

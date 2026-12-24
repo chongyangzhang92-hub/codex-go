@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MobileUpdateEntry(app: SolNextApp, palette: OrbitPalette, compact: Boolean = false) {
     val manager = app.otaManager
-    if (!manager.mobileChannelAvailable) {
+    if (!manager.updateUiEnabled) {
         if (!compact) Text("codex go " + BuildConfig.VERSION_NAME + " · " +
             solTr("私测版，使用同签名安装包升级", "Test build. Install a matching signed APK."),
             color = palette.ink2, style = SolType.Micro)
@@ -107,8 +107,14 @@ internal fun MobileUpdateEntry(app: SolNextApp, palette: OrbitPalette, compact: 
                     "Ask before downloading 50 MiB or more when off. Your auto-download setting still applies."),
                 metered, manager::setMeteredAllowed)
             MobileInstallOptions(app, palette, auto)
-            Text("codex go ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
-                style = SolType.BodyStrong, color = palette.ink)
+            Text(
+                if (manager.isSourceBuild) {
+                    "codex go ${BuildConfig.VERSION_NAME} · " + solTr("源码编译版（支持一键升级官方最新版）", "Source build (upgrades to official release)")
+                } else {
+                    "codex go ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}"
+                },
+                style = SolType.BodyStrong, color = palette.ink,
+            )
             if (BuildConfig.SOL_CODEX_MOBILE || Build.VERSION.SDK_INT >= 37) MobileStartupReport(palette)
             val status = when {
                 ota.checking -> solTr("正在检查更新…", "Checking for updates…")
@@ -194,7 +200,16 @@ private fun MobileInstallOptions(app: SolNextApp, palette: OrbitPalette, autoDow
             Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show()
         }
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (manager.isSourceBuild) {
+        Text(
+            solTr(
+                "源码自编译版暂不支持空闲自动安装，请下载完成后按提示手动安装官方正式版。",
+                "Source-compiled builds require manual installation of the official package.",
+            ),
+            color = palette.ink2,
+            style = SolType.Micro,
+        )
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         OrbitSwitchRow(palette, solTr("空闲时自动安装", "Install when idle"), when {
             !enabled -> solTr("下载完成后，由你手动安装。", "Install updates manually after download.")
             !autoDownload -> solTr("自动下载已关。开启自动下载后生效。",
@@ -240,7 +255,7 @@ internal fun MobileUpdatePrompt(
     app: SolNextApp, palette: OrbitPalette, web: WebView? = null, onClose: (() -> Unit)? = null,
 ) {
     val manager = app.otaManager
-    if (!manager.mobileChannelAvailable) return
+    if (!manager.updateUiEnabled) return
     val activity = LocalContext.current as? Activity ?: return
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val ota by manager.state.collectAsState()
@@ -306,6 +321,7 @@ internal fun MobileUpdatePrompt(
         },
         onAllowMetered = { start(true) },
         autoDownload = autoDownload,
+        isSourceBuild = manager.isSourceBuild,
     )
 }
 

@@ -193,6 +193,7 @@ internal fun SolOtaUpdateSheet(
     onWaitForUnmetered: (() -> Unit)? = null,
     onAllowMetered: (() -> Unit)? = null,
     autoDownload: Boolean = false,
+    isSourceBuild: Boolean = false,
 ) {
     val info = otaState.info ?: return
     val i18n = ai.sol.next.i18n.LocalSolStrings.current
@@ -200,7 +201,7 @@ internal fun SolOtaUpdateSheet(
     val mobile = BuildConfig.SOL_CODEX_MOBILE
     val plan = otaState.meteredPlan?.takeIf { mobile && !apkReady && !otaState.downloading }
     val freeSpace = remember(otaState.freeSpaceBytes) { otaSize(otaState.freeSpaceBytes) }
-    val installFeedback = otaState.installMessage?.takeIf { mobile && it.isNotBlank() }
+    val installFeedback = otaState.installMessage?.takeIf { (mobile || isSourceBuild) && it.isNotBlank() }
     val stage = remember(otaState.downloading, otaState.progressPct, apkReady, otaState.statusText) {
         computeOtaVisualStage(otaState.downloading, otaState.progressPct, apkReady, otaState.statusText)
     }
@@ -310,7 +311,12 @@ internal fun SolOtaUpdateSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val versionTransitionText = if (mobile) {
+                        val versionTransitionText = if (isSourceBuild) {
+                            solTr(
+                                "源码编译版 → 官方正式版 Build ${info.latestVersionCode}",
+                                "Source build → Official Build ${info.latestVersionCode}",
+                            )
+                        } else if (mobile) {
                             "Build ${BuildConfig.VERSION_CODE} → ${info.latestVersionCode}"
                         } else if (
                             BuildConfig.VERSION_NAME == info.latestVersion &&
@@ -496,6 +502,7 @@ internal fun SolOtaUpdateSheet(
                     installFeedback.contains("安装权限设置") -> solTr(
                         "无法打开安装权限。请在系统设置中允许 codex go 安装应用后重试。",
                         "Allow installs from codex go in system settings and retry.")
+                    installFeedback.contains("非官方签名") || installFeedback.contains("下载/codex-go") || installFeedback.contains("dl.solnext.app/fast") -> installFeedback
                     installFeedback.startsWith("未安装") -> solTr(
                         "尚未安装。再次点击安装后，请允许 codex go 安装应用。", "Not installed. Tap Install again and allow installs from codex go.")
                     else -> solTr("安装未完成。请检查系统安装权限和可用空间后重试。",
@@ -516,13 +523,20 @@ internal fun SolOtaUpdateSheet(
                     ) {
                         OrbitIcon(OrbitIconKind.CHECK, palette.green, 16.dp)
                         Text(
-                            text = if (mobile) solTr(
-                                "安装包和签名已验证。如系统提示，请确认安装。",
-                                "Package and signature verified. Confirm installation if Android asks.",
-                            ) else solTr(
-                                "安装包已通过 SHA-256 与官方证书一致性校验，点击下方按钮立即无损覆盖升级",
-                                "Package passed SHA-256 & official signature verification. Tap below to upgrade seamlessly.",
-                            ),
+                            text = when {
+                                isSourceBuild -> solTr(
+                                    "官方安装包已通过 SHA-256 与签名校验。若当前包名与官方正式版签名不同，请先备份数据并按导出提示切换安装。",
+                                    "Official package passed SHA-256 & signature verification. Back up local data if migrating from a differently signed source build.",
+                                )
+                                mobile -> solTr(
+                                    "安装包和签名已验证。如系统提示，请确认安装。",
+                                    "Package and signature verified. Confirm installation if Android asks.",
+                                )
+                                else -> solTr(
+                                    "安装包已通过 SHA-256 与官方证书一致性校验，点击下方按钮立即无损覆盖升级",
+                                    "Package passed SHA-256 & official signature verification. Tap below to upgrade seamlessly.",
+                                )
+                            },
                             style = SolType.Micro.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp),
                             color = palette.green,
                         )

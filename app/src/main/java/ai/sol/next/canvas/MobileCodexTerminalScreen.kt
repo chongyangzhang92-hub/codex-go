@@ -4,6 +4,7 @@ package ai.sol.next.canvas
 import ai.sol.next.SolNextApp
 import ai.sol.next.core.net.SolMeshClient
 import ai.sol.next.i18n.solTr
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -26,8 +27,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 
 internal enum class CodexTerminalMode { CODEX, SHELL }
@@ -78,21 +77,19 @@ internal object CodexTerminalRouter {
 
     fun formatWelcomeBanner(modelLabel: String, cwdLabel: String, english: Boolean): String = if (english) {
         """
-        |╭─ codex go · Codex CLI Terminal ────────────────────
-        |│ Model: $modelLabel  ·  Dir: $cwdLabel
-        |│ Type to talk with Codex CLI directly.
-        |│ Prefix !cmd to run shell commands (e.g. !ls -la).
-        |│ Commands: /sh  /codex  /new  /clear  /model  /help
-        |╰────────────────────────────────────────────────────
+        |codex go · Codex CLI Terminal
+        |Model: $modelLabel · Dir: $cwdLabel
+        |Type directly to chat with Codex CLI.
+        |Use !cmd for shell (e.g. !ls -la).
+        |Keys: /sh  /codex  /new  /clear  /help
         """.trimMargin()
     } else {
         """
-        |╭─ codex go · Codex CLI 终端命令行 ──────────────────
-        |│ 当前模型：$modelLabel  ·  目录：$cwdLabel
-        |│ 直接输入即可与 Codex CLI 在命令行里对话与执行任务。
-        |│ 输入 !命令 可直接运行终端命令（如 !ls -la、!git status）。
-        |│ 快捷指令：/sh 切纯终端  /codex 切对话  /new 新会话  /clear 清屏
-        |╰────────────────────────────────────────────────────
+        |codex go · Codex CLI 终端
+        |模型：$modelLabel · 目录：$cwdLabel
+        |直接输入即可与 Codex CLI 对话执行。
+        |输入 !命令 可运行终端（如 !ls -la）。
+        |指令：/sh 切终端 · /codex 切对话 · /new · /clear
         """.trimMargin()
     }
 }
@@ -450,24 +447,21 @@ internal fun MobileCodexTerminalScreen(
     val accentBlue = Color(0xFF58A6FF)
     val accentAmber = Color(0xFFD29922)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        MaterialTheme(colorScheme = darkColorScheme(background = termBg, surface = barBg, onSurface = fg)) {
-            Surface(
+    BackHandler(onBack = onDismiss)
+    MaterialTheme(colorScheme = darkColorScheme(background = termBg, surface = barBg, onSurface = fg)) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("codex-cli-terminal-screen"),
+            color = termBg,
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .testTag("codex-cli-terminal-screen"),
-                color = termBg,
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding(),
-                ) {
                     // Header Bar
                     Surface(color = barBg, border = BorderStroke(0.5.dp, border)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -780,4 +774,3 @@ internal fun MobileCodexTerminalScreen(
             }
         }
     }
-}

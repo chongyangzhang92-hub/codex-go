@@ -497,6 +497,15 @@ class SolWirelessAdb(
         }
     }
 
+    private val pairingOverlay by lazy {
+        SolWirelessPairingOverlay(
+            app = app,
+            scope = scope,
+            onSubmitCode = { raw, portHint, gen -> handleNotificationCode(raw, portHint, gen) },
+            onDismissRequested = { stopAutoPairingWatch() },
+        )
+    }
+
     private fun pairingHost(context: Context): SolCanvasActivity? {
         var current = context
         while (current is ContextWrapper) {
@@ -579,6 +588,11 @@ class SolWirelessAdb(
             } else {
                 pairingText(Message.WAITING)
             },
+        )
+        pairingOverlay.show(
+            generation = generation,
+            initialStatus = "请打开系统「使用配对码配对设备」，点下方自动识别或直接输入 6 位码",
+            port = null,
         )
 
         autoWatchJob = scope.launch {
@@ -677,6 +691,12 @@ class SolWirelessAdb(
                     port = port,
                     detail = pairingText(Message.FOUND),
                 )
+                pairingOverlay.update(
+                    generation = generation,
+                    status = "已自动发现配对端口 $port，可点「自动识别」或直接输入 6 位配对码",
+                    port = port,
+                    busy = false,
+                )
             }
         }
         // Zero-race handshake: if Accessibility already read the 6-digit code before mDNS resolved, pair immediately!
@@ -706,23 +726,52 @@ class SolWirelessAdb(
         pendingAutoCodeAtMs = 0L
         pairingResultUntilMs = 0L
         _state.update { it.copy(busy = connecting, autoWatching = false, discoveredPairingPort = null) }
+        pairingOverlay.dismiss()
         if (!connecting) cancelPairingNotification()
     }
+
+    internal enum class PairingScanOutcome {
+        PAIRING_STARTED,
+        WAITING_FOR_PORT,
+        ALREADY_IN_PROGRESS,
+        ALREADY_TRIED,
+        NOT_FOUND,
+    }
+
+    internal fun isPairingOverlayVisible(): Boolean = pairingOverlay.isVisible()
+
+    internal fun isPairingOverlayInputFocused(): Boolean = pairingOverlay.isInputFocused()
+
+    private var pendingAutoDiscoverySeq: Long = 0L
 
     /** Accept only the system pairing dialog of the user's current on-device setup session. */
     @Synchronized
     internal fun onSettingsWindowTexts(generation: Long, texts: List<String>): Boolean {
-        if (activePairingTicket() != generation || texts.none { PAIRING_LABEL_HINT.containsMatchIn(it) }) return false
+        val outcome = onSettingsWindowTextsDetailed(generation, texts)
+        return outcome == PairingScanOutcome.PAIRING_STARTED ||
+            outcome == PairingScanOutcome.WAITING_FOR_PORT ||
+            outcome == PairingScanOutcome.ALREADY_IN_PROGRESS ||
+            outcome == PairingScanOutcome.ALREADY_TRIED
+    }
+
+    @Synchronized
+    internal fun onSettingsWindowTextsDetailed(generation: Long, texts: List<String>): PairingScanOutcome {
+        if (activePairingTicket() != generation || texts.none { PAIRING_LABEL_HINT.containsMatchIn(it) }) {
+            return PairingScanOutcome.NOT_FOUND
+        }
         val reading = extractPairingScreen(texts)
-        val code = reading.code ?: return false
-        if (code in triedAutoCodes) return true
+        val code = reading.code ?: return PairingScanOutcome.NOT_FOUND
+        if (code in triedAutoCodes) return PairingScanOutcome.ALREADY_TRIED
 
         // The focused dialog describes this ticket. A delayed service callback may describe the previous one.
         val candidatePorts = listOfNotNull(reading.port ?: cachedLivePairingPort)
         val preferredHost = reading.host ?: cachedLivePairingHost
 
         if (candidatePorts.isEmpty()) {
-            if (pendingAutoCode == code && SystemClock.elapsedRealtime() - pendingAutoCodeAtMs < 3_000L) return true
+            if (pendingAutoCode == code && SystemClock.elapsedRealtime() - pendingAutoCodeAtMs < 3_500L) {
+                return PairingScanOutcome.WAITING_FOR_PORT
+            }
+            val attemptSeq = ++pendingAutoDiscoverySeq
             pendingAutoCode = code
             pendingAutoHost = preferredHost
             pendingAutoCodeAtMs = SystemClock.elapsedRealtime()
@@ -731,22 +780,46 @@ class SolWirelessAdb(
                 isError = false,
             )
             scope.launch {
-                val discovered = runCatching { findLocalEndpoints(AdbServiceTypes.PAIRING, 2_500L) }.getOrDefault(emptyList())
+                val discovered = runCatching { findLocalEndpoints(AdbServiceTypes.PAIRING, 3_200L) }.getOrDefault(emptyList())
                 val first = discovered.firstOrNull()
                 if (first != null) {
-                    onLivePairingEndpointDiscovered(generation, first.port, first.host ?: preferredHost)
+                    val stillOwnAttempt = synchronized(this@SolWirelessAdb) {
+                        pendingAutoDiscoverySeq == attemptSeq && pendingAutoCode == code
+                    }
+                    if (stillOwnAttempt) {
+                        onLivePairingEndpointDiscovered(generation, first.port, first.host ?: preferredHost)
+                    }
+                } else if (isWatching(generation) && !hub.connected.value && !pairingInFlight.get()) {
+                    val stillOwnAttempt = synchronized(this@SolWirelessAdb) {
+                        if (pendingAutoDiscoverySeq == attemptSeq && pendingAutoCode == code) {
+                            pendingAutoCode = null
+                            pendingAutoHost = null
+                            true
+                        } else false
+                    }
+                    if (stillOwnAttempt) {
+                        pairingOverlay.update(
+                            generation = generation,
+                            status = "已识别配对码 $code，但未探测到配对端口；请重新打开系统配对码弹窗重试，或输入「配对码 端口」（如 123456 37891）",
+                            port = cachedLivePairingPort,
+                            busy = false,
+                        )
+                    }
                 }
             }
-            return true
+            return PairingScanOutcome.WAITING_FOR_PORT
         }
 
-        launchAutoPair(generation, code, candidatePorts, preferredHost)
-        return true
+        return if (launchAutoPair(generation, code, candidatePorts, preferredHost)) {
+            PairingScanOutcome.PAIRING_STARTED
+        } else {
+            PairingScanOutcome.ALREADY_IN_PROGRESS
+        }
     }
 
-    private fun launchAutoPair(generation: Long, code: String, candidatePorts: List<Int>, preferredHost: String?) {
-        if (!isWatching(generation) || code in triedAutoCodes) return
-        if (!pairingInFlight.compareAndSet(false, true)) return
+    private fun launchAutoPair(generation: Long, code: String, candidatePorts: List<Int>, preferredHost: String?): Boolean {
+        if (!isWatching(generation) || code in triedAutoCodes) return false
+        if (!pairingInFlight.compareAndSet(false, true)) return false
         synchronized(triedAutoCodes) {
             if (triedAutoCodes.size >= MAX_TRIED_AUTO_CODES) {
                 triedAutoCodes.iterator().let { it.next(); it.remove() }
@@ -780,14 +853,21 @@ class SolWirelessAdb(
                         detail = pairingText(Message.RETRY),
                         generation = generation,
                     )
+                    pairingOverlay.update(
+                        generation = generation,
+                        status = "配对未成功，请核对最新 6 位配对码后重试",
+                        port = primaryPort,
+                        busy = false,
+                    )
                 }
             } finally {
                 finishPairing()
             }
         }
+        return true
     }
 
-    /** Called directly from [SolPairingCodeReceiver] when user replies in the notification shade (no app switch!). */
+    /** Called directly from [SolPairingCodeReceiver] or [SolWirelessPairingOverlay] when user enters a code. */
     suspend fun handleNotificationCode(rawCode: String, portHint: Int?, generation: Long) {
         if (!isWatching(generation) || hub.connected.value) return
         val reply = VirtualWirelessInput.reply(rawCode)
@@ -798,9 +878,23 @@ class SolWirelessAdb(
                 detail = pairingText(Message.HINT),
                 generation = generation,
             )
+            pairingOverlay.update(
+                generation = generation,
+                status = "配对码格式无效，请输入 6 位数字配对码（或「配对码 端口」，如 123456 37891）",
+                port = portHint ?: cachedLivePairingPort,
+                busy = false,
+            )
             return
         }
-        if (!pairingInFlight.compareAndSet(false, true)) return
+        if (!pairingInFlight.compareAndSet(false, true)) {
+            pairingOverlay.update(
+                generation = generation,
+                status = "已有配对任务正在执行，请稍候…",
+                port = cachedLivePairingPort ?: portHint,
+                busy = false,
+            )
+            return
+        }
         try {
             if (!isWatching(generation)) return
             val effectivePort = reply.pairingPort ?: cachedLivePairingPort ?: portHint
@@ -809,6 +903,12 @@ class SolWirelessAdb(
                 port = effectivePort,
                 detail = pairingText(Message.WORKING),
                 generation = generation,
+            )
+            pairingOverlay.update(
+                generation = generation,
+                status = "正在验证配对码并启动无线调试保活…",
+                port = effectivePort,
+                busy = true,
             )
             val ok = pairAndStartInternal(
                 cleanCode = reply.code,
@@ -826,6 +926,12 @@ class SolWirelessAdb(
                     port = effectivePort,
                     detail = pairingText(Message.RETRY),
                     generation = generation,
+                )
+                pairingOverlay.update(
+                    generation = generation,
+                    status = "配对未成功，请核对最新 6 位配对码后重试",
+                    port = effectivePort,
+                    busy = false,
                 )
             }
         } finally {

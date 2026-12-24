@@ -406,7 +406,7 @@ internal fun CodexMobileRoot(
     var targetToken by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     var request by remember { mutableStateOf<CodexScreenRequest?>(null) }
-    if (app.otaManager.mobileChannelAvailable) {
+    if (app.otaManager.updateUiEnabled) {
         val updatingBlocked = mobileServiceState.busy || running || request != null || screens.any { it.busy }
         DisposableEffect(web, updatingBlocked) {
             val ref = web?.let { java.lang.ref.WeakReference(it) }
@@ -878,12 +878,8 @@ internal fun CodexMobileRoot(
     LaunchedEffect(owner, packAutoEligible) {
         if (packAutoEligible) app.packManager.autoUpdateWhileIdle()
     }
-    if (systemTools) MobileSystemTools(app, webDark, { systemTools = false },
-        onPermissions = { systemTools = false; permissionPage = MobilePermissionPage.SETTINGS },
-        onDraft = { quote(it); systemTools = false })
-    if (commandTerminal) MobileCodexTerminalScreen(app, webDark,
-        onDismiss = { commandTerminal = false },
-        onOpenModels = { commandTerminal = false; onOpenNative("models") })
+    // MobileSystemTools & MobileCodexTerminalScreen are rendered in-tree inside MobileChatFrame below
+    // so Android 14-16 / Samsung OneUI system bars & IME insets never clip bottom inputs or buttons.
     if (micDenied && visible) {
         AlertDialog(onDismissRequest = { micDenied = false },
             title = { Text(solTr("允许使用麦克风", "Allow microphone access")) },
@@ -914,19 +910,20 @@ internal fun CodexMobileRoot(
             })
     }
     val activity = LocalContext.current as? Activity
-    if (app.otaManager.mobileChannelAvailable && visible && !applyRoute && !tasks && !mobileServiceState.busy &&
+    if (app.otaManager.updateUiEnabled && visible && !applyRoute && !tasks && !mobileServiceState.busy &&
         request == null && !running && screens.none { it.busy } &&
         lifecycle.value.isAtLeast(Lifecycle.State.RESUMED) && interactive && failure == null) {
         MobileUpdatePrompt(app, palette, web = web)
     }
-    DisposableEffect(native,webDark,activity) {
+    DisposableEffect(native, webDark, commandTerminal, activity) {
         val window = activity?.window?.takeUnless { native }
         val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
         val oldStatus = bars?.isAppearanceLightStatusBars
         val oldNav = bars?.isAppearanceLightNavigationBars
         if (bars != null) {
-            bars.isAppearanceLightStatusBars = !webDark
-            bars.isAppearanceLightNavigationBars = !webDark
+            val darkSurface = webDark || commandTerminal
+            bars.isAppearanceLightStatusBars = !darkSurface
+            bars.isAppearanceLightNavigationBars = !darkSurface
         }
         onDispose {
             if (bars != null && oldStatus != null && oldNav != null) {
@@ -1088,7 +1085,7 @@ internal fun CodexMobileRoot(
                             }
                         }){Text(solTr("重新连接", "Reconnect"))}
                         TextButton(onClick={onOpenNative("models")}){Text(solTr("打开 模型设置", "Open model settings"))}
-                        if (app.otaManager.mobileChannelAvailable) {
+                        if (app.otaManager.updateUiEnabled) {
                             MobileUpdateEntry(app, palette, compact = true)
                         }
                     }
@@ -1190,6 +1187,23 @@ internal fun CodexMobileRoot(
         if (!native) permissionPage?.let { page ->
             SolFeaturePermissionsScreen(palette.forMobileSetup(), app, osConnected, permissionTick,
                 { permissionPage=null }, onMic, onCalls, onPair, Modifier.fillMaxSize(), page=page)
+        }
+        if (systemTools && !native) {
+            MobileSystemTools(
+                app = app,
+                dark = webDark,
+                onDismiss = { systemTools = false },
+                onPermissions = { systemTools = false; permissionPage = MobilePermissionPage.SETTINGS },
+                onDraft = { quote(it); systemTools = false },
+            )
+        }
+        if (commandTerminal && !native) {
+            MobileCodexTerminalScreen(
+                app = app,
+                dark = webDark,
+                onDismiss = { commandTerminal = false },
+                onOpenModels = { commandTerminal = false; onOpenNative("models") },
+            )
         }
     }
 }
@@ -1453,6 +1467,18 @@ internal fun PhoneBrowser(
                 builtInZoomControls=true
                 displayZoomControls=false
                 textZoom=100
+            }
+            // Evict any previously cached immutable loopback renderer chunks once after an app
+            // upgrade or desktop payload change (e.g. Build 1099 -> 1100 patched renderer JS).
+            runCatching {
+                val payloadSig = runCatching {
+                    app.assets.open("codex-mobile/desktop.sha256").bufferedReader().use { it.readText().trim() }
+                }.getOrDefault("") + ":${ai.sol.next.BuildConfig.VERSION_CODE}"
+                val cachePrefs = app.getSharedPreferences("sol_mobile_web_cache", android.content.Context.MODE_PRIVATE)
+                if (cachePrefs.getString("payload_sig", null) != payloadSig) {
+                    clearCache(true)
+                    cachePrefs.edit().putString("payload_sig", payloadSig).apply()
+                }
             }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 runCatching { setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true) }

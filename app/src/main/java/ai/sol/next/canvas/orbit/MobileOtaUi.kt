@@ -87,6 +87,8 @@ internal fun MobileUpdateEntry(app: SolNextApp, palette: OrbitPalette, compact: 
     val action = when {
         ota.downloading -> solTr("下载中 $percent%", "Downloading $percent%")
         !ota.downloadedApkPath.isNullOrBlank() -> solTr("更新已就绪", "Update ready")
+        ota.waitingForUnmetered -> solTr("等待非计费网络", "Waiting for Wi-Fi")
+        ota.meteredPlan != null -> solTr("确认下载流量", "Review data use")
         ota.hasAvailableUpdate -> solTr("查看更新", "View update")
         ota.checking -> solTr("检查中…", "Checking…")
         error -> solTr("重新检查", "Retry check")
@@ -99,6 +101,11 @@ internal fun MobileUpdateEntry(app: SolNextApp, palette: OrbitPalette, compact: 
                 solTr("优先下载补丁，必要时下载完整包。Wi-Fi 或移动数据可用，可能产生流量费。",
                     "Prefer patches, with a full download if needed. Wi-Fi or mobile data. Data charges may apply."),
                 auto, app.settings::setAutoOtaUpdate)
+            val metered by manager.meteredAllowed.collectAsState()
+            OrbitSwitchRow(palette, solTr("允许在计费网络下载大更新", "Allow large updates on metered networks"),
+                solTr("关闭时，单次下载达到 50 MiB 前会先询问。自动下载开关仍然生效。",
+                    "Ask before downloading 50 MiB or more when off. Your auto-download setting still applies."),
+                metered, manager::setMeteredAllowed)
             MobileInstallOptions(app, palette, auto)
             Text("codex go ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
                 style = SolType.BodyStrong, color = palette.ink)
@@ -272,15 +279,15 @@ internal fun MobileUpdatePrompt(
     val scope = rememberCoroutineScope()
     var launching by remember { mutableStateOf(false) }
     val failure = solTr("暂时无法安装，请重试", "Could not start installation. Retry.")
-    SolOtaUpdateSheet(palette, ota, onDismiss = {
-        manager.dismissPopupForCurrentUpdate()
-        onClose?.invoke()
-    }, onStartOrInstall = {
+    val autoDownload by app.settings.autoOtaUpdate.collectAsState()
+    fun start(rememberChoice: Boolean) {
         if (!launching && !ota.downloading) {
+            val plan = ota.meteredPlan
+            if (rememberChoice && plan != null && manager.state.value.meteredPlan == plan) manager.setMeteredAllowed(true)
             launching = true
             scope.launch {
                 try {
-                    val result = manager.downloadAndInstallNow(activity)
+                    val result = manager.downloadAndInstallNow(activity, plan)
                     if (result != null && manager.state.value.installMessage == null)
                         Toast.makeText(app, failure, Toast.LENGTH_SHORT).show()
                 } catch (e: CancellationException) { throw e }
@@ -288,7 +295,18 @@ internal fun MobileUpdatePrompt(
                 finally { launching = false }
             }
         }
-    }, installing = launching)
+    }
+    SolOtaUpdateSheet(palette, ota, onDismiss = {
+        manager.dismissPopupForCurrentUpdate()
+        onClose?.invoke()
+    }, onStartOrInstall = { start(false) }, installing = launching,
+        onWaitForUnmetered = {
+            ota.meteredPlan?.let(manager::waitForUnmetered)
+            onClose?.invoke()
+        },
+        onAllowMetered = { start(true) },
+        autoDownload = autoDownload,
+    )
 }
 
 @Composable

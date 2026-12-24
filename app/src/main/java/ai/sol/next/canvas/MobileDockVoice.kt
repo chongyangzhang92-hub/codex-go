@@ -240,7 +240,12 @@ internal class MobileDockVoiceService : Service() {
 }
 
 /** Main-thread controller for a single user-initiated turn. close() also invalidates late callbacks. */
-internal class MobileDockVoice(private val app: SolNextApp) {
+internal class MobileDockVoice(
+    private val app: SolNextApp,
+    private val sponsored: SponsoredSpeech? = null,
+    private val onlyDevice: Boolean = false,
+    private val offlineReader: Boolean = false,
+) {
     companion object {
         const val ERROR_BACKGROUND = -21
         const val ERROR_MODEL = -22
@@ -255,10 +260,10 @@ internal class MobileDockVoice(private val app: SolNextApp) {
     }
 
     private val recognizer = SpokenRecognizer(app)
-    private val reader = SpokenReader(app)
+    private val reader = SpokenReader(app, offlineReader || onlyDevice)
     private var current: Turn? = null
     private fun owner() = app.auth.account.value?.let { it.uid to it.loggedInAtMs }
-    private fun voiceProfile() = app.ccSwitch.explicitModuleProfile("voice")
+    private fun voiceProfile() = if (offlineReader) explicitConversationVoice(app) else app.ccSwitch.explicitModuleProfile("voice")
     private fun route() = DockVoiceRoute.from(voiceProfile())
     fun recognitionRoute() = route()?.takeIf { it.recognizes }
 
@@ -431,8 +436,8 @@ internal class MobileDockVoice(private val app: SolNextApp) {
         }
         if (text.isBlank() || !unlocked()) return finish(false)
         turn.onStop = { finish(false) }
-        val route = route()?.takeUnless { it.recognizes }
-        if (route == null) {
+        val route = if (onlyDevice || sponsored != null) null else route()?.takeUnless { it.recognizes }
+        fun speakLocally() {
             val locale = Locale.getDefault()
             val language = if (locale.language != "ja" && text.any { it in '\u4e00'..'\u9fff' }) Locale.CHINA else locale
             turn.scope.launch {
@@ -440,15 +445,17 @@ internal class MobileDockVoice(private val app: SolNextApp) {
                 finish(false)
             }
             reader.speak(text, language, ::finish)
-            return
         }
+        if (route == null && sponsored == null) return speakLocally()
         turn.scope.launch {
+            var startedPlayback = false
             val ok = try {
                 for (part in SpokenText.chunks(text.trim(), 800)) {
                     if (part.isBlank()) continue
-                    if (!live(turn) || !unlocked() || !route.unchanged(voiceProfile())) return@launch finish(false)
-                    val bytes = withContext(Dispatchers.IO) { route.synthesize(part) }
-                    if (!live(turn) || !unlocked() || !route.unchanged(voiceProfile())) return@launch finish(false)
+                    if (!live(turn) || !unlocked() || route?.unchanged(voiceProfile()) == false) return@launch finish(false)
+                    val bytes = withContext(Dispatchers.IO) { route?.synthesize(part) ?: checkNotNull(sponsored).read(part) }
+                    if (!live(turn) || !unlocked() || route?.unchanged(voiceProfile()) == false) return@launch finish(false)
+                    startedPlayback = true
                     if (!play(turn, bytes)) return@launch finish(false)
                 }
                 true
@@ -457,7 +464,9 @@ internal class MobileDockVoice(private val app: SolNextApp) {
             } catch (_: Exception) {
                 false
             }
-            finish(ok)
+            // Never repeat an already audible chunk after a network or playback failure.
+            if (!ok && !startedPlayback && sponsored != null && live(turn) && unlocked()) speakLocally()
+            else finish(ok)
         }
     }
 

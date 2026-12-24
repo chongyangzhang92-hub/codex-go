@@ -49,6 +49,10 @@ internal class MobileLiveTalk(
     private val onAnswer:(String)->Unit = {},
     private val onBeginning:()->Unit = {},
     private val onLevels:(List<Float>)->Unit = {},
+    private val chatPath: SpeechPath? = null,
+    private val chatProfile: ProviderProfile? = null,
+    private val sponsored: SponsoredSpeech? = null,
+    private val localEngine: SolSenseVoiceOnDeviceEngine? = null,
 ) {
     companion object {
         private var active:MobileLiveTalk? = null
@@ -122,7 +126,7 @@ internal class MobileLiveTalk(
         app.auth.account.value?.let { it.uid to it.loggedInAtMs }==account &&
         app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED &&
         power?.isInteractive==true && keys?.isKeyguardLocked==false &&
-        app.ccSwitch.explicitModuleProfile("voice")==profile
+        (if (chatPath != null) explicitConversationVoice(app) else app.ccSwitch.explicitModuleProfile("voice")) == profile
 
     fun start() {
         if (closed) return
@@ -145,15 +149,16 @@ internal class MobileLiveTalk(
         }
         val rtVoice = app.realtimeVoicePrefs.state.value
         val localOnly = rtVoice.engineMode == ai.sol.next.voice.SolVoiceEngineMode.LOCAL_ONLY
-        val route = if (localOnly) null else DockVoiceRoute.from(profile)?.takeIf { it.recognizes }
+        val inputProfile = if (chatPath == null) profile else chatProfile
+        val route = if (localOnly) null else DockVoiceRoute.from(inputProfile)?.takeIf { it.recognizes }
         val localSenseVoice = SolSenseVoiceModelManager.isReady(app)
-        val freeCloud = !localOnly && rtVoice.useBuiltInFreeCloudVoice && !SolFreeCloudVoice.isAsrCoolingDown()
+        val freeCloud = chatPath == null && !localOnly && rtVoice.useBuiltInFreeCloudVoice && !SolFreeCloudVoice.isAsrCoolingDown()
         when {
-            !localOnly && profile!=null && MobileRealtimeWire.supports(profile) -> {
+            !localOnly && inputProfile!=null && MobileRealtimeWire.supports(inputProfile) -> {
                 onInfo("正在连接实时语音…")
-                val socket=MobileRealtimeWire { e -> scope.launch { handle(e) } }
+                val socket=MobileRealtimeWire(transcriptionOnly = chatPath != null) { e -> scope.launch { handle(e) } }
                 wire=socket
-                if (!socket.connect(profile)) return finish("实时语音连接失败，请检查语音模型")
+                if (!socket.connect(inputProfile)) return finish("实时语音连接失败，请检查语音模型")
                 scope.launch {
                     if (withTimeoutOrNull(10_000L) { ready.await() }==null)
                         return@launch finish("实时语音连接超时")
@@ -161,6 +166,7 @@ internal class MobileLiveTalk(
                 }
             }
             route!=null -> scope.launch { record(route, null, useSenseVoice = false) }
+            chatPath == SpeechPath.SPONSORED && sponsored != null -> scope.launch { record(null, null) }
             phoneApproved && freeCloud -> {
                 scope.launch(Dispatchers.IO) { runCatching { SolFreeCloudVoice.warmConnection() } }
                 scope.launch { record(null, null, useSenseVoice = false, useFreeCloud = true) }
@@ -187,7 +193,7 @@ internal class MobileLiveTalk(
             Event.Ended -> onInfo("正在识别…")
             is Event.Partial -> partial(e.text)
             is Event.Final -> deliver(e.text)
-            is Event.Answer -> if (e.text.isNotBlank()) onAnswer(e.text.take(600))
+            is Event.Answer -> if (chatPath == null && e.text.isNotBlank()) onAnswer(e.text.take(600))
             Event.Failure -> finish("实时语音已断开，任务保留")
         }
     }
@@ -224,6 +230,7 @@ internal class MobileLiveTalk(
     private fun phoneTurn() {
         if (!usable()) return finish("")
         val offline=recognizer.localAvailable()
+        if (!offline && chatPath != null) return finish("请在语音面板下载离线 SenseVoice，或配置实时语音模型")
         if (!offline && !runCatching { SpeechRecognizer.isRecognitionAvailable(app) }.getOrDefault(false))
             return finish("本机未装系统语音服务，可在面板一键下载离线 SenseVoice（免官方账号/免谷歌服务）或配置语音模型")
         if (silentTurns==0 && lastText.isEmpty()) onInfo("正在听 · 说「结束语音」关闭")
@@ -292,6 +299,28 @@ internal class MobileLiveTalk(
                             ?: return@launch finish("语音模型未返回文字，任务保留")
                         deliver(text)
                     }
+                } else if (sponsored != null && chatPath == SpeechPath.SPONSORED) launch {
+                    for (clip in clips) {
+                        if (!usable()) return@launch finish("")
+                        val text = try { sponsored.transcribe(clip) }
+                        catch (ex: CancellationException) { throw ex }
+                        catch (_: Exception) {
+                            if (SolSenseVoiceModelManager.isReady(app)) {
+                                val engine = localEngine ?: senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
+                                withContext(Dispatchers.Default) {
+                                    engine.transcribe(pcm16LeToShortArray(clip.copyOfRange(44,clip.size))).text.trim()
+                                }
+                            } else if (recognizer.localAvailable()) {
+                                // The recognizer owns its microphone. It cannot consume this recorded clip.
+                                onInfo("已切换到离线语音，请重新说一遍")
+                                fallbackToPhone = true
+                                captureJob.cancel()
+                                break
+                            } else return@launch finish("语音识别服务不可用，请下载离线语音包后重试")
+                        }
+                        if (!usable()) return@launch finish("")
+                        if (text.isNotEmpty()) deliver(text)
+                    }
                 } else if (useFreeCloud) launch {
                     for (clip in clips) {
                         if (!usable()) return@launch finish("")
@@ -303,7 +332,7 @@ internal class MobileLiveTalk(
                         var text = (cloudOut as? SolAsrResult.Text)?.text?.trim().orEmpty()
                         val isEmptySpeech = cloudOut is SolAsrResult.Failure && cloudOut.kind == SolAsrResult.Kind.EMPTY
                         if (text.isEmpty() && !isEmptySpeech && SolSenseVoiceModelManager.isReady(app)) {
-                            val engine = senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
+                            val engine = localEngine ?: senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
                             text = withContext(Dispatchers.Default) {
                                 runCatching {
                                     engine.transcribe(
@@ -326,7 +355,7 @@ internal class MobileLiveTalk(
                         }
                     }
                 } else if (useSenseVoice) launch {
-                    val engine = senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
+                    val engine = localEngine ?: senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
                     withContext(Dispatchers.Default) { runCatching { engine.warmUp() } }
                     for (clip in clips) {
                         if (!usable()) return@launch finish("")
@@ -354,7 +383,7 @@ internal class MobileLiveTalk(
           catch(_:Exception) { finish("语音输入已中断，请检查网络、模型或麦克风") }
         finally { token.close() }
         if (fallbackToPhone && usable() && phoneApproved) {
-            onInfo("网络暂不可用，已自动切换系统语音识别…")
+            onInfo(if (chatPath != null) "已切换到离线语音，请重新说一遍" else "网络暂不可用，已自动切换系统语音识别…")
             phoneTurn()
         }
     }

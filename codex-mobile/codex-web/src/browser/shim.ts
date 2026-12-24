@@ -11,6 +11,7 @@ import {
 } from "./files";
 import type { WorkspaceDirectoryEntries } from "./workspace-root-dialog";
 import { closeMobileConfirm, mobileConfirm } from "./mobile-confirm";
+import { adaptMobileClipboard, closeMobileMenu, showMobileMenu } from "./mobile-desktop";
 
 // The directory picker has its own React runtime. Load it only when requested,
 // so normal chat startup does not parse a second UI runtime before opening IPC.
@@ -139,6 +140,7 @@ type ElectronShimState = {
 
 declare global {
   interface Window {
+    codexDesktopSignal?: (signal: "display" | "notice", active: boolean, id?: string) => void;
     solnextBrowser?: {
       external: (url: string) => void;
       handle: (message: Record<string, unknown>, emit: (state: object) => void) => boolean;
@@ -178,6 +180,39 @@ const pendingDirectoryEntries = new Map<
 const rendererListeners = new Map<string, Set<IpcListener>>();
 const messagePorts = new Map<string, MessagePort>();
 
+// Register exactly one live endpoint per ID. Late events from a replaced
+// endpoint, a server-initiated close or a disconnected socket must be ignored.
+function bindMessagePort(portId: string, port: MessagePort, peer?: MessagePort) {
+  messagePorts.get(portId)?.close();
+  messagePorts.set(portId, port);
+  const release = () => {
+    if (messagePorts.get(portId) !== port) return;
+    messagePorts.delete(portId);
+    port.close();
+    enqueueMessage({ type: "message-port-close", portId });
+  };
+  // Some Android WebViews do not dispatch the peer's "close" event. Put a
+  // private marker after pending messages so closing cannot drop a final reply.
+  const end = peer ? "__codex_end_" + crypto.getRandomValues(new Uint32Array(4)).join("_") : null;
+  if (peer) {
+    const close = peer.close.bind(peer);
+    let closed = false;
+    peer.close = () => {
+      if (closed) return;
+      closed = true;
+      try { peer.postMessage(end); } finally { close(); }
+    };
+  }
+  port.addEventListener("message", event => {
+    if (messagePorts.get(portId) !== port) return;
+    if (end !== null && event.data === end) return release();
+    enqueueMessage({ type: "message-port-message", portId, data: event.data });
+  });
+  port.addEventListener("messageerror", release);
+  port.addEventListener("close", release);
+  port.start();
+}
+
 function unimplemented(method: string): never {
   debugger;
   throw new Error(`[electron-stub] ${method} is not implemented`);
@@ -202,6 +237,28 @@ export function emitRendererEvent(
 function handleIncomingMessage(message: MainToRendererMessage): void {
   if (message.type === "ipc-main-event") {
     const event = message.args[0];
+    if (message.channel === "solnext:display" && typeof event === "boolean" && sessionStorage.getItem("codex.mobile")) {
+      window.codexDesktopSignal?.("display", event);
+      return;
+    }
+    if (message.channel === "solnext:notice" && typeof event === "string" && typeof message.args[1] === "boolean" &&
+        sessionStorage.getItem("codex.mobile")) {
+      window.codexDesktopSignal?.("notice", message.args[1], event);
+      return;
+    }
+    if (message.channel === "solnext:menu" && typeof event === "string" &&
+        sessionStorage.getItem("codex.mobile")) {
+      const owner = socket;
+      void showMobileMenu(event, message.args[1]).catch(() => null).then(index => {
+        if (owner && socket === owner && owner.readyState === WebSocket.OPEN)
+          ipcRenderer.send("solnext:menu-result", event, index);
+      });
+      return;
+    }
+    if (message.channel === "solnext:menu-close" && typeof event === "string") {
+      closeMobileMenu(event);
+      return;
+    }
     if (message.channel === "solnext:confirm" && typeof event === "string" &&
         sessionStorage.getItem("codex.mobile")) {
       const owner = socket;
@@ -218,6 +275,29 @@ function handleIncomingMessage(message: MainToRendererMessage): void {
     if (message.channel === "solnext:external-link" && typeof event === "string" &&
         sessionStorage.getItem("codex.mobile")) {
       window.solnextBrowser?.external(event);
+      return;
+    }
+    if (message.channel === "solnext:show-folder" && typeof event === "string" &&
+        sessionStorage.getItem("codex.mobile")) {
+      const owner = socket;
+      const selected = message.args[1];
+      void openSelectWorkspaceRootDialog({
+        mode: "browse",
+        initialDirectory: event,
+        revealedPath: typeof selected === "string" ? selected : null,
+        listDirectory: path => requestWorkspaceDirectoryEntries(path, false),
+      }).then(async file => {
+        if (file == null || !owner || owner !== socket || owner.readyState !== WebSocket.OPEN) return;
+        const url = "/__backend/download?path=" + encodeURIComponent(file);
+        const response = await fetch(url, { method: "HEAD" });
+        if (!response.ok) throw Error("Cannot export the selected file");
+        if (owner === socket && owner.readyState === WebSocket.OPEN && !document.hidden)
+          window.location.href = url;
+      }).catch(() => window.dispatchEvent(new CustomEvent("solnext-file-transfer-error", {
+        detail: /^zh(?:[-_]|$)/i.test(document.documentElement.lang || "zh")
+          ? "文件不可用，请检查文件或存储权限"
+          : "File unavailable. Check the file or storage permissions.",
+      })));
       return;
     }
     if (message.channel === "solnext:pick-directory" && typeof event === "string" &&
@@ -239,26 +319,19 @@ function handleIncomingMessage(message: MainToRendererMessage): void {
   }
 
   if (message.type === "ipc-main-post-message") {
+    if (!rendererListeners.get(message.channel)?.size) {
+      for (const portId of new Set(message.portIds)) {
+        const old = messagePorts.get(portId);
+        messagePorts.delete(portId);
+        old?.close();
+        enqueueMessage({ type: "message-port-close", portId });
+      }
+      return;
+    }
     const deliveredPorts = message.portIds.map((portId) => {
       const channel = new MessageChannel();
-      const bridgePort = channel.port1;
-      const deliveredPort = channel.port2;
-      const existing = messagePorts.get(portId);
-      if (existing) existing.close();
-      messagePorts.set(portId, bridgePort);
-      bridgePort.addEventListener("message", (event) => {
-        enqueueMessage({
-          type: "message-port-message",
-          portId,
-          data: event.data,
-        });
-      });
-      bridgePort.addEventListener("messageerror", () => {
-        messagePorts.delete(portId);
-        enqueueMessage({ type: "message-port-close", portId });
-      });
-      bridgePort.start();
-      return deliveredPort;
+      bindMessagePort(portId, channel.port1, channel.port2);
+      return channel.port2;
     });
     emitRendererEvent(message.channel, [message.message], deliveredPorts);
     return;
@@ -372,6 +445,8 @@ function ensureSocket(): void {
   });
   socket.addEventListener("close", () => {
     closeMobileConfirm();
+    closeMobileMenu();
+    window.codexDesktopSignal?.("display", false);
     // Failed initial handshakes have not sent queued invocations. Preserve
     // those until the first successful connection instead of failing startup.
     if (!hasConnected) {
@@ -473,6 +548,7 @@ function isOpenInBrowserMessage(value: unknown): value is {
 
 function requestWorkspaceDirectoryEntries(
   directoryPath: string | null,
+  directoriesOnly = true,
 ): Promise<WorkspaceDirectoryEntries> {
   const requestId = nextRequestId();
   return new Promise((resolve, reject) => {
@@ -481,7 +557,7 @@ function requestWorkspaceDirectoryEntries(
       type: "workspace-directory-entries-request",
       requestId,
       directoryPath,
-      directoriesOnly: true,
+      directoriesOnly,
     });
   });
 }
@@ -645,27 +721,12 @@ export const ipcRenderer = {
     transfer?: Transferable[],
   ): void {
     if (transfer && transfer.length > 0) {
-      const portIds = transfer.map((transferable) => {
-        if (!(transferable instanceof MessagePort)) {
-          throw new TypeError(
-            "Only MessagePort transfers are supported by the browser IPC bridge.",
-          );
-        }
-
+      if (transfer.some(item => !(item instanceof MessagePort)) || new Set(transfer).size !== transfer.length) {
+        throw new TypeError("Only distinct MessagePort transfers are supported by the browser IPC bridge.");
+      }
+      const portIds = (transfer as MessagePort[]).map(transferable => {
         const portId = `message_port_${nextRequestId()}`;
-        messagePorts.set(portId, transferable);
-        transferable.addEventListener("message", (event) => {
-          enqueueMessage({
-            type: "message-port-message",
-            portId,
-            data: event.data,
-          });
-        });
-        transferable.addEventListener("messageerror", () => {
-          messagePorts.delete(portId);
-          enqueueMessage({ type: "message-port-close", portId });
-        });
-        transferable.start();
+        bindMessagePort(portId, transferable);
         return portId;
       });
 
@@ -771,6 +832,12 @@ export const ipcRenderer = {
   },
 };
 
+window.addEventListener("codex-notice-result", event => {
+  const detail = (event as CustomEvent).detail;
+  if (socket?.readyState === WebSocket.OPEN && typeof detail?.id === "string" &&
+      typeof detail?.shown === "boolean" && sessionStorage.getItem("codex.mobile"))
+    ipcRenderer.send("solnext:notice-result", detail.id, detail.shown);
+});
 ensureSocket();
 window.addEventListener("online", () => {
   if (reconnectTimeoutId !== null) clearTimeout(reconnectTimeoutId);
@@ -791,7 +858,8 @@ export const webUtils = {
   },
 };
 
-Reflect.set(window, "__OPENBLUE_NATIVE_COMPAT__", adaptNativeFileServices);
+Reflect.set(window, "__OPENBLUE_NATIVE_COMPAT__", (services: object) =>
+  adaptMobileClipboard(adaptNativeFileServices(services)));
 installNativeFileTransfer();
 
 // Preserve Codex's link policy (including changes made under Browser settings).
@@ -803,7 +871,9 @@ window.addEventListener("codex-follow-link", (event) => {
   void ipcRenderer.invoke("codex_desktop:message-from-view", {
     type: "open-in-browser", url, initiator: "open_in_browser_bridge", source: "manual",
   }).catch(() => window.dispatchEvent(new CustomEvent("solnext-file-transfer-error", {
-    detail: "无法打开网页，请检查连接后重试",
+    detail: /^zh(?:[-_]|$)/i.test(document.documentElement.lang || "zh")
+      ? "无法打开网页，请检查连接后重试"
+      : "Unable to open the page. Check your connection and try again.",
   })));
 });
 

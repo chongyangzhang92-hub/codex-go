@@ -212,6 +212,7 @@ class SolNextApp : Application() {
     private val dotReplyWorkLazy = lazy { ai.sol.next.canvas.DotReplyWork(appScope, auth.account) }
     internal val dotReplyWork by dotReplyWorkLazy
     internal val frameApproval by lazy { ai.sol.next.bridge.MobileFrameApproval() }
+    val packManager by lazy { ai.sol.next.os.SolPackManager(this) }
     internal val codexMobileService by lazy { ai.sol.next.bridge.CodexMobileService(this) }
     internal fun stopCodexMobileService() { codexMobileService.stop() }
     internal fun stopDotReply() {

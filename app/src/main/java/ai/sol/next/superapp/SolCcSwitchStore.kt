@@ -401,13 +401,15 @@ class SolCcSwitchStore(
                         p.status
                     }
                     val withStatus = if (activatedLocalStatus != p.status) p.copy(status = activatedLocalStatus) else p
-                    if (!cleanOverride.isNullOrBlank()) {
+                    // Passing null selects a profile. An empty voice field explicitly restores automatic speech.
+                    if (module.equals("voice", true) && cleanOverride != null) {
+                        withStatus.copy(voiceModel = cleanOverride)
+                    } else if (!cleanOverride.isNullOrBlank()) {
                         when (module.lowercase()) {
                             "agent" -> withStatus.copy(agentModel = cleanOverride)
                             "vision" -> withStatus.copy(visionModel = cleanOverride)
                             "image" -> withStatus.copy(imageModel = cleanOverride)
                             "video" -> withStatus.copy(videoModel = cleanOverride)
-                            "voice" -> withStatus.copy(voiceModel = cleanOverride)
                             else -> withStatus.copy(chatModel = cleanOverride)
                         }
                     } else withStatus
@@ -1228,6 +1230,12 @@ class SolCcSwitchStore(
                     primaryModelId(it).isNotBlank()
             }
             return configured.singleOrNull()
+        }
+
+        /** Keep the user's saved voice field, even when the only configured profile is for chat. */
+        internal fun conversationVoiceProfile(state: CcSwitchState): ProviderProfile? {
+            val chosen = resolveExplicitOrSingleAutoModule(state, "voice") ?: return null
+            return state.profiles.firstOrNull { it.id == chosen.id }
         }
 
         internal fun resolveExplicitOrSingleAutoModule(

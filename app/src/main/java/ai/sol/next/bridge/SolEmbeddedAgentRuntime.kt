@@ -374,10 +374,14 @@ class SolEmbeddedAgentRuntime(
                     configuredBySlug = emptyMap()
                     supportsReasoningBySlug = mapOf(route.model to single.supportsReasoning)
                 }
-                val marketplace = skills?.let {
+                val bundledMarketplace = skills?.let {
                     SolWebSkills.install(it, codex)
                     SolWebSkills.marketplace(checkNotNull(it.parentFile))
                 }
+                val marketplace = if (files == null) {
+                    runCatching { app.packManager.syncInstalledBins(app.termuxEnv) }
+                    app.packManager.activeMarketplaceRoot() ?: bundledMarketplace
+                } else bundledMarketplace
                 if (files == null) {
                     runCatching {
                         if (!app.selfSourceSync.isSyncedForCurrentApk()) {
@@ -407,6 +411,7 @@ class SolEmbeddedAgentRuntime(
                         "CODEX_WEB_USER_DATA" to File(home, "user-data").absolutePath,
                         "CODEX_WEB_WORKSPACE" to cwd.absolutePath,
                         "SOL_WORKSPACE" to cwd.absolutePath,
+                        "SOL_PACKS_ROOT" to app.packManager.rootDir.absolutePath,
                         "SOL_SOURCE_DIR" to app.selfSourceSync.sourceDir().absolutePath,
                         "SOL_INSTALLED_APK" to app.applicationInfo.sourceDir.orEmpty(),
                         "CODEX_WEB_UPLOAD_ROOT" to File(cwd, ".uploads").absolutePath,
@@ -424,7 +429,8 @@ class SolEmbeddedAgentRuntime(
                 }
                 check(proxy.ownsAccount()) { "账号已切换，请重新打开 ${ai.sol.next.agentDisplayName}" }
                 val port = proxy.ensureProxyStarted()
-                val args = if (files == null) webOverrides(route.model, defaultEffort, port, cwd, marketplace, catalogFile)
+                val installedPacksSummary = if (files == null) app.packManager.promptContextSummary() else null
+                val args = if (files == null) webOverrides(route.model, defaultEffort, port, cwd, marketplace, catalogFile, installedPacksSummary)
                     else pinnedOverrides(route.model, defaultEffort, port, files, catalogFile)
                 val primaryManagedConsent = ManagedChatRoute.bind(app, selected)
                 val consent = primaryManagedConsent ?: if (files == null) app.activeManagedModel() else null
@@ -2802,7 +2808,7 @@ class SolEmbeddedAgentRuntime(
 
         internal fun webOverrides(
             model: String, effort: String, port: Int, cwd: File, marketplace: File? = null,
-            modelCatalog: File? = null,
+            modelCatalog: File? = null, installedPacksSummary: String? = null,
         ): List<String> {
             require(cwd.isAbsolute && cwd.parentFile != null && port in 1..65535)
             require(model.isNotBlank() && model.none { it.isISOControl() })
@@ -2837,6 +2843,7 @@ class SolEmbeddedAgentRuntime(
                     "Only verified=true for the full requested outcome is completion. A launch receipt proves only that the app opened. A subagent reply or an inspection alone cannot prove execution. Compare each receipt with its assigned goal, resolve disagreements, and synthesize the final answer yourself. Preserve verified work and check partial results before continuing. Do not pause, stop, resume, or take over unless the user requests it. " +
                     "Personal skills are in \$${runtimeHomeEnvKey()}/skills. Run .sh helpers with bash and .py helpers with python3, even if a skill shows direct execution. " +
                     "Skydive turbo virtual-screen core (sol_vscreen_skydive): for direct fast multi-step phone app control on the virtual screen, always prefer sol_vscreen_skydive directly (supports open_app, open_url, read_screen, zoom for local zero-capture magnification + focused OCR with zoom_id coordinate mapping, tap/double_tap/long_press by element id or nx/ny or zoom_id, type_text with optional nx/ny focus+submit, scroll, swipe, continuous multi-point path_drag, 2-finger pinch, press, wait_for, find, collect, screenshot with Set-of-Mark boxes, annotate_screen, and single-turn batch do_steps up to 12 actions with optional expected_state freshness lock and per-step expect assertions). Every action runs Skydive hybrid 3-tier touch + OCR fusion + observation-bound freshness guard + ripple-immune adaptive settle and returns the fresh UI tree with state=sN in one turn. " +
+                    (installedPacksSummary?.takeIf { it.isNotBlank() }?.let { "Installed optional Codex Go extension packs ready on PATH / local web: $it. " } ?: "") +
                     "Respect Android permissions. Verify outcomes and never replay completed actions."),
                 webWorkspace = cwd.absolutePath,
             ))

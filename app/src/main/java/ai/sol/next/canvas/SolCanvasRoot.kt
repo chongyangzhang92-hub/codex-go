@@ -438,6 +438,7 @@ fun SolCanvasRoot(
                 androidx.compose.runtime.key(userAccount?.uid, userAccount?.loggedInAtMs) {
                     var panel by rememberSaveable { mutableStateOf("") }
                     var codexDark by rememberSaveable { mutableStateOf(isThemeDark) }
+                    var pendingPackPrompt by rememberSaveable { mutableStateOf<String?>(null) }
                     val mobileLink = pendingDeepLinkConfirm as? SolPendingDeepLinkConfirm.ModelProviderImport
                     LaunchedEffect(openCallsInitially, requestedTab, incomingSharedUrisEvent, incomingIntent, incomingTaskMode) {
                         when {
@@ -467,15 +468,21 @@ fun SolCanvasRoot(
                             app, isThemeDark, panel.isNotEmpty(), mobileLink != null, osConnected, permissionRefreshTick,
                             onRequestAllRuntimePermissions, onRequestCallPermissions, onStartWirelessPairing,
                             onOpenNative = { panel = it }, onThemeChanged = { codexDark = it },
-                            sharedText = incomingIntent,
-                            onTextConsumed = { onConsumeIncoming() },
+                            sharedText = pendingPackPrompt ?: incomingIntent,
+                            onTextConsumed = {
+                                if (pendingPackPrompt != null) pendingPackPrompt = null
+                                else onConsumeIncoming()
+                            },
                             sharedFiles = incomingSharedUrisEvent ?: incomingSharedUris.takeIf { it.isNotEmpty() }?.let { SharedUrisEvent(-1L, it) },
                             onFilesConsumed = { if (it == -1L) onConsumeSharedUris() else onConsumeSharedUrisEvent(it) },
                             taskRequested = incomingTaskMode, onTaskConsumed = onConsumeIncomingTaskMode,
                         )
                         if (panel.isNotEmpty()) {
-                            MobileSettingsPanel(app, panel, codexDark, osConnected, permissionRefreshTick,
-                                onRequestAllRuntimePermissions, onRequestCallPermissions, onStartWirelessPairing) { panel = it }
+                            MobileSettingsPanel(
+                                app, panel, codexDark, osConnected, permissionRefreshTick,
+                                onRequestAllRuntimePermissions, onRequestCallPermissions, onStartWirelessPairing,
+                                onUsePackPrompt = { prompt -> pendingPackPrompt = prompt },
+                            ) { panel = it }
                         }
                         SolCanvasConfirmationAndAskDialogs(app = app, isDark = codexDark)
                         if (mobileLink != null) SolPendingDeepLinkConfirmDialog(
@@ -592,7 +599,9 @@ private fun AgentBrowserContent(
 @Composable
 private fun MobileSettingsPanel(
     app: SolNextApp, page: String, dark: Boolean, connected: Boolean, refresh: Int,
-    onMic: () -> Unit, onCalls: () -> Unit, onPair: () -> Unit, navigate: (String) -> Unit,
+    onMic: () -> Unit, onCalls: () -> Unit, onPair: () -> Unit,
+    onUsePackPrompt: (String) -> Unit = {},
+    navigate: (String) -> Unit,
 ) {
     val palette = ai.sol.next.canvas.orbit.rememberOrbitPalette(dark).forMobileSetup()
     var records by rememberSaveable(page) { mutableStateOf(false) }
@@ -621,6 +630,17 @@ private fun MobileSettingsPanel(
                 initialTab = if (page == "voice") 2 else 0, voiceFirst = page == "voice",
                 onLaunchBrowserTest = {},
                 onToast = { android.widget.Toast.makeText(app, it, android.widget.Toast.LENGTH_SHORT).show() },
+            )
+            "packs" -> ai.sol.next.canvas.orbit.SolPackStoreSheet(
+                app = app,
+                palette = palette,
+                onBack = close,
+                onUsePrompt = onUsePackPrompt,
+                onReloadHost = {
+                    val owner = app.codexMobileService.state.value.owner
+                    owner != null && app.codexMobileService.reconnect(owner)
+                },
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }

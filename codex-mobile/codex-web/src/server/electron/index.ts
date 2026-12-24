@@ -624,6 +624,8 @@ class BrowserWindow {
         // callable stub whose undefined result cannot be awaited with .then.
         getProcessMemoryInfo: undefined,
         getOSProcessId: () => -1,
+        // Context menu coordinates are already in WebView CSS pixels.
+        getZoomFactor: () => 1,
         mainFrame: {
           url: "",
           ipc: createEmitterStub(`BrowserWindow#${this.id}.webContents.mainFrame.ipc`),
@@ -919,12 +921,89 @@ class Menu {
     this.items.splice(index, 0, item);
   }
 
-  popup(...args: unknown[]): void {
-    log("Menu.popup", args);
+  popup(options: { window?: BrowserWindow; x?: number; y?: number; callback?: () => void } = {}): void {
+    const parent = options.window ?? BrowserWindow.getFocusedWindow();
+    const cancel = () => options.callback?.();
+    if (process.env.SOL_MOBILE !== "1" || !parent?.isFocused() || !mobileViews.has(parent) ||
+        !getIpcMainBridgeState().sendToRenderer) return cancel();
+
+    const choices = new Map<number, () => void>();
+    const describe = (menu: Menu, parents: MenuItem[] = []): MobileMenuItem[] => {
+      const rows: MobileMenuItem[] = [];
+      for (const item of menu.items) {
+        if (item.visible === false) continue;
+        if (item.type === "separator") {
+          rows.push({ separator: true });
+          continue;
+        }
+        if (!item.label?.trim()) continue;
+        const row: MobileMenuItem = {
+          label: item.label.replaceAll("&&", "&"),
+          enabled: item.enabled !== false,
+          checked: item.checked,
+          shortcut: item.sublabel ?? item.accelerator,
+        };
+        if (item.submenu) {
+          row.submenu = describe(item.submenu, [...parents, item]);
+          if (!row.submenu.length) row.enabled = false;
+        } else if (item.click && row.enabled && parents.every(p => p.enabled !== false)) {
+          const index = choices.size;
+          row.index = index;
+          choices.set(index, () => {
+            if ([...parents, item].some(p => p.enabled === false || p.visible === false)) return;
+            item.click?.(item, parent, { triggeredByAccelerator: false });
+          });
+        } else row.enabled = false;
+        rows.push(row);
+      }
+      return rows;
+    };
+    const rows = describe(this);
+    if (!rows.some(row => !("separator" in row))) return cancel();
+    // Keep callbacks in the host. A renderer can select only a numbered entry
+    // from its own active menu, never an arbitrary Electron command.
+    const sender = parent.webContents as unknown as StubWebContents;
+    const id = randomUUID();
+    let finished = false;
+    const close = (index?: number) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      ipcMain.off("solnext:menu-result", receive);
+      sender.off("destroyed", abort);
+      try {
+        if (index != null && parent.isFocused() && mobileViews.has(parent))
+          choices.get(index)?.();
+      } finally { cancel(); }
+    };
+    const abort = () => close();
+    const receive: StubListener = (event, requestId, index) => {
+      if (id !== requestId || (event as IpcMainEvent).sender !== sender) return;
+      close(typeof index === "number" ? index : undefined);
+    };
+    const timer = setTimeout(() => {
+      abort();
+      try { sender.send("solnext:menu-close", id); } catch {}
+    }, 120_000);
+    sender.on("destroyed", abort);
+    ipcMain.on("solnext:menu-result", receive);
+    try { sender.send("solnext:menu", id, { rows, x: options.x, y: options.y }); }
+    catch { abort(); }
   }
 }
 
+type MobileMenuItem = { separator: true } | {
+  label: string;
+  checked?: boolean;
+  enabled: boolean;
+  shortcut?: string;
+  index?: number;
+  submenu?: MobileMenuItem[];
+};
+
 class MenuItem {
+  accelerator?: string;
+  sublabel?: string;
   checked?: boolean;
   click?: (...args: unknown[]) => unknown;
   enabled?: boolean;
@@ -941,6 +1020,8 @@ class MenuItem {
     if (!options || typeof options !== "object") {
       return;
     }
+    this.accelerator = typeof options.accelerator === "string" ? options.accelerator : undefined;
+    this.sublabel = typeof options.sublabel === "string" ? options.sublabel : undefined;
     this.checked =
       typeof options.checked === "boolean" ? options.checked : undefined;
     this.click =
@@ -973,19 +1054,60 @@ class Tray {
   }
 }
 
-class Notification {
+// The Android surface owns OS permissions. Keep the original content in the
+// desktop process, including any suggested replies and action handlers.
+class Notification extends EventEmitter {
+  private readonly id = randomUUID();
+  private finish?: (failed?: boolean) => void;
+  private started = false;
+
   static isSupported(): boolean {
-    // Desktop notification delivery is separate from Android notifications.
-    return false;
+    return process.env.SOL_MOBILE === "1" && !!process.env.SOL_WEB_PARENT &&
+      BrowserWindow.getAllWindows().some(w => mobileViews.has(w)) &&
+      !!getIpcMainBridgeState().sendToRenderer;
   }
 
-  constructor(...args: unknown[]) {
-    log("new Notification", args);
-  }
+  constructor(_options: unknown = {}) { super(); }
 
   show(): void {
-    log("Notification.show", []);
+    if (this.started) return;
+    this.started = true;
+    const view = BrowserWindow.getFocusedWindow();
+    if (!Notification.isSupported() || !view || !mobileViews.has(view)) {
+      this.emit("failed");
+      return;
+    }
+    const sender = view.webContents as unknown as StubWebContents;
+    let shown = false;
+    const abort = () => this.close();
+    const result: StubListener = (event, id, success) => {
+      if ((event as IpcMainEvent).sender !== sender || id !== this.id || shown) return;
+      if (success !== true) return this.finish?.(true);
+      shown = true;
+      clearTimeout(timer);
+      timer = setTimeout(abort, 300_000);
+      timer.unref?.();
+      this.emit("show");
+    };
+    let timer = setTimeout(() => this.finish?.(true), 8_000);
+    timer.unref?.();
+    this.finish = failed => {
+      this.finish = undefined;
+      clearTimeout(timer);
+      sender.off("destroyed", abort);
+      ipcMain.off("solnext:notice-result", result);
+      if (!sender.isDestroyed()) {
+        try { sender.send("solnext:notice", this.id, false); } catch {}
+      }
+      this.emit(failed ? "failed" : "close");
+    };
+    ipcMain.on("solnext:notice-result", result);
+    sender.on("destroyed", abort);
+    try { sender.send("solnext:notice", this.id, true); }
+    catch { this.finish?.(true); }
   }
+
+  close(): void { this.finish?.(); }
 }
 
 // The app-host projectlessWorkspace service validates the returned directory
@@ -1130,6 +1252,9 @@ const nativeTheme = {
   themeSource: "system",
 };
 const nativeImage = {
+  createFromDataURL(): { isEmpty: () => boolean } {
+    return { isEmpty: () => true };
+  },
   createEmpty(): { isEmpty: () => boolean } {
     log("nativeImage.createEmpty", []);
     return {
@@ -1156,7 +1281,7 @@ const powerMonitor = {
     return false;
   },
 };
-// Desktop shortcuts and sleep inhibitors have no native window in the web host.
+// Desktop global shortcuts have no native window in the web host.
 const globalShortcut = {
   register(...args: unknown[]): boolean {
     log("globalShortcut.register", args);
@@ -1170,16 +1295,29 @@ const globalShortcut = {
   },
   unregisterAll(): void {},
 };
+let nextDisplayId = 0;
+const displayRequests = new Set<number>();
+function publishDisplayRequest(active: boolean) {
+  for (const view of BrowserWindow.getAllWindows()) {
+    if (mobileViews.has(view)) {
+      try { (view.webContents as unknown as StubWebContents).send("solnext:display", active); } catch {}
+    }
+  }
+}
 const powerSaveBlocker = {
   start(type: string): number {
-    log("powerSaveBlocker.start", [type]);
-    return 0;
+    // App suspension is handled by CodexMobileService for actual running turns.
+    if (type !== "prevent-display-sleep" || process.env.SOL_MOBILE !== "1") return 0;
+    const id = ++nextDisplayId;
+    displayRequests.add(id);
+    if (displayRequests.size === 1) publishDisplayRequest(true);
+    return id;
   },
   stop(id: number): void {
-    log("powerSaveBlocker.stop", [id]);
+    if (displayRequests.delete(id) && !displayRequests.size) publishDisplayRequest(false);
   },
-  isStarted(_id: number): boolean {
-    return false;
+  isStarted(id: number): boolean {
+    return displayRequests.has(id);
   },
 };
 const screen = {
@@ -1524,7 +1662,34 @@ class MessageChannelMain {
   }
 }
 
+function revealMobilePath(name: string, reveal: boolean): void {
+  const parent = BrowserWindow.getFocusedWindow();
+  if (!parent?.isFocused() || !mobileViews.has(parent) || !getIpcMainBridgeState().sendToRenderer)
+    throw Error("当前没有可用的前台窗口");
+  if (typeof name !== "string" || !path.isAbsolute(name)) throw Error("请选择完整路径");
+  const actual = fs.realpathSync(name);
+  const info = fs.statSync(actual);
+  if (!info.isDirectory() && !info.isFile()) throw Error("此路径不可用");
+  // Display files in their containing folder. Never execute a file or hand it
+  // to another application simply because a desktop component requested it.
+  const folder = reveal || info.isFile() ? path.dirname(actual) : actual;
+  fs.accessSync(folder, fs.constants.R_OK | fs.constants.X_OK);
+  (parent.webContents as unknown as StubWebContents).send(
+    "solnext:show-folder", folder, actual === folder ? null : actual,
+  );
+}
+
 const shell = new Proxy({
+  showItemInFolder(name: string): void {
+    if (process.env.SOL_MOBILE === "1") revealMobilePath(name, true);
+  },
+  async openPath(name: string): Promise<string> {
+    if (process.env.SOL_MOBILE !== "1") return "No file manager is available.";
+    try {
+      revealMobilePath(name, false);
+      return "";
+    } catch { return "无法访问此路径，请检查文件和设备权限"; }
+  },
   async openExternal(url: string): Promise<void> {
     if (process.env.SOL_MOBILE !== "1") return;
     if (typeof url !== "string" || !/^https?:\/\/[^/]/i.test(url) ||

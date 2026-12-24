@@ -146,7 +146,7 @@ internal fun OrbitOnboardingStepHeader(
     val language = ai.sol.next.i18n.LocalSolLanguage.current
     val copy = remember(language) { ai.sol.next.i18n.SolGlobalEqualityCopy.forLanguage(language) }
     val steps = if (ai.sol.next.BuildConfig.SOL_CODEX_MOBILE)
-        listOf(copy.stepLogin, copy.stepPermissions, solTr("配置模型", "Models"))
+        listOf(copy.stepLogin, copy.stepPermissions, if (language == ai.sol.next.i18n.SolLanguage.JA) "モデル設定" else solTr("配置模型", "Models"))
     else listOf(copy.stepLogin, copy.stepPermissions)
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (steps.size == 3) 8.dp else 14.dp)) {
         steps.forEachIndexed { index, label ->
@@ -330,7 +330,7 @@ fun SolOrbitLoginGateScreen(
                             Text("codex go", color = palette.ink,
                                 style = SolType.Title.copy(fontSize = 28.sp, lineHeight = 34.sp,
                                     fontWeight = FontWeight.SemiBold, letterSpacing = (-.65).sp))
-                            Text(solTr("在手机上运行 Codex CLI，用虚拟屏执行任务",
+                            Text(if (activeLang == ai.sol.next.i18n.SolLanguage.JA) "スマートフォンで Codex CLI を実行し、仮想画面でアプリを操作できます。" else solTr("在手机上运行 Codex CLI，用虚拟屏执行任务",
                                 "Run Codex CLI on your phone and work across apps on virtual screens."),
                                 color = palette.ink2, textAlign = TextAlign.Center,
                                 style = SolType.Body.copy(fontSize = 14.sp, lineHeight = 20.sp))
@@ -353,9 +353,9 @@ fun SolOrbitLoginGateScreen(
                             googleFallbackNotice = null
                             onRequestGooglePicker {
                                 googleFallbackNotice = if (activeLang == ai.sol.next.i18n.SolLanguage.ZH_CN || activeLang == ai.sol.next.i18n.SolLanguage.ZH_TW) {
-                                    "当前设备未登录系统 Google 账号，请使用上方手机号或邮箱注册/登录"
+                                    "暂时无法打开 Google 登录，请使用上方其他登录方式"
                                 } else {
-                                    "No system Google account found on this device. Please sign in with your email or phone above."
+                                    "Google sign-in is unavailable. Please choose another sign-in method above."
                                 }
                             }
                         },
@@ -365,7 +365,7 @@ fun SolOrbitLoginGateScreen(
                 }
                 if (ai.sol.next.os.SolRuntimeInstall.enabled) RuntimeNotice(null, palette.ink)
                 if (mobile) {
-                    Text(solTr("开源独立发行", "Independently published open-source project"),
+                    Text(if (activeLang == ai.sol.next.i18n.SolLanguage.JA) "独立開発のオープンソースプロジェクト" else solTr("开源独立发行", "Independently published open-source project"),
                         color = palette.ink2, textAlign = TextAlign.Center, style = SolType.Micro,
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     if (!ai.sol.next.BuildConfig.SOL_PUBLIC_EDITION) {
@@ -667,8 +667,8 @@ internal fun OrbitLoginBottomSheet(
                 DeepseekEntitlementBanner(palette = palette)
 
                 val googleFallbackText = solTr(
-                    "当前设备未登录系统 Google 账号，请使用上方手机号或邮箱注册/登录",
-                    "No system Google account found on this device. Please sign in with phone or email above.",
+                    "暂时无法打开 Google 登录，请使用上方其他登录方式",
+                    "Google sign-in is unavailable. Please choose another sign-in method above.",
                 )
                 Box(Modifier.fillMaxWidth()) {
                     Column(
@@ -792,8 +792,12 @@ private fun LoginIdentifierField(
     countryCode: String,
     busy: Boolean,
     onEdit: () -> Unit,
+    otp: SolAccountAuthManager.AuthCapabilities?,
     onDialCode: (String) -> Unit,
 ) {
+    val emailOnly = otp?.emailOtpReady == true && !otp.phoneOtpReady
+    val phoneOnly = otp?.phoneOtpReady == true && !otp.emailOtpReady
+    val japanese = ai.sol.next.i18n.LocalSolLanguage.current == ai.sol.next.i18n.SolLanguage.JA
     val focusManager = LocalFocusManager.current
     var ccMenuOpen by remember { mutableStateOf(false) }
     Row(
@@ -801,7 +805,7 @@ private fun LoginIdentifierField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (showLoginDialCode(input.value)) {
+        if (!emailOnly && (phoneOnly || showLoginDialCode(input.value))) {
             Box {
                 Surface(
                     onClick = { if (!busy) ccMenuOpen = true },
@@ -847,12 +851,20 @@ private fun LoginIdentifierField(
                 input.value = raw.take(120)
                 onEdit()
             },
-            label = { Text(globalCopy.identifierLabel) },
-            placeholder = { Text(globalCopy.identifierPlaceholder) },
+            label = { Text(when {
+                emailOnly -> if (japanese) "メールアドレス" else solTr("邮箱地址", "Email address")
+                phoneOnly -> if (japanese) "電話番号" else solTr("手机号", "Phone number")
+                else -> globalCopy.identifierLabel
+            }) },
+            placeholder = { Text(when {
+                emailOnly -> "name@example.com"
+                phoneOnly -> if (japanese) "電話番号を入力" else solTr("输入手机号", "Enter phone number")
+                else -> globalCopy.identifierPlaceholder
+            }) },
             singleLine = true,
             enabled = !busy,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
+                keyboardType = if (phoneOnly) KeyboardType.Phone else KeyboardType.Email,
                 imeAction = ImeAction.Next,
             ),
             keyboardActions = KeyboardActions(
@@ -933,7 +945,7 @@ private fun LoginCodeField(
             onEdit()
         },
         label = { Text(otpHintLabel) },
-        placeholder = { Text(if (isZhTw) "輸入或貼上 6 位數字" else if (isZh) "输入或粘贴 6 位数字" else "Enter or paste 6 digits") },
+        placeholder = { Text(if (ai.sol.next.i18n.LocalSolLanguage.current == ai.sol.next.i18n.SolLanguage.JA) "6 桁の数字を入力" else if (isZhTw) "輸入或貼上 6 位數字" else if (isZh) "输入或粘贴 6 位数字" else "Enter or paste 6 digits") },
         singleLine = true,
         enabled = !busy,
         keyboardOptions = KeyboardOptions(
@@ -1012,8 +1024,23 @@ private fun OrbitPasswordAuthForm(
 
     val isRegisterMode = activeTab == AuthFormTab.REGISTER
     val isOtpMode = activeTab == AuthFormTab.OTP
+    val japanese = activeLang == ai.sol.next.i18n.SolLanguage.JA
+    var authCaps by remember(authManager) { mutableStateOf(SolAccountAuthManager.AuthCapabilities()) }
+    val codeIdentifierHint = when {
+        authCaps.emailOtpReady && !authCaps.phoneOtpReady ->
+            if (japanese) "有効なメールアドレスを入力してください。" else solTr("验证码仅支持邮箱，请输入有效的邮箱地址。", "Enter a valid email address to receive a code.")
+        authCaps.phoneOtpReady && !authCaps.emailOtpReady ->
+            if (japanese) "有効な電話番号を入力してください。" else solTr("验证码仅支持短信，请输入有效的手机号。", "Enter a valid phone number to receive a text code.")
+        else -> if (japanese) "メールアドレスまたは電話番号を確認してください。" else solTr("请检查手机号或邮箱。", "Check your phone number or email address.")
+    }
+    fun checkCodeChannel(): Boolean {
+        if (authCaps.acceptsCodeFor(identifier, countryCode)) return true
+        isError = true
+        statusMessage = codeIdentifierHint
+        return false
+    }
     fun triggerRequestCode() {
-        if (busy || sendingCode || otpCooldownSec > 0) return
+        if (busy || sendingCode || otpCooldownSec > 0 || !checkCodeChannel()) return
         keyboard?.hide()
         onClearExternalNotice()
         if (!agreedLegal) {
@@ -1035,7 +1062,7 @@ private fun OrbitPasswordAuthForm(
     }
 
     fun submitAuth() {
-        if (busy) return
+        if (busy || sendingCode || (isOtpMode && !checkCodeChannel())) return
         keyboard?.hide()
         onClearExternalNotice()
         if (!agreedLegal) {
@@ -1100,7 +1127,6 @@ private fun OrbitPasswordAuthForm(
     }
 
     // Live server-verified capabilities: ONLY render genuinely working channels (zero dead buttons!)
-    var authCaps by remember { mutableStateOf(SolAccountAuthManager.AuthCapabilities()) }
     var userTouchedTab by remember { mutableStateOf(false) }
     LaunchedEffect(authManager) {
         val fetched = runCatching { authManager.fetchAuthCapabilities() }.getOrNull()
@@ -1144,7 +1170,7 @@ private fun OrbitPasswordAuthForm(
             val selected = activeTab == tab
             Surface(
                 onClick = {
-                    if (!busy) {
+                    if (!busy && !sendingCode) {
                         userTouchedTab = true
                         activeTab = tab
                         statusMessage = null
@@ -1172,7 +1198,11 @@ private fun OrbitPasswordAuthForm(
         statusMessage = null
         onClearExternalNotice()
     }
-    LoginIdentifierField(palette, globalCopy, identifierInput, countryCode, busy, clearFeedback) { code ->
+    LoginIdentifierField(palette, globalCopy, identifierInput, countryCode, busy || sendingCode, {
+        otpCodeInput.value = ""
+        clearFeedback()
+    }, authCaps.takeIf { isOtpMode }) { code ->
+        otpCodeInput.value = ""
         countryCode = code
         userPickedDialCode = true
     }
@@ -1180,6 +1210,9 @@ private fun OrbitPasswordAuthForm(
     // 3a. Self-Written 6-Digit OTP Verification Section (auto-activates when SMS/Email OTP gateway is live!)
     if (isOtpMode) {
         val otpHintLabel = when {
+            japanese && authCaps.phoneOtpReady && authCaps.emailOtpReady -> "6 桁の認証コード"
+            japanese && authCaps.emailOtpReady -> "メール認証コード（6 桁）"
+            japanese -> "SMS 認証コード（6 桁）"
             isZh && authCaps.phoneOtpReady && authCaps.emailOtpReady -> if (isZhTw) "6 位簡訊 / 電子郵件驗證碼" else "6 位短信 / 邮箱验证码"
             isZh && authCaps.emailOtpReady -> if (isZhTw) "6 位電子郵件驗證碼" else "6 位邮箱验证码"
             isZh -> if (isZhTw) "6 位簡訊驗證碼" else "6 位短信验证码"
@@ -1199,6 +1232,7 @@ private fun OrbitPasswordAuthForm(
 
             Surface(
                 onClick = ::triggerRequestCode,
+                enabled = !busy && !sendingCode && otpCooldownSec == 0,
                 shape = RoundedCornerShape(12.dp),
                 color = if (otpCooldownSec > 0 || sendingCode) palette.surface else palette.blueContainer,
                 border = BorderStroke(
@@ -1215,8 +1249,10 @@ private fun OrbitPasswordAuthForm(
                 ) {
                     Text(
                         text = when {
+                            japanese && sendingCode -> "送信中…"
                             sendingCode -> if (isZhTw) "傳送中…" else if (isZh) "发送中…" else "Sending…"
                             otpCooldownSec > 0 -> "${otpCooldownSec}s"
+                            japanese -> "コード送信"
                             else -> if (isZhTw) "取得驗證碼" else if (isZh) "获取验证码" else "Get Code"
                         },
                         style = SolType.Micro.copy(
@@ -1233,6 +1269,7 @@ private fun OrbitPasswordAuthForm(
         }
         Text(
             text = when {
+                japanese -> "初回認証でアカウントを作成します。ログイン後にモデルを選択できます。"
                 ai.sol.next.BuildConfig.SOL_CODEX_MOBILE -> solTr(
                     "首次验证后自动注册。登录后可选择模型服务，或使用自己的模型。",
                     "Verification creates your account. You can then choose our model service or use your own model."
@@ -1428,7 +1465,7 @@ private fun OrbitPasswordAuthForm(
 
     Surface(
         onClick = ::submitAuth,
-        enabled = !busy,
+        enabled = !busy && !sendingCode,
         color = if (ai.sol.next.BuildConfig.SOL_CODEX_MOBILE) palette.ink.copy(alpha = if (busy) .72f else 1f)
             else if (busy) palette.blue.copy(alpha = .72f) else palette.blue,
         contentColor = if (ai.sol.next.BuildConfig.SOL_CODEX_MOBILE) palette.bg else palette.onBlue,
@@ -1463,8 +1500,8 @@ private fun OrbitPasswordAuthForm(
     // 7. Live-Only Multi-Channel Login Dock (ONLY renders channels that are genuinely working right now!)
     val liveProviders = remember(authCaps) {
         buildList {
-            if (authCaps.googleReady) add(SolAccountAuthManager.AuthProvider.GOOGLE)
-            add(SolAccountAuthManager.AuthProvider.GITHUB)
+            if (authCaps.googleWebReady) add(SolAccountAuthManager.AuthProvider.GOOGLE)
+            if (authCaps.githubReady) add(SolAccountAuthManager.AuthProvider.GITHUB)
             if (authCaps.wechatReady) add(SolAccountAuthManager.AuthProvider.WECHAT)
             if (authCaps.qqReady) add(SolAccountAuthManager.AuthProvider.QQ)
             if (authCaps.feishuReady) add(SolAccountAuthManager.AuthProvider.FEISHU)
@@ -1478,7 +1515,7 @@ private fun OrbitPasswordAuthForm(
         ) {
             HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = palette.hairline)
             Text(
-                text = if (isZhTw) "其他登入方式" else if (isZh) "其他登录方式" else if (activeLang == ai.sol.next.i18n.SolLanguage.RU) "Другие способы входа" else "Quick Sign-In",
+                text = if (japanese) "その他のログイン方法" else if (isZhTw) "其他登入方式" else if (isZh) "其他登录方式" else if (activeLang == ai.sol.next.i18n.SolLanguage.RU) "Другие способы входа" else "Quick Sign-In",
                 style = SolType.Micro.copy(fontSize = 13.sp),
                 color = palette.ink2,
             )
@@ -1555,8 +1592,8 @@ private fun OrbitPasswordAuthForm(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = solTr(
-                            "粘贴你的 GitHub Personal Access Token（本地硬件级加密存储），一次登录同时打通 ${ai.sol.next.clientDisplayName} 账号与 GitHub 仓库协作。",
-                            "Paste your GitHub Personal Access Token (hardware-encrypted on device) to sign in and connect GitHub repositories.",
+                            "登录时，令牌将发送给 GitHub 和 ${ai.sol.next.clientDisplayName} 的账号服务进行验证。登录成功后还会在此设备上连接 GitHub 仓库。",
+                            "Your token will be sent to GitHub and the account service for verification. Signing in also connects GitHub repositories on this device.",
                         ),
                         style = SolType.Micro.copy(fontSize = 12.sp, lineHeight = 17.sp),
                         color = palette.ink2,

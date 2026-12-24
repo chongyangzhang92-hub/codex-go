@@ -100,7 +100,13 @@ class SolAccountAuthManager internal constructor(
         val googleReady: Boolean = false,
         val googleWebReady: Boolean = false,
         val smsGatewayName: String = "",
-    )
+        val githubReady: Boolean = false,
+    ) {
+        fun acceptsCodeFor(identifier: String, countryCode: String): Boolean {
+            val parsed = parseIdentifier(identifier, countryCode) ?: return false
+            return if (parsed.isEmail) emailOtpReady else phoneOtpReady
+        }
+    }
 
     data class VerificationCodeResult(
         val ok: Boolean,
@@ -718,7 +724,7 @@ class SolAccountAuthManager internal constructor(
             bearerToken = null,
             body = null,
         )
-        if (netErr != null || obj == null || code !in 200..299) {
+        if (netErr != null || obj == null || code !in 200..299 || obj.bool("ok") == false) {
             return@withContext AuthCapabilities()
         }
         val googleWeb = obj.bool("google_web")
@@ -734,6 +740,7 @@ class SolAccountAuthManager internal constructor(
             feishuReady = obj.bool("feishu") == true,
             googleReady = googleWebReady || googleIdToken,
             googleWebReady = googleWebReady,
+            githubReady = obj.bool("github") == true,
             smsGatewayName = obj.str("sms_gateway"),
         )
     }

@@ -15,8 +15,10 @@ internal data class SkydiveActionOutcome(
 internal object SkydiveActionPolicy {
     enum class Write { SET_TEXT, PASTE, IME, INJECT }
 
-    fun allowsReplay(label: String, toggle: Boolean, password: Boolean): Boolean =
-        !password && GroundedClickSafety.shouldEscalateSilentClick(label, toggle, longPress = false, changed = false)
+    fun allowsReplay(
+        label: String, toggle: Boolean, password: Boolean, longPress: Boolean = false, clicks: Int = 1,
+    ): Boolean = clicks == 1 && !password &&
+        GroundedClickSafety.shouldEscalateSilentClick(label, toggle, longPress = longPress, changed = false)
 
     fun sameScreen(pkg: String, window: String, livePkg: String, liveWindow: String): Boolean =
         (pkg.isBlank() || pkg == livePkg) && (window.isBlank() || window == liveWindow)

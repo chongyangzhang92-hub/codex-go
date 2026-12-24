@@ -79,6 +79,9 @@ class SkydiveActionRecoveryTest {
         assertEquals("/system/bin/input -d 7 tap 719 43", command(7, 719))
         assertEquals("/system/bin/input -d 7 swipe 2 43 2 43 750", command(7, 2, 750L))
         assertTrue(SkydiveActionPolicy.allowsReplay("搜索", false, false))
+        assertFalse(SkydiveActionPolicy.allowsReplay("搜索", false, false, longPress = true))
+        assertFalse(SkydiveActionPolicy.allowsReplay("搜索", false, false, clicks = 2))
+        assertFalse(SkydiveActionPolicy.allowsReplay("", false, false, clicks = 3))
         for (label in listOf("付款", "删除", "发送", "确认订单", "7", "Submit")) {
             assertFalse(label, SkydiveActionPolicy.allowsReplay(label, false, false))
         }

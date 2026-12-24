@@ -88,7 +88,7 @@ android {
         versionCode = when {
             mobileRelease == "public" -> 1094
             mobileRelease == "dev" -> 1070
-            codexWebAssets != null -> 1069
+            codexWebAssets != null -> 1096
             aurora -> 1050
             else -> 1047
         }
@@ -96,7 +96,7 @@ android {
         buildConfigField("String", "SOL_RUNTIME_SHA", "\"${if (solLite) runtimeSha else ""}\"")
         buildConfigField("String", "SOL_RUNTIME_URL", "\"${if (solLite) runtimeUrl else ""}\"")
         buildConfigField("boolean", "SOL_CODEX_MOBILE", (codexWebAssets != null).toString())
-        versionName = if (mobileRelease != null) "0.3.8" else if (codexWebAssets != null) "0.3.8-preview.1069" else if (aurora) "0.3.8-aurora.3" else "0.3.7"
+        versionName = if (mobileRelease != null) "0.3.8" else if (codexWebAssets != null) "0.3.8-preview.1096" else if (aurora) "0.3.8-aurora.3" else "0.3.7"
 
         val deepseekUrl = providers.gradleProperty("solDeepseekUrl")
             .orElse("https://api.deepseek.com/v1").get().trim()
@@ -475,6 +475,8 @@ val stageSolTermuxJni by tasks.registering(Sync::class) {
     val jniSrc = File(solTermuxCacheDir, "jni")
     if (jniSrc.isDirectory) {
         from(jniSrc) {
+            // The kernel build owns the dispatcher, including when staging tools from an APK.
+            exclude("**/libsol_t_exec.so")
             include("arm64-v8a/libsol_t_*.so", "arm64-v8a/libsol_py_*.so", "x86_64/libsol_t_*.so", "x86_64/libsol_py_*.so")
         }
     }

@@ -120,7 +120,7 @@ internal object MobileOtaPolicy {
         )
     }
 
-    /** The existing opt-out applies on every network. Metering changes concurrency only. */
+    /** Stream budget for permitted transfers. The actual plan is authorized separately. */
     fun automaticStreams(enabled: Boolean, online: Boolean, unmetered: Boolean): Int = when {
         !enabled || !online -> 0
         unmetered -> 8
@@ -166,6 +166,9 @@ class SolOtaManager(private val app: SolNextApp) {
         val activeStreams: Int = 1,
         val activeMirrorHost: String = "",
         val patchStage: String? = null,
+        val meteredPlan: MeteredOtaPlan? = null,
+        val waitingForUnmetered: Boolean = false,
+        val freeSpaceBytes: Long = 0L,
         val info: SolReleaseUpdater.UpdateInfo? = null,
         val downloadedApkPath: String? = null,
         val bannerDismissedVersion: String? = null,
@@ -199,6 +202,44 @@ class SolOtaManager(private val app: SolNextApp) {
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(OtaState())
     val state: StateFlow<OtaState> = _state.asStateFlow()
+
+    private val _meteredAllowed = MutableStateFlow(prefs.getBoolean(K_METERED_ALLOWED, false))
+    val meteredAllowed = _meteredAllowed.asStateFlow()
+
+    fun setMeteredAllowed(allowed: Boolean) {
+        prefs.edit().putBoolean(K_METERED_ALLOWED, allowed).apply()
+        _meteredAllowed.value = allowed
+    }
+
+    fun waitForUnmetered(plan: MeteredOtaPlan) {
+        val current = _state.value
+        val info = current.info ?: return
+        if (current.meteredPlan != plan || current.downloading || info.arm64Sha256 != plan.releaseSha) return
+        if (manualSha == plan.releaseSha) manualSha = null
+        prefs.edit().putString(K_WAIT_UNMETERED, plan.releaseSha).apply()
+        _state.update {
+            if (it.meteredPlan != plan) it else it.copy(
+                waitingForUnmetered = true,
+                popupDismissedVersion = releaseKey(info.latestVersion, info.latestVersionCode),
+                statusText = "本次更新等待非计费网络",
+            )
+        }
+    }
+
+    // Propagates through both the Java patch reader and the parallel downloader without retrying.
+    private class MeteredPause(val plan: MeteredOtaPlan) : kotlinx.coroutines.CancellationException()
+
+    private fun requireTransferPermission(plan: MeteredOtaPlan, once: MeteredOtaPlan?) {
+        if (!hasValidatedInternet()) throw java.io.IOException("网络已断开，请联网后继续更新")
+        if (plan.requiresChoice(isUnmeteredNetwork(), _meteredAllowed.value, once,
+                prefs.getString(K_WAIT_UNMETERED, null))) throw MeteredPause(plan)
+    }
+
+    private fun meteredPauseNeeded(): Boolean {
+        val current = _state.value
+        return mobileChannelAvailable && (current.waitingForUnmetered ||
+            current.meteredPlan != null && !_meteredAllowed.value) && !isUnmeteredNetwork()
+    }
 
     private val idlePrefs = app.getSharedPreferences(IDLE_PREF, Context.MODE_PRIVATE)
     private val _idleInstallEnabled = MutableStateFlow(idlePrefs.getBoolean("enabled", true))
@@ -477,9 +518,10 @@ class SolOtaManager(private val app: SolNextApp) {
 
     private fun triggerNetworkAutoResume() {
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        if (nowMs - lastNetworkCallbackTriggerMs < NETWORK_RESUME_DEBOUNCE_MS) return
         val st = _state.value
-        val needsResumeDownload = app.settings.autoOtaUpdate.value &&
+        val becameFree = (st.waitingForUnmetered || st.meteredPlan != null) && isUnmeteredNetwork()
+        if (!becameFree && nowMs - lastNetworkCallbackTriggerMs < NETWORK_RESUME_DEBOUNCE_MS) return
+        val needsResumeDownload = app.settings.autoOtaUpdate.value && !meteredPauseNeeded() &&
             st.hasAvailableUpdate &&
             st.downloadedApkPath.isNullOrBlank() &&
             !st.downloading &&
@@ -744,6 +786,9 @@ class SolOtaManager(private val app: SolNextApp) {
             res.isNewer -> "发现新版本 v${res.latestVersion} ($abiTag$channelTag)！"
             else -> "当前已是最新版本 (v${BuildConfig.VERSION_NAME}$channelTag)"
         }
+        val waiting = res.ok && res.isNewer && cachedApk == null && mobileChannelAvailable &&
+            res.arm64Sha256 == prefs.getString(K_WAIT_UNMETERED, null)
+        val freeBytes = app.cacheDir.usableSpace
         _state.update {
             if (!res.ok) {
                 // Retain previously downloaded APK and valid release info across transient offline checks.
@@ -769,12 +814,19 @@ class SolOtaManager(private val app: SolNextApp) {
                     checking = false,
                     info = res,
                     patchStage = null,
+                    meteredPlan = it.meteredPlan?.takeIf { plan -> preservedPath == null && plan.releaseSha == res.arm64Sha256 },
+                    waitingForUnmetered = waiting,
+                    freeSpaceBytes = freeBytes,
                     downloadedBytes = 0,
                     totalBytes = 0,
                     downloadedApkPath = preservedPath,
                     installMessage = it.installMessage.takeIf { _ -> preservedPath != null && it.info?.arm64Sha256 == res.arm64Sha256 },
                     bannerDismissedVersion = if (manual) null else it.bannerDismissedVersion,
-                    popupDismissedVersion = if (manual) null else it.popupDismissedVersion,
+                    popupDismissedVersion = when {
+                        manual -> null
+                        waiting -> releaseKey(res.latestVersion, res.latestVersionCode)
+                        else -> it.popupDismissedVersion
+                    },
                     statusText = if (it.downloading) it.statusText else status,
                 )
             }
@@ -793,7 +845,8 @@ class SolOtaManager(private val app: SolNextApp) {
         if (res.ok && res.isNewer && (effectiveApkMirrors.isNotEmpty() || !effectiveCachedPath.isNullOrBlank())) {
             persistUpdateMeta(res, effectiveCachedPath)
             val autoOn = app.settings.autoOtaUpdate.value
-            if (autoOn && effectiveCachedPath.isNullOrBlank() && effectiveApkMirrors.isNotEmpty() && hasValidatedInternet()) {
+            if (autoOn && effectiveCachedPath.isNullOrBlank() && effectiveApkMirrors.isNotEmpty() &&
+                hasValidatedInternet() && !meteredPauseNeeded()) {
                 // Both Wi-Fi and cellular use the same signed release, checksum and resumable partial file.
                 app.appScope.launch(Dispatchers.IO) {
                     val err = downloadApkInternal(
@@ -836,10 +889,15 @@ class SolOtaManager(private val app: SolNextApp) {
         _state.update { it.copy(statusText = message, installMessage = message) }
     }
 
-    suspend fun downloadAndInstallNow(context: Context): String? {
+    suspend fun downloadAndInstallNow(context: Context, approved: MeteredOtaPlan? = null): String? {
         if (manualDistribution) return "此版本仅支持手动安装同包名、同签名的新版 APK"
         val info = _state.value.info ?: return "请先检查更新"
         if (!info.ok || !info.isNewer) return "当前无可用更新包"
+        if (approved != null) {
+            if (approved != _state.value.meteredPlan || approved.releaseSha != info.arm64Sha256)
+                return "更新信息已变化，请重新确认"
+            prefs.edit().remove(K_WAIT_UNMETERED).apply()
+        }
         if (idleStaging.get()) return "正在准备系统安装，请稍候"
         if (mobileChannelAvailable) manualSha = info.arm64Sha256
 
@@ -887,10 +945,12 @@ class SolOtaManager(private val app: SolNextApp) {
                     expectedSha256 = info.arm64Sha256,
                     launchInstaller = false,
                     interactiveDownload = true,
+                    approved = approved,
                 )
                 if (error == null && !caller.isActive) handleBackgroundDownloadReady(info)
                 error
             }.await()
+            if (result == METERED_PAUSED) return null
             if (result == DOWNLOAD_IN_PROGRESS_SENTINEL) return "更新包正在后台下载，完成后请点击安装"
             if (result != null) return result
             val path = _state.value.downloadedApkPath ?: return "未找到已校验的更新包"
@@ -910,6 +970,7 @@ class SolOtaManager(private val app: SolNextApp) {
 
     private suspend fun tryReconstruction(
         feed: String, offer: SolReleaseUpdater.UpdateInfo, part: File, automatic: Boolean,
+        approved: MeteredOtaPlan?,
     ): Boolean {
         val job = currentCoroutineContext()
         val listener = object : SolPatchTransfer.Listener {
@@ -925,6 +986,9 @@ class SolOtaManager(private val app: SolNextApp) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val elapsed = now - lastTime
                 if (phase == lastStage && elapsed < 160 && bytes != total) return
+                if (total > bytes && phase in listOf("下载补丁", "下载变化部分", "下载分块索引")) {
+                    requireTransferPermission(MeteredOtaPlan(offer.arm64Sha256, total, patch = true), approved)
+                }
                 val speed = if (phase == lastStage && elapsed > 0)
                     (bytes - lastBytes).coerceAtLeast(0L) * 1000 / elapsed else 0L
                 val pct = when {
@@ -937,6 +1001,7 @@ class SolOtaManager(private val app: SolNextApp) {
                 lastBytes = bytes
                 _state.update { it.copy(
                     patchStage = phase, progressPct = pct, downloadedBytes = bytes, totalBytes = total,
+                    freeSpaceBytes = app.cacheDir.usableSpace,
                     speedBytesPerSec = speed, activeStreams = 1, activeMirrorHost = "dl.solnext.app",
                     statusText = phase,
                 ) }
@@ -959,9 +1024,8 @@ class SolOtaManager(private val app: SolNextApp) {
             return true
         } catch (e: java.io.IOException) {
             if (listener.cancelled() || !hasValidatedInternet()) throw e
-            // Never silently turn a failed small patch into a large cellular transfer.
-            if (automatic && !isUnmeteredNetwork())
-                throw java.io.IOException("补丁更新暂停，可连接 Wi-Fi 或手动重试", e)
+            // A patch approval never covers a larger fallback. Check before probing the full APK.
+            requireTransferPermission(MeteredOtaPlan(offer.arm64Sha256, offer.arm64SizeBytes, patch = false), approved)
             _state.update { it.copy(
                 patchStage = null, progressPct = 0, downloadedBytes = 0L, totalBytes = offer.arm64SizeBytes,
                 speedBytesPerSec = 0L, statusText = "补丁不可用，正在下载完整安装包",
@@ -978,11 +1042,13 @@ class SolOtaManager(private val app: SolNextApp) {
         installContext: Context = app,
         versionCode: Int = 0,
         interactiveDownload: Boolean = false,
+        approved: MeteredOtaPlan? = null,
     ): String? = withContext(Dispatchers.IO) {
         val acquired = synchronized(downloadGuard) {
             if (BuildConfig.SOL_CODEX_MOBILE) {
                 val current = _state.value
                 val info = current.info
+                if (!interactiveDownload && meteredPauseNeeded()) return@withContext METERED_PAUSED
                 if (current.checking || !mobileChannelAvailable || info == null || !current.hasAvailableUpdate ||
                     info.arm64Sha256 != expectedSha256 || info.latestVersionCode != versionCode ||
                     info.latestVersion != version || mirrors != listOf(info.arm64DownloadUrl) ||
@@ -1015,6 +1081,9 @@ class SolOtaManager(private val app: SolNextApp) {
         _state.update {
             it.copy(
                 downloading = true,
+                meteredPlan = null,
+                waitingForUnmetered = false,
+                freeSpaceBytes = app.cacheDir.usableSpace,
                 installMessage = null,
                 progressPct = 0,
                 downloadedBytes = 0L,
@@ -1051,10 +1120,14 @@ class SolOtaManager(private val app: SolNextApp) {
             }.distinct()
 
             val automaticMobile = BuildConfig.SOL_CODEX_MOBILE && !interactiveDownload
+            val fullPlan = MeteredOtaPlan(expectedSha256, _state.value.info?.arm64SizeBytes ?: 0L, patch = false)
             // Re-check the user preference on range requests, including after a Wi-Fi/cellular handoff.
-            val transferClient = if (automaticMobile) {
+            val transferClient = if (mobileChannelAvailable) {
                 downloadClient.newBuilder().addNetworkInterceptor { chain ->
-                    if (automaticMobileStreams() == 0) throw java.io.IOException("自动下载已暂停，请检查网络或自动更新设置")
+                    // OkHttp interceptors must throw IOException, never a coroutine cancellation.
+                    if (fullPlan.requiresChoice(isUnmeteredNetwork(), _meteredAllowed.value, approved,
+                            prefs.getString(K_WAIT_UNMETERED, null))) throw java.io.IOException("计费网络下载需要确认")
+                    if (automaticMobile && automaticMobileStreams() == 0) throw java.io.IOException("自动下载已暂停，请检查网络或自动更新设置")
                     chain.proceed(chain.request())
                 }.build()
             } else downloadClient
@@ -1064,11 +1137,13 @@ class SolOtaManager(private val app: SolNextApp) {
                 return@withContext errMsg
             }
             val onDlProgress: (ai.sol.next.core.net.SolOtaDownloader.DownloadProgress) -> Unit = { p ->
+                if (mobileChannelAvailable && p.downloadedBytes < p.totalBytes) requireTransferPermission(fullPlan, approved)
                 val speedTxt = ai.sol.next.i18n.SolI18n.formatSpeed(p.speedBytesPerSec)
                 val speedPart = if (speedTxt.isNotBlank()) " · $speedTxt" else ""
                 _state.update {
                     it.copy(
                         progressPct = p.percent,
+                        freeSpaceBytes = app.cacheDir.usableSpace,
                         downloadedBytes = p.downloadedBytes,
                         totalBytes = p.totalBytes,
                         speedBytesPerSec = p.speedBytesPerSec,
@@ -1082,10 +1157,11 @@ class SolOtaManager(private val app: SolNextApp) {
             val offer = _state.value.info
             val feed = patchFeed
             val patched = if (BuildConfig.SOL_CODEX_MOBILE && mobileChannelAvailable &&
-                offer != null && feed != null && app.packageName == "ai.sol.next" &&
+                offer != null && feed != null && approved?.patch != false && app.packageName == "ai.sol.next" &&
                 offer.latestVersionCode == versionCode && offer.arm64Sha256 == expectedSha256
-            ) tryReconstruction(feed, offer, partFile, automaticMobile) else false
+            ) tryReconstruction(feed, offer, partFile, automaticMobile, approved) else false
             if (!patched) {
+                if (mobileChannelAvailable) requireTransferPermission(fullPlan, approved)
                 var dlRes = ai.sol.next.core.net.SolOtaDownloader.downloadAccelerated(
                     mirrors = effectiveMirrors,
                     partFile = partFile,
@@ -1097,6 +1173,7 @@ class SolOtaManager(private val app: SolNextApp) {
                     resumeExisting = true,
                     onProgress = onDlProgress,
                 )
+                if (!dlRes.ok && mobileChannelAvailable) requireTransferPermission(fullPlan, approved)
                 // Automatic 1-shot exponential-backoff Range resume retry for brief Wi-Fi ↔ 5G drops!
                 if (!dlRes.ok && (!automaticMobile || automaticMobileStreams() > 0) && hasValidatedInternet() && !(dlRes.error.orEmpty().contains("SHA-256") || dlRes.error.orEmpty().contains("HTTPS"))) {
                     _state.update { it.copy(statusText = "网络波动，正在断点续传重试 v$version…") }
@@ -1128,6 +1205,8 @@ class SolOtaManager(private val app: SolNextApp) {
                 errMsg = "更新包体积异常，已取消安装"
                 return@withContext errMsg
             }
+            _state.update { it.copy(patchStage = "校验更新", speedBytesPerSec = 0L,
+                progressPct = 99, freeSpaceBytes = app.cacheDir.usableSpace, statusText = "校验更新") }
             val verifyErr = verifyDownloadedApk(partFile, expectedSha256, versionCode)
             if (verifyErr != null) {
                 partFile.delete()
@@ -1176,6 +1255,13 @@ class SolOtaManager(private val app: SolNextApp) {
             } else {
                 null
             }
+        } catch (pause: MeteredPause) {
+            _state.update { it.copy(
+                meteredPlan = pause.plan, totalBytes = pause.plan.bytes,
+                waitingForUnmetered = prefs.getString(K_WAIT_UNMETERED, null) == pause.plan.releaseSha,
+                statusText = "正在使用计费网络，等待确认下载",
+            ) }
+            METERED_PAUSED
         } catch (t: Throwable) {
             Log.w(TAG, "OTA download failed: ${t.message}")
             errMsg = t.message ?: "下载失败"
@@ -1530,6 +1616,9 @@ class SolOtaManager(private val app: SolNextApp) {
     companion object {
         private const val TAG = "SolOtaManager"
         private const val PREFS_NAME = "sol_next_ota_prefs"
+        private const val K_METERED_ALLOWED = "allow_large_metered_updates"
+        private const val K_WAIT_UNMETERED = "wait_unmetered_release_sha"
+        private const val METERED_PAUSED = "METERED_PAUSED"
         private const val K_LAST_NOTIFIED = "last_notified_key"
         private const val K_CACHED_VER = "cached_update_ver"
         private const val K_CACHED_VC = "cached_update_vc"

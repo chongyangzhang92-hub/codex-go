@@ -1104,9 +1104,10 @@ class SkydiveVirtualCore(
         if (hits.any { it.isPassword } || sensitive.any { !confirmed || it != label }) {
             return SkydiveActionOutcome(false, "protected_target")
         }
-        val repeatable = !confirmed && sensitive.isEmpty() && hits.all {
-            SkydiveActionPolicy.allowsReplay(it.label.ifBlank { it.hint }, it.checkable, it.isPassword)
-        } && SkydiveActionPolicy.allowsReplay(label, false, false)
+        val repeatable = !confirmed && sensitive.isEmpty() &&
+            SkydiveActionPolicy.allowsReplay(label, false, false, longPress, clicks) && hits.all {
+                SkydiveActionPolicy.allowsReplay(it.label.ifBlank { it.hint }, it.checkable, it.isPassword)
+            }
         if (!canAct() || (window.isNotBlank() && quickWindowSig(id) != window)) return SkydiveActionOutcome(false, "stale_screen")
         val count = if (longPress) 1 else clicks.coerceIn(1, 3)
         if (count > 1) SkydiveVirtualHud.emitDoubleTap(id, nx.toFloat(), ny.toFloat(), label)

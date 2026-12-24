@@ -61,10 +61,11 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
   const location={pathname:"/"};
   const heroRows:any[]=[];
   let guide:any,logo:any,homeFeed:any;
+  const meta={content:"width=device-width, initial-scale=1.0"};
   const document={
     ...events(),body:element(),documentElement:root,activeElement:editor,hidden:false,
     getElementById:(id:string)=>id==="app-shell-sidebar"?sidebar:mounted&&id==="settings-search"?search:null,
-    createElement:element,querySelector:(s:string)=>s.endsWith("[data-solnext-home-guide]")?guide:
+    createElement:element,querySelector:(s:string)=>s==='meta[name="viewport"]'?meta:s.endsWith("[data-solnext-home-guide]")?guide:
       s.endsWith('[data-testid="home-icon"][aria-hidden="true"]')?logo:
       s==="[data-home-feed-composer]"?homeFeed:null,
     querySelectorAll:(s:string)=>s===composerSelector?[composer]:!layer.matches(s)?[]:
@@ -198,7 +199,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
     replaceSidebar(){
       const scroller=element();
       scroller.contains=(el:any)=>scroller.children.includes(el);
-      scroller.prepend=(el:any)=>scroller.children.unshift(el);
+      scroller.prepend=(el:any)=>{el.parentElement=scroller;scroller.children.unshift(el)};
       sidebar=element();
       sidebar.querySelector=(s:string)=>s==="[data-app-action-sidebar-scroll]"?scroller:null;
       window.emit("pageshow");
@@ -363,20 +364,20 @@ test("mobile settings open real destinations, stay unique and discard stale acti
   const tap=(el:any,isTrusted=true)=>el.emit("click",{isTrusted,preventDefault(){},stopPropagation(){}});
   expect(f.settings(null)).toHaveLength(0);
   const [general]=f.settings("general-settings");
-  expect(general.children.map((el:any)=>el.children[0].textContent)).toEqual(["模型设置","权限与设备"]);
+  expect(general.children.map((el:any)=>el.children[0].textContent)).toEqual(["模型设置","权限与设备","扩展与工具包"]);
   expect(general.children[1].children[0].children[0].textContent).toBe("含悬浮窗");
   expect(f.settings("general-settings")).toEqual([general]);
   tap(general.children[0],false);
   expect(open()).toEqual([]);
   general.children.forEach((el:any)=>tap(el));
-  expect(open()).toEqual(["models","permissions"]);
+  expect(open()).toEqual(["models","permissions","packs"]);
   const [voice]=f.settings("voice");
   expect(voice.children.map((el:any)=>el.children[0].textContent)).toEqual(["语音模型","AI 接打电话"]);
   tap(general.children[1]);
   voice.children.forEach((el:any)=>tap(el));
   tap(f.settings("computer-use")[0].children[0]);
   tap(f.settings("agent")[0].children[0]);
-  expect(open()).toEqual(["models","permissions","voice","calls","permissions","models"]);
+  expect(open()).toEqual(["models","permissions","packs","voice","calls","permissions","models"]);
   expect(f.settings("appearance")).toHaveLength(1);
   expect(f.settings("voice")).toHaveLength(1);
   expect(f.settings(null)).toHaveLength(0);
@@ -422,19 +423,42 @@ test("the shared sidebar keeps one set of phone actions through remounts without
   f.flush();
   expect(scroller.children).toHaveLength(1);
   expect(first.children.map((el:any)=>el.dataset.phoneDestination)).toEqual([
-    "floating","browser","calls","mydot","computer","models","permissions","community","reconnect"
+    "desktop","commands","globe","tips","system","floating","browser","calls","mydot","computer",
+    "packs","models","permissions","community","reconnect"
   ]);
-  expect(first.children[2].children[0].textContent).toBe("AI 接打电话");
-  tap(first.children[2],false);
+  const action=(group:any,id:string)=>group.children.find((x:any)=>x.dataset.phoneDestination===id);
+  expect(action(first,"calls").children[0].textContent).toBe("AI 接打电话");
+  tap(action(first,"calls"),false);
   const second=f.replaceSidebar().children[0];
-  tap(first.children[2]);
-  tap(second.children[2]);
-  tap(second.children[3]);
-  tap(second.children[4]);
+  tap(action(first,"calls"));
+  tap(action(second,"calls"));
+  tap(action(second,"mydot"));
+  tap(action(second,"computer"));
   tap(second.children.find((x:any)=>x.dataset.phoneDestination==="community"));
   f.flush();
   expect(f.messages.filter(m=>["open","mode","send"].includes(m.type))).toEqual([{type:"open",page:"calls"},{type:"open",page:"mydot"},{type:"open",page:"computer"},{type:"open",page:"community"}]);
   expect(f.editor.innerText).toBe("创建、学习和探索");
+});
+
+test("desktop layout uses the same draft and restores the original viewport on exit",()=>{
+  const f=fixture();
+  const scroller=f.replaceSidebar();
+  const meta=f.document.querySelector('meta[name="viewport"]');
+  f.editor.innerText="原稿 draft";
+  const click=(isTrusted=true)=>scroller.children[0].children.find((el:any)=>el.dataset.phoneDestination==="desktop")
+    .emit("click",{isTrusted,preventDefault(){},stopPropagation(){}});
+  click(false);
+  expect(meta.content).toBe("width=device-width, initial-scale=1.0");
+  click(); f.flush();
+  expect(meta.content).toContain("width=1180");
+  expect(scroller.children).toHaveLength(1);
+  expect(f.attrs.has("data-phone-wide")).toBe(true);
+  f.receive({type:"desktop-action",name:"phone"});
+  expect(meta.content).toBe("width=device-width, initial-scale=1.0");
+  expect(f.attrs.has("data-phone-wide")).toBe(false);
+  expect(f.messages.filter(m=>m.type==="desktop-layout").map(m=>m.wide)).toEqual([true,false]);
+  expect(f.messages.some(m=>m.type==="send")).toBe(false);
+  expect(f.editor.innerText).toBe("原稿 draft");
 });
 
 test("a verified offer shares only model settings navigation across home and sidebar and stays dismissible",()=>{
@@ -613,7 +637,7 @@ test("a new port receives the current layout before ready even if no geometry ch
     {postMessage:(raw:string)=>next.push(raw),close(){}},
   ]});
   f.resize();
-  expect(next).toEqual([layout,'{"type":"ready"}']);
+  expect(next).toEqual([layout,'{"type":"ready","path":"/","wide":false}']);
   expect(f.encodedLayouts).toEqual([layout]);
 });
 

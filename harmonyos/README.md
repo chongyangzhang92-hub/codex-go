@@ -9,7 +9,7 @@ Native HarmonyOS NEXT edition of **Codex Go** (`ai.sol.next.harmony`) built with
 ## 先确认你的鸿蒙系统版本，再看下载哪个 & 怎么安装
 
 ### 情况一：鸿蒙 2.x / 3.x / 4.x（HarmonyOS 2 / 3 / 4）
-- **下载哪个文件**：直接下载官方 Android ARM64 安装包（560.3 MiB）**`Sol-Next-v0.3.8-build.1100-arm64.apk`**
+- **下载哪个文件**：直接下载官方 Android ARM64 安装包（562.4 MiB）**`Sol-Next-v0.3.8-build.1100-arm64.apk`**
   - 高速下载页（推荐）：https://dl.solnext.app/fast/
   - 官网直连：https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1100-arm64.apk
   - GitHub Release：https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1100/Sol-Next-v0.3.8-build.1100-arm64.apk

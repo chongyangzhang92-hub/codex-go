@@ -26,8 +26,8 @@ sh scripts/sol_next_ctl.sh verify-sha256 --apk /path/to/Sol-Next-v0.3.8-build.11
 ```
 
 Official **codex go v0.3.8** SHA-256 digests:
-- **ARM64 APK (`Sol-Next-v0.3.8-build.1100-arm64.apk`, recommended, 560.3 MiB)**:
-  `f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e`
+- **ARM64 APK (`Sol-Next-v0.3.8-build.1100-arm64.apk`, recommended, 562.4 MiB)**:
+  `0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6`
 - **Universal APK (legacy Build 1059, manual only, `Sol-Next-v0.3.8-build.1059-universal.apk`, 779.7 MiB)**:
   `7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773`
 

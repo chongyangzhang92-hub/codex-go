@@ -1,10 +1,11 @@
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { integer, limits, RelayError, reject } from './limits.mjs';
 import { pcmWav, textUnits } from './wav.mjs';
 
-const API='https://api.deepseek.com/audio/';
+const API='https://api.deepseek.com/v1/tools/';
 const MiB=1024*1024;
 const ASR_MAX=8*MiB;
 const TTS_JSON_MAX=65536;
@@ -52,8 +53,8 @@ async function remoteBytes(response,accepted,max){
 export function createRelay({env=process.env,fetcher=globalThis.fetch}={}){
   const key=env.VOICE_DEEPSEEK_API_KEY;
   const me=authEndpoint(env.SOL_AUTH_ME_URL);
-  const voice=env.VOICE_DEEPSEEK_SPEAKER||'duan';
-  const ready=Boolean(me&&key&&/^[\x21-\x7e]{1,512}$/.test(key)&&/^[a-z0-9_-]{1,50}$/.test(voice));
+  const voice=env.VOICE_DEEPSEEK_SPEAKER||'stella';
+  const ready=Boolean(me&&key&&/^[\x21-\x7e]{1,512}$/.test(key)&&['stella','tide'].includes(voice));
   const maxAudio=integer(env.VOICE_MAX_OUTPUT_BYTES,16*MiB,96*MiB);
   const timeout=integer(env.VOICE_TIMEOUT_MS,60000,180000);
   const meter=ready?limits(env):null;
@@ -87,7 +88,9 @@ export function createRelay({env=process.env,fetcher=globalThis.fetch}={}){
     });
     if(!response.ok){
       await response.body?.cancel().catch(()=>{});
-      if(response.status===429)reject(503,'provider_busy');
+      if(response.status===429||response.status===503)reject(503,'provider_busy');
+      if([401,402,403].includes(response.status))reject(503,'provider_unavailable');
+      if([408,504].includes(response.status))reject(504,'timeout');
       if(response.status===400||response.status===422)reject(422,'unsupported_input');
       reject(502,'provider_unavailable');
     }
@@ -116,10 +119,8 @@ export function createRelay({env=process.env,fetcher=globalThis.fetch}={}){
         const {wav,seconds}=pcmWav(bytes);
         meter.charge(id,'asr',seconds);
         const body=new FormData();
-        body.append('model','deepseek-asr');
         body.append('file',new Blob([wav],{type:'audio/wav'}),'speech.wav');
-        body.append('response_format','json');
-        const response=await provider('transcriptions',{body},signal);
+        const response=await provider('asr',{body},signal);
         const obj=parse(await remoteBytes(response,['application/json'],ASR_JSON_MAX));
         if(typeof obj.text!=='string'||Buffer.byteLength(obj.text)>65536)reject(502,'bad_provider_response');
         return json(res,200,{text:obj.text});
@@ -129,9 +130,9 @@ export function createRelay({env=process.env,fetcher=globalThis.fetch}={}){
       const units=textUnits(obj.text);
       if(units>10000)reject(413,'too_long');
       meter.charge(id,'tts',units);
-      const response=await provider('speech',{
+      const response=await provider('tts',{
         headers:{'content-type':'application/json'},
-        body:JSON.stringify({model:'deepseek-tts',voice,input:obj.text,response_format:'wav'})
+        body:JSON.stringify({text:obj.text,voice_id:voice,format:'wav',filter_markdown:true})
       },signal);
       const data=await remoteBytes(response,['audio/wav','audio/x-wav','application/octet-stream'],maxAudio);
       const {wav}=pcmWav(data,true);
@@ -159,7 +160,10 @@ export function createRelay({env=process.env,fetcher=globalThis.fetch}={}){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   process.umask(0o077);
   const port=integer(process.env.VOICE_PORT,41742,65535);
-  const server=createRelay();
+  // systemd supplies the service-owned credential as a private read-only file.
+  const dir=process.env.CREDENTIALS_DIRECTORY;
+  const env=dir?{...process.env,VOICE_DEEPSEEK_API_KEY:readFileSync(resolve(dir,'deepseek'),'utf8').trim()}:process.env;
+  const server=createRelay({env});
   server.listen(port,'127.0.0.1',()=>console.log('Voice relay listening on loopback port '+port));
   for(const sig of ['SIGINT','SIGTERM'])process.once(sig,()=>server.close());
 }

@@ -51,7 +51,7 @@ const labels={
   releases:t('发行版','Releases'),code:t('代码','Code'),star:t('星标','Star'),fork:t('派生','Fork'),
   open:t('开启','Open'),closed:t('已关闭','Closed'),merged:t('已合并','Merged'),
   discover:t('发现','Explore'),latest:t('最新','Latest'),mine:t('我的仓库','My repositories'),
-  saved:t('收藏','Saved'),drafts:t('草稿','Drafts'),app:t('应用','App'),skill:t('技能','Skill'),
+  starred:t('我的星标','Starred'),saved:t('收藏','Saved'),drafts:t('草稿','Drafts'),app:t('应用','App'),skill:t('技能','Skill'),
   workflow:t('工作流','Workflow'),tool:t('工具','Tool'),design:t('设计','Design'),other:t('其他','Other'),
   reserved:t('保留所有权利','All rights reserved'),login:t('登录','Sign in'),register:t('注册','Sign up'),
   new:t('新建仓库','New repository'),edit:t('编辑草稿','Edit draft'),release:t('发布新版本','New release'),
@@ -78,6 +78,9 @@ const labels={
   duplicatePath:t('文件路径重复，请先移除旧文件。','Duplicate file path. Remove the old file first.'),
   incompatibleLicense:t('两边仓库需要使用同一许可协议。','Both repositories must use the same license.'),
   openPull:t('这个派生仓库已有待处理的合并请求。','This fork already has an open pull request.'),
+  storageFull:t('暂时没有足够的存储空间，请稍后再上传。','There is not enough storage. Try uploading later.'),
+  offline:t('网络已断开。请在重新连接后重试。','You are offline. Reconnect and try again.'),
+  timeout:t('等待超时，请检查网络。提交过的内容请先确认是否已保存。','Timed out. Check your connection and any pending changes.'),
   server:t('连接异常，请稍后重试。','Could not complete the request. Please try again.')
 };
 const size=v=>v<1024?v+' B':v<1048576?(v/1024).toFixed(1)+' KB':(v/1048576).toFixed(1)+' MB';
@@ -94,10 +97,18 @@ async function api(path,data,raw=false){
     opt.headers={'Content-Type':raw?'application/octet-stream':'application/json','X-Community-User':state.user?.id||''};
     opt.body=raw?data:JSON.stringify(data);
   }
-  const res=await fetch(path,opt);
-  const obj=await res.json();
-  if(!res.ok)throw new Error(obj.error);
-  return obj;
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),raw?600000:25000);
+  try{
+    const res=await fetch(path,{...opt,signal:controller.signal});
+    const obj=await res.json().catch(()=>null);
+    if(!res.ok||!obj)throw new Error(obj?.error||({429:'rate',413:'tooLarge',507:'storageFull'})[res.status]||'server');
+    return obj;
+  }catch(e){
+    if(controller.signal.aborted)throw Error('timeout');
+    if(!navigator.onLine)throw Error('offline');
+    throw e;
+  }finally{clearTimeout(timer)}
 }
 function toast(msg){
   clearTimeout(toastTimer);
@@ -110,24 +121,60 @@ function bind(id,fn,event='click'){
   el.addEventListener(event,async ev=>{
     ev.preventDefault();
     if(el.dataset.busy)return;
-    const btn=ev.submitter||el;
-    el.dataset.busy='1';btn.disabled=true;
+    // Disabled controls are omitted from FormData, including a select on change.
+    const btn=ev.submitter||(el.matches('button')?el:null);
+    el.dataset.busy='1';
+    if(btn)btn.disabled=true;
     const error=el.querySelector('.error');
     if(error)error.textContent='';
     try{await fn(ev)}
-    catch(e){if(error){error.textContent=message(e);error.scrollIntoView({block:'nearest'})}else toast(message(e))}
-    finally{delete el.dataset.busy;btn.disabled=false}
+    catch(e){
+      if(!el.isConnected)return;
+      if(error){error.textContent=message(e);error.scrollIntoView({block:'nearest'})}else toast(message(e));
+    }finally{delete el.dataset.busy;if(btn)btn.disabled=false}
   });
 }
 const leave=t('离开将丢失未保存的更改，继续吗？','Discard your unsaved changes?');
+const draftFields=['title','summary','kind','license','body','tags','version','notes'];
+const draftPrefix=uid=>'cg-editor-v1:'+uid+':';
+const draftKey=(uid,id)=>draftPrefix(uid)+(id||'new');
+function readDraft(key){
+  try{
+    const snapshot=JSON.parse(sessionStorage.getItem(key));
+    if(snapshot&&draftFields.every(name=>typeof snapshot.values?.[name]==='string')&&
+      Array.isArray(snapshot.files)&&snapshot.files.length<=100&&snapshot.files.every(f=>
+        typeof f.name==='string'&&typeof f.id==='string'&&Number.isSafeInteger(f.size)))return snapshot;
+  }catch{}
+  return null;
+}
+function forgetDraft(key){
+  try{sessionStorage.removeItem(key)}catch{}
+}
+function clearAccountDrafts(uid){
+  if(!uid)return;
+  try{
+    const prefix=draftPrefix(uid);
+    for(const key of Object.keys(sessionStorage))if(key.startsWith(prefix))forgetDraft(key);
+  }catch{}
+}
+function draftPrompt(){
+  if(!state.user)return '';
+  const snapshot=readDraft(draftKey(state.user.id));
+  if(!snapshot)return '';
+  return `<aside class="notice resume-draft">${icon('drafts')}<span>${t('此标签页有未提交的仓库','Unsubmitted repository in this tab')}${snapshot.values.title?' · '+esc(snapshot.values.title):''}</span>
+    <a href="#new">${t('继续编辑','Resume')}</a></aside>`;
+}
 const go=hash=>{if(location.hash===hash)route();else location.hash=hash};
-const loginLink=()=>/^#(?:login|register)/.test(location.hash)?'#login':page('login',{next:location.hash||'#discover'});
+const loginLink=(view='login')=>page(view,{next:/^#(?:login|register)/.test(location.hash)?
+  new URLSearchParams(location.hash.split('?')[1]).get('next')||'#discover':location.hash||'#discover'});
 const back=()=>`<div class="crumb"><a href="#discover">${icon('back')} ${t('返回社区','Back to community')}</a></div>`;
 function mast(){
   $('mast').innerHTML=`<a class="brand" href="#discover">${logo}codex go <i>/</i><span>${labels.community}</span></a>
     <a class="global-chat" href="#chat" ${activeHash==='#chat'?'aria-current="page"':''}>${icon('chat')} ${t('聊天室','Chat')}</a>
     <button id="lang" type="button">${t('EN','中文')}</button>
-    ${state.user?`<a class="button account" href="#account" aria-label="${labels.account}">${icon('user')} ${esc(state.user.name)}</a>`:`<a class="button" href="${loginLink()}">${labels.login}</a>`}`;
+    ${state.user?`<a class="button account" href="#account" aria-label="${labels.account}">${icon('user')} ${esc(state.user.name)}</a>`:(/^#(?:register|login)/.test(activeHash)?
+      `<a class="button" href="${loginLink(activeHash.startsWith('#register')?'login':'register')}">${activeHash.startsWith('#register')?labels.login:labels.register}</a>`:
+      `<a class="button" href="${loginLink()}">${labels.login}</a>`)}`;
   bind('lang',()=>{
     const url=new URL(location.href);
     url.searchParams.set('lang',zh?'en':'zh');
@@ -137,32 +184,62 @@ function mast(){
 function auth(view,q){
   const register=view==='register';
   const next=q.get('next')||'#discover';
-  const redirect=/^#(?:discover|latest|mine|saved|drafts|account|new|edit|project|chat)(?:\?|$)/.test(next)?next:'#discover';
+  const redirect=/^#(?:discover|latest|mine|saved|starred|drafts|account|new|edit|project|chat)(?:\?|$)/.test(next)?next:'#discover';
   const alt=register?'login':'register';
-  $('main').innerHTML=back()+`<section class="narrow box pad stack">
-    <h1>${register?t('创建社区账号','Create community account'):t('登录社区','Sign in to the community')}</h1>
-    <p class="hint">${t('使用独立的社区账号。请勿输入应用登录凭据或 API 密钥。','Use a separate community account. Keep app credentials and API keys private.')}</p>
-    <form class="stack" id="auth">
-      <label>${t('用户名','Username')}<input name="name" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"><small class="hint">${t('3–32 位英文字母、数字、下划线或连字符，首位为字母或数字。','3–32 letters, digits, _ or -, starting with a letter or digit.')}</small></label>
-      <label>${t('密码','Password')}<input type="password" name="password" required minlength="10" maxlength="160" autocomplete="${register?'new':'current'}-password"><small class="hint">${t('至少 10 个字符','At least 10 characters')}</small></label>
+  const intent=redirect.split('?')[0];
+  const hint=intent==='#new'?t('登录后继续新建仓库','Continue to your new repository'):
+    intent==='#chat'?t('登录后返回全球聊天室','Continue to global chat'):intent==='#project'?t('登录后返回仓库','Continue to the repository'):'';
+  $('main').innerHTML=back()+`<section class="narrow box pad stack auth-card">
+    ${hint?`<p class="intent">${icon('forward')} ${hint}</p>`:''}<h1>${register?t('创建社区账号','Create community account'):t('登录社区','Sign in to the community')}</h1>
+    <p class="hint">${t('社区账号与手机应用账号分开使用。首次访问请注册社区账号。','Community accounts are separate from app accounts. Sign up on your first visit.')}</p>
+    <form class="stack" id="auth" novalidate>
+      <label>${t('社区用户名','Community username')}<input name="name" placeholder="${t('例如 maple_26','e.g. maple_26')}" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"><small class="hint">${t('3–32 位英文字母、数字、下划线或连字符，首位为字母或数字。','3–32 letters, digits, _ or -, starting with a letter or digit.')}</small></label>
+      <label for="community-password">${t('密码','Password')}</label>
+      <div class="secret-field"><input id="community-password" type="password" name="password" required minlength="10" maxlength="160" autocomplete="${register?'new':'current'}-password"><button type="button" class="quiet" id="reveal" aria-controls="community-password" aria-pressed="false">${t('显示','Show')}</button></div>
+      <small class="hint">${register?t('10–160 个字符，请使用独立密码。','Use a unique password of 10–160 characters.'):t('请输入社区密码。','Enter your community password.')}</small>
       <span role="alert" class="error"></span><button class="primary">${labels[view]}</button>
     </form>
     <p class="center">${register?t('已有账号？','Already registered? '):t('还没有账号？','New here? ')}<a href="${page(alt,{next:redirect})}">${labels[alt]}</a></p>
   </section>`;
-  bind('auth',async()=>{
-    const data=Object.fromEntries(new FormData($('auth')));
-    await api('./api/'+view,data);
+  bind('reveal',()=>{
+    const input=$('community-password'),show=input.type==='password';
+    input.type=show?'text':'password';
+    $('reveal').textContent=show?t('隐藏','Hide'):t('显示','Show');
+    $('reveal').setAttribute('aria-pressed',String(show));
+  });
+  const authForm=$('auth');
+  bind('auth',async ev=>{
+    const data=Object.fromEntries(new FormData(authForm));
+    data.name=data.name.trim();
+    function flag(name,hint){
+      authForm.querySelector('.error').textContent=hint;
+      authForm.elements.namedItem(name).focus();
+    }
+    if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}$/.test(data.name))
+      return flag('name',t('请填写 3–32 位社区用户名，以英文字母或数字开头，只能包含英文字母、数字、下划线和连字符。','Use 3–32 letters, digits, _ or -, starting with a letter or digit.'));
+    if(data.password.length<10)return flag('password',t('社区密码至少需要 10 个字符。','Enter at least 10 characters.'));
+    const submit=ev.submitter||authForm.querySelector('.primary');
+    submit.textContent=register?t('正在注册…','Creating…'):t('正在登录…','Signing in…');
+    try{await api('./api/'+view,data)}
+    finally{submit.textContent=labels[view]}
     accountSignal();
-    location.replace(redirect);
+    if(authForm.isConnected)location.replace(redirect);
+    else route();
   },'submit');
 }
 function account(){
   $('main').innerHTML=back()+`<section class="narrow box pad stack">
    <h2>${icon('user')} ${esc(state.user.name)}</h2>
    <p class="hint">${t('这是社区独立账号。草稿和收藏仅自己可见。','Separate community account. Your drafts and saved list are private.')}</p>
-   ${['mine','drafts','saved'].map(k=>`<a class="button" href="#${k}">${icon(k)}${labels[k]}</a>`).join('')}
+   ${['mine','drafts','starred','saved'].map(k=>`<a class="button" href="#${k}">${icon(k==='starred'?'like':k)}${labels[k]}</a>`).join('')}
    <button id="out" class="danger">${t('退出登录','Sign out')}</button></section>`;
-  bind('out',async()=>{await api('./api/logout',{});accountSignal();location.replace('#discover')});
+  bind('out',async()=>{
+    const uid=state.user.id;
+    await api('./api/logout',{});
+    clearAccountDrafts(uid);
+    accountSignal();
+    location.replace('#discover');
+  });
 }
 function tags(r){
   return `<div class="tags"><span class="pill">${labels[r.kind]}</span>${r.tags.split(/[,\s，]+/).filter(Boolean).map(tag=>`<a class="pill tag" href="${page('discover',{q:tag})}">${esc(tag)}</a>`).join('')}</div>`;
@@ -182,7 +259,7 @@ function card(r){
     </article>`;
 }
 async function list(view,q,ticket){
-  const tabs=['discover','latest','mine','saved','drafts'];
+  const tabs=['discover','latest','mine',...(state.user?['starred']:[]),'saved','drafts'];
   if(!tabs.includes(view))view='discover';
   q.set('tab',view);
   const {items,more}=await api('./api/projects?'+q);
@@ -191,29 +268,49 @@ async function list(view,q,ticket){
   const offset=Math.max(0,parseInt(q.get('offset'))||0);
   const empty={
     drafts:[t('没有私密草稿','No private drafts'),t('随时开始创作，保存后可在这里继续编辑。','Save a draft to pick up where you left off.')],
+    starred:[t('还没有星标仓库','No starred repositories'),t('点仓库旁边的星星，方便在这里找回它。','Star a repository to find it here later.')],
     saved:[t('还没有收藏','No saved projects'),t('在作品页点收藏，就能在这里找到它。','Bookmark a project to find it here later.')],
     mine:[t('你的作品将在这里展示','Your projects will appear here'),t('发布第一个作品，分享你的创造和经验。','Publish a project to share what you have learned.')]
   };
   const info=filtered||offset?[t('未找到作品','No results'),t('换个关键词或清除筛选后重试。','Try other keywords or remove your filters.')]:
     empty[view]||[t('分享第一个作品','Share the first project'),t('从一个实用的小工具开始，写下使用说明，让更多人用上你的创意。','Share a useful tool, add instructions and help someone build on your ideas.')];
   const nav=n=>page(view,{...Object.fromEntries(q),offset:n});
+  const start=!items.length&&!filtered&&!offset&&['discover','latest'].includes(view);
+  const filterLinks=Object.fromEntries(['q','kind','author'].filter(k=>q.get(k)).map(k=>[k,q.get(k)]));
+  const withFilters=k=>page(k,filterLinks);
   $('main').innerHTML=`<div class="between title"><div><h1>${t('全球社区','Global community')}</h1>
-   <p>${t('发现开源仓库，交流创意，一起改进项目。','Discover repositories and build together.')}</p></div>
+   <p>${t('分享项目、查找工具，和其他创作者协作。','Share projects, find tools and build together.')}</p></div>
    <a class="button primary" href="#new">${icon('plus')} ${labels.new}</a></div>
-   <nav class="tabs">${tabs.map(k=>`<a href="#${k}" ${view===k?'aria-current="page"':''}>${icon(k)}${labels[k]}</a>`).join('')}</nav>
-   <div class="repo-grid"><div><form id="search" class="bar"><div class="search">${icon('find')}<input name="q" type="search" aria-label="${t('搜索','Search')}" placeholder="${t('搜索作品、作者或标签','Search projects, people, tags')}" maxlength="120" value="${esc(q.get('q'))}"></div>
+   <nav class="tabs browse" aria-label="${t('浏览仓库','Browse repositories')}">${tabs.map(k=>`<a href="${withFilters(k)}" ${view===k?'aria-current="page"':''}>${icon(k==='starred'?'like':k)}${k==='mine'?t('我的仓库','My repos'):labels[k]}</a>`).join('')}</nav>
+   <div class="repo-grid browse-layout"><div><form id="search" class="bar"><div class="search">${icon('find')}<input name="q" type="search" aria-label="${t('搜索','Search')}" placeholder="${t('搜索作品、作者或标签','Search projects, people, tags')}" maxlength="120" value="${esc(q.get('q'))}"></div>
    <select id="filter" name="kind" aria-label="${t('类别','Category')}"><option value="">${t('所有类别','All types')}</option>${options(state.kinds,q.get('kind'))}</select>
    <button>${t('搜索','Search')}</button></form>
    ${filtered?`<div class="bar between"><span>${q.get('author')?'@'+esc(q.get('author')):''}</span><a href="#${view}">${icon('close')} ${t('清除筛选','Clear filters')}</a></div>`:''}
-   <section class="box">${items.length?items.map(card).join(''):`<div class="empty">${art}<h2>${info[0]}</h2><p>${info[1]}</p>
-   ${filtered||offset||view==='saved'?`<a href="#discover" class="button">${labels.discover} ${icon('forward')}</a>`:
-      `<a class="button" href="#new">${icon('plus')} ${t('开始创作','Start creating')}</a>`}</div>`}</section>
-   <div class="actions center space">${offset?`<a class="button" href="${nav(Math.max(0,offset-20))}">${t('上一页','Previous')}</a>`:''}${more?`<a class="button" href="${nav(offset+20)}">${t('下一页','Next')}</a>`:''}</div></div>${exploreAside(items)}</div>`;
+   ${!filtered&&!offset&&['drafts','mine','discover'].includes(view)?draftPrompt():''}
+   ${start?`<section class="welcome box">
+      <div class="welcome-intro"><span class="hero-icon">${icon('mine')}</span>
+      <h2>${t('这里还没有公开仓库','No public repositories yet')}</h2>
+      <p>${t('先保存一份私密草稿，准备好后再公开代码、工具或使用指南。','Start with a private draft. Publish code, tools or a guide when you are ready.')}</p>
+      <a href="#new" class="button">${icon('drafts')} ${t('写第一份草稿','Start a draft')}</a></div>
+      <div class="welcome-chat"><span class="hero-icon">${icon('chat')}</span>
+      <h2>${labels.chat}</h2><p>${t('公开消息可以直接阅读，登录社区账号后就能参与讨论。','Read public messages or sign in to join the conversation.')}</p>
+      <a href="#chat" class="button">${t('进入聊天室','Open chat')} ${icon('forward')}</a></div>
+    </section>`:`<section class="box">${items.length?items.map(card).join(''):`<div class="empty">${art}<h2>${info[0]}</h2><p>${info[1]}</p>
+     ${filtered||offset?`<a class="button" href="#${view}">${t('查看全部','Show all')}</a>`:
+      ['saved','starred'].includes(view)?`<a href="#discover" class="button">${labels.discover} ${icon('forward')}</a>`:
+      `<a class="button" href="#new">${icon('plus')} ${t('开始创作','Start creating')}</a>`}</div>`}</section>`}
+   ${offset||more?`<div class="actions center space">${offset?`<a class="button" href="${nav(Math.max(0,offset-20))}">${t('上一页','Previous')}</a>`:''}${more?`<a class="button" href="${nav(offset+20)}">${t('下一页','Next')}</a>`:''}</div>`:''}</div>${exploreAside(items)}</div>`;
+  if(start)document.querySelector('.browse-layout .chat-card')?.remove();
   for(const r of items)bind('star-'+r.id,async()=>{
     if(!state.user)return go(loginLink());
     const result=await api(project(r.id)+'/like',{active:!r.liked});
     if(ticket!==epoch)return;
     r.liked=result.active;
+    if(view==='starred'&&!r.liked){
+      if(items.length===1&&offset&&!more)go(nav(Math.max(0,offset-20)));
+      else await route(false);
+      return;
+    }
     const button=$('star-'+r.id);
     button.setAttribute('aria-pressed',String(r.liked));
     button.innerHTML=icon('like',r.liked)+' '+result.count;
@@ -221,7 +318,7 @@ async function list(view,q,ticket){
   const active=document.querySelector('.tabs [aria-current]');
   active.parentElement.scrollLeft=active.offsetLeft-active.parentElement.offsetLeft-25;
   const search=()=>{
-    const data=Object.fromEntries(new FormData($('search')));
+    const data=Object.fromEntries([...new FormData($('search'))].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
     if(q.get('author'))data.author=q.get('author');
     go(page(view,data));
   };
@@ -240,7 +337,10 @@ function fileRow(f,index){
 async function removeProject(r,draft){
   const msg=draft?t('永久删除此草稿？','Permanently delete this draft?'):t('永久删除作品、全部版本和评论？','Permanently delete this project, all releases and comments?');
   if(!confirm(msg))return;
+  const uid=state.user.id,ticket=epoch;
   await api(project(r.id)+'/delete',{draft,expected:draft?r.draft:r.current});
+  forgetDraft(draftKey(uid,r.id));
+  if(ticket!==epoch)return;
   dirty=false;
   go(draft?'#drafts':'#mine');
 }
@@ -254,14 +354,22 @@ async function edit(view,q,ticket){
     if(r.published&&r.draft)return go(page('edit',{id}));
     if(r.published){r.version='';r.notes=''}
   }
-  const files=[...r.files];
+  const key=draftKey(state.user.id,r.id);
+  const base=r.draft||r.current||null;
+  const snapshot=readDraft(key);
+  const recover=snapshot?.base===base;
+  const files=recover?snapshot.files:[...r.files];
   const field=(name,max,rows,required=false)=>{
     const attrs=`name="${name}" maxlength="${max}" ${required?'required':''}`;
-    return `<label>${labels[name]}${required?' *':''}${rows?`<textarea ${attrs} rows="${rows}">${esc(r[name])}</textarea>`:`<input ${attrs} value="${esc(r[name])}">`}</label>`;
+    const prompt=['summary','version'].includes(name)?t('（发布必填）',' (required to publish)'):'';
+    return `<label>${labels[name]}${required?' *':prompt}${rows?`<textarea ${attrs} rows="${rows}">${esc(r[name])}</textarea>`:`<input ${attrs} value="${esc(r[name])}">`}
+      <small id="err-${name}" class="field-error" hidden></small></label>`;
   };
   $('main').innerHTML=back()+`<div class="title"><h1>${r.published?labels.release:labels[view]}</h1>
     <p>${t('草稿仅自己可见。发布后，任何人都可以查看和下载这个版本。','Drafts are private. Anyone can view and download a published release.')}</p></div>
-    <form id="editor" class="box pad stack">
+    <form id="editor" class="box pad stack" novalidate>
+      <div class="draft-status">${icon('drafts')} <span id="draft-state" role="status"></span>
+        <button type="button" class="quiet" id="clear-local" disabled>${t('放弃更改','Discard edits')}</button></div>
       ${field('title',90,0,true)}
       ${field('summary',240,2)}
       <div class="cols">
@@ -300,7 +408,72 @@ async function edit(view,q,ticket){
       </div>
     </form>`;
   const editor=$('editor');
-  editor.oninput=()=>{dirty=true};
+  const status=$('draft-state');
+  const clear=$('clear-local');
+  const localNote=t('仅在此标签页暂存。关闭或退出前请保存草稿。','Edits stay in this tab. Save a draft before closing or signing out.');
+  const savedNote=t('已在此标签页暂存。关闭或退出前请保存草稿。','Saved in this tab. Save a draft before closing or signing out.');
+  let hasEdits=recover;
+  status.textContent=localNote;
+  if(recover){
+    for(const name of draftFields)editor.elements.namedItem(name).value=snapshot.values[name];
+    clear.disabled=false;
+    status.textContent=t('已恢复本页的更改。关闭或退出前请保存草稿。','Restored edits from this tab. Save a draft to keep them.');
+  }
+  function clearError(name){
+    const note=$('err-'+name);
+    if(!note)return;
+    note.hidden=true;
+    const control=editor.elements.namedItem(name);
+    control.removeAttribute('aria-invalid');
+    control.removeAttribute('aria-describedby');
+  }
+  function flag(name,hint){
+    if(name==='body'&&$('compose').hidden)$('write').click();
+    const control=editor.elements.namedItem(name),note=$('err-'+name);
+    note.textContent=hint;
+    note.hidden=false;
+    control.setAttribute('aria-invalid','true');
+    control.setAttribute('aria-describedby',note.id);
+    control.focus({preventScroll:true});
+    control.scrollIntoView({block:'center'});
+  }
+  function remember(){
+    if(ticket!==epoch||!editor.isConnected)return;
+    const values=Object.fromEntries(draftFields.map(name=>[name,editor.elements.namedItem(name).value]));
+    const changed=draftFields.some(name=>values[name]!==String(r[name]??''))||
+      files.length!==r.files.length||files.some((f,i)=>f.id!==r.files[i]?.id);
+    hasEdits=changed;
+    clear.disabled=!changed||uploading;
+    if(!changed){
+      forgetDraft(key);
+      dirty=false;
+      status.textContent=localNote;
+      return;
+    }
+    try{
+      // Keep only project fields and completed upload references, never raw
+      // files or credentials. Separate accounts and repositories use independent keys.
+      const refs=files.map(({id,name,size})=>({id,name,size}));
+      sessionStorage.setItem(key,JSON.stringify({base,values,files:refs}));
+      dirty=false;
+      if(status.textContent!==savedNote)status.textContent=savedNote;
+    }catch{
+      forgetDraft(key);
+      dirty=true;
+      status.textContent=t('浏览器无法暂存，请先保存草稿。','Browser storage unavailable. Save a draft before leaving.');
+    }
+  }
+  editor.oninput=event=>{
+    if(!draftFields.includes(event.target.name))return;
+    clearError(event.target.name);
+    remember();
+  };
+  bind('clear-local',()=>{
+    if(!confirm(t('放弃此标签页中未提交的编辑？','Discard edits from this tab?')))return;
+    forgetDraft(key);
+    dirty=false;
+    route();
+  });
   for(const mode of ['write','preview'])bind(mode,()=>{
     const preview=mode==='preview';
     $('compose').hidden=preview;
@@ -313,11 +486,11 @@ async function edit(view,q,ticket){
     $('attached').className=files.length?'box':'';
     $('attached').hidden=!files.length;
     $('attached').innerHTML=files.map((f,i)=>fileRow(f,i)).join('');
-    files.forEach((f,i)=>bind('detach'+i,()=>{files.splice(i,1);dirty=true;attached()}));
+    files.forEach((f,i)=>bind('detach'+i,()=>{files.splice(i,1);remember();attached()}));
   }
   attached();
   let uploading=false;
-  const buttons=Array.from(editor.querySelectorAll('button[type=submit],#discard'));
+  const buttons=Array.from(editor.querySelectorAll('button[type=submit],#discard,#clear-local'));
   const pickers=[$('picker'),$('directory')];
   $('directory').parentElement.hidden=!('webkitdirectory' in $('directory'));
   for(const picker of pickers)bind(picker.id,async()=>{
@@ -341,7 +514,8 @@ async function edit(view,q,ticket){
         const f=await api('./api/files?name='+encodeURIComponent(paths[index]),file,true);
         if(ticket!==epoch)return;
         files.push(f);
-        dirty=true;
+        clearError('body');
+        remember();
         attached();
       }
     }finally{
@@ -349,6 +523,7 @@ async function edit(view,q,ticket){
       uploading=false;
       pickers.forEach(p=>p.disabled=false);
       buttons.forEach(b=>b.disabled=false);
+      clear.disabled=!hasEdits;
     }
   },'change');
   bind('discard',()=>removeProject(r,true));
@@ -356,22 +531,32 @@ async function edit(view,q,ticket){
     if(uploading)return;
     const publish=ev.submitter?.id==='publish';
     const data=Object.fromEntries(new FormData(editor));
+    for(const name of draftFields)clearError(name);
+    if(!data.title.trim())return flag('title',t('请先填写仓库名称。','Enter a repository name.'));
     if(publish){
-      if(!data.summary.trim()||!data.version.trim())throw new Error('invalid');
-      if(!data.body.trim()&&!files.length)throw new Error('content');
+      if(!data.summary.trim())return flag('summary',t('请用一句话介绍这个仓库。','Add a short description of this repository.'));
+      if(!data.version.trim())return flag('version',t('请填写发布版本号，例如 1.0.0。','Enter a release version, such as 1.0.0.'));
+      if(!data.body.trim()&&!files.length)return flag('body',t('请填写 README 或在下方上传附件。','Write a README or upload a file below.'));
       if(!confirm(t('确认将此版本及其全部附件公开？','Publish this release and all attached files publicly?')))return;
     }
-    buttons.forEach(b=>b.disabled=true);
-    pickers.forEach(p=>p.disabled=true);
+    const locked=editor.querySelectorAll('input,select,textarea,button');
+    locked.forEach(el=>el.disabled=true);
+    const saved=readDraft(key);
     try{
       const result=await api('./api/projects',{...data,id:r.id,current:r.current,draft:r.draft,files:files.map(f=>f.id),publish});
+      if(JSON.stringify(saved)===JSON.stringify(readDraft(key)))forgetDraft(key);
       if(ticket!==epoch)return;
       dirty=false;
       toast(publish?t('已发布','Published'):t('草稿已保存','Draft saved'));
       location.replace(publish?page('project',{id:result.id}):'#drafts');
+    }catch(e){
+      if(ticket!==epoch)return;
+      if(e.message!=='versionUsed')throw e;
+      editor.elements.version.disabled=false;
+      flag('version',labels.versionUsed);
     }finally{
-      buttons.forEach(b=>b.disabled=false);
-      if(ticket===epoch)pickers.forEach(p=>p.disabled=false);
+      locked.forEach(el=>el.disabled=false);
+      clear.disabled=!hasEdits;
     }
   },'submit');
 }
@@ -478,6 +663,7 @@ async function detail(q,ticket){
     if(ticket===epoch)await route(false);
   },'submit');
 }
+const initialContent=$('main').innerHTML;
 async function route(reset=true){
   if(dirty&&!confirm(leave)){history.replaceState(null,'',activeHash||'#discover');return}
   dirty=false;
@@ -488,12 +674,23 @@ async function route(reset=true){
   const view=name||'discover';
   const q=new URLSearchParams(query);
   const main=$('main');
-  main.dataset.view=view;
+  const loader=$('loading');
   main.setAttribute('aria-busy','true');
-  main.replaceChildren();
+  const pending=setTimeout(()=>{
+    if(ticket===epoch&&loader)loader.innerHTML=`<span>${t('正在加载…','Loading…')}</span>`;
+  },160);
+  // Keep the old surface in place during I/O. Freeze it until its replacement
+  // arrives, without blocking a newly rendered file or its retry controls.
+  for(const node of main.children)node.inert=true;
   try{
     const info=await api('./api/me');
     if(ticket!==epoch)return;
+    const previous=state.user?.id;
+    if(previous&&previous!==info.user?.id){
+      clearAccountDrafts(previous);
+      main.innerHTML=initialContent;
+    }
+    main.dataset.view=view;
     state=info;
     chatSession(view,ticket);
     mast();
@@ -501,7 +698,7 @@ async function route(reset=true){
     const login=['register','login'].includes(view);
     if(login&&state.user)return location.replace('#account');
     if(login)return auth(view,q);
-    if(!state.user&&['new','edit','account','mine','saved','drafts'].includes(view))return location.replace(loginLink());
+    if(!state.user&&['new','edit','account','mine','starred','saved','drafts'].includes(view))return location.replace(loginLink());
     if(view==='account')return account();
     if(view==='chat')return chatRoom(ticket);
     if(view==='new'||view==='edit')await edit(view,q,ticket);
@@ -512,15 +709,26 @@ async function route(reset=true){
     main.innerHTML=back()+`<div class="box pad stack"><p role="alert">${esc(message(e))}</p><button id="retry">${t('重试','Try again')}</button></div>`;
     bind('retry',()=>route());
   }finally{
-    if(ticket===epoch){main.setAttribute('aria-busy','false');if(reset)scrollTo(0,0)}
+    clearTimeout(pending);
+    if(ticket===epoch){
+      if(loader)loader.replaceChildren();
+      main.setAttribute('aria-busy','false');
+      if(reset)scrollTo(0,0);
+    }
   }
 }
 function accountSignal(){
   stopWatching();closeAlerts();
   try{localStorage.setItem('community-session',String(Date.now()))}catch{}
 }
-window.addEventListener('storage',event=>{if(event.key==='community-session'){dirty=false;route()}});
-window.addEventListener('pageshow',event=>{if(event.persisted){dirty=false;route()}});
+function verifyAccount(){
+  dirty=false;
+  $('main').innerHTML=initialContent;
+  $('mast').replaceChildren();
+  route();
+}
+window.addEventListener('storage',event=>{if(event.key==='community-session')verifyAccount()});
+window.addEventListener('pageshow',event=>{if(event.persisted)verifyAccount()});
 $('skip').textContent=t('跳至正文','Skip to content');
 $('skip').onclick=ev=>{ev.preventDefault();$('main').focus()};
 window.addEventListener('keydown',event=>{

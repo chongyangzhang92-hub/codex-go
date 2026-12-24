@@ -155,14 +155,6 @@ class SolCcSwitchStore(
     private val _state = MutableStateFlow(loadInitial())
     val state: StateFlow<CcSwitchState> = _state.asStateFlow()
 
-    private fun isBundledLocalTemplateUntouched(p: ProviderProfile): Boolean =
-        p.id in BUNDLED_LOCAL_TEMPLATE_IDS &&
-            p.apiKey.isBlank() &&
-            p.status == "unconfigured" &&
-            p.lastTtftMs == null &&
-            p.cachedModels.isEmpty() &&
-            p.requestCount == 0L
-
     fun isProfileConfigured(p: ProviderProfile?): Boolean =
         isProfileConfiguredInState(p, _state.value)
 
@@ -468,6 +460,13 @@ class SolCcSwitchStore(
             val finalId = existing?.id ?: id?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,96}")) } ?: ("prof_" + UUID.randomUUID().toString().replace("-", "").take(8))
             val resolvedBaseUrl = normUrl.ifBlank { existing?.baseUrl.orEmpty() }
             val finalKey = updatedKey(existing, resolvedBaseUrl, apiKey)
+            // The model catalog, latency and quota are specific to the service and account.
+            val sameRoute = existing?.takeIf {
+                it.baseUrl == resolvedBaseUrl && it.apiKey == finalKey &&
+                    SolProviderGateway.normalizeProtocol(it.protocol) == normProto
+            }
+            val configured = (finalKey.isNotBlank() || isLocalEndpoint(resolvedBaseUrl)) &&
+                !isPlaceholderEndpoint(resolvedBaseUrl)
             val updated = ProviderProfile(
                 id = finalId,
                 name = name.trim().ifBlank { existing?.name ?: kind.uppercase() },
@@ -485,14 +484,15 @@ class SolCcSwitchStore(
                 imageModel = if (BuildConfig.SOL_CODEX_MOBILE) imageModel.trim() else imageModel.trim().ifBlank { existing?.imageModel.orEmpty() },
                 videoModel = if (BuildConfig.SOL_CODEX_MOBILE) videoModel.trim() else videoModel.trim().ifBlank { existing?.videoModel.orEmpty() },
                 voiceModel = voiceModel?.trim() ?: existing?.voiceModel.orEmpty(),
-                cachedModels = existing?.takeIf {
-                    it.baseUrl == resolvedBaseUrl && it.apiKey == finalKey &&
-                        SolProviderGateway.normalizeProtocol(it.protocol) == normProto
-                }?.cachedModels.orEmpty(),
+                cachedModels = sameRoute?.cachedModels.orEmpty(),
                 portalUrl = portalUrl.trim().ifBlank { existing?.portalUrl.orEmpty() },
-                quotaLabel = existing?.quotaLabel.orEmpty(),
-                lastTtftMs = existing?.lastTtftMs,
-                status = if ((finalKey.isNotBlank() || isLocalEndpoint(normUrl)) && !isPlaceholderEndpoint(normUrl)) "ok" else "unconfigured",
+                quotaLabel = sameRoute?.quotaLabel.orEmpty(),
+                lastTtftMs = sameRoute?.takeIf { it.status == "ok" }?.lastTtftMs,
+                status = when {
+                    !configured -> "unconfigured"
+                    sameRoute?.status == "degraded" -> "degraded"
+                    else -> "ok"
+                },
                 // ONLY the two pre-installed relay templates are builtInRelay; user-created newapi/sub2api profiles MUST be deletable!
                 builtInRelay = existing?.builtInRelay ?: (finalId == "relay_newapi" || finalId == "relay_sub2api"),
                 requestCount = existing?.requestCount ?: 0,
@@ -819,7 +819,7 @@ class SolCcSwitchStore(
                 append("**已就绪线路（云端 + 本地）**：\n")
                 activeList.forEach { p ->
                     val tag = if (isLocalEndpoint(p.baseUrl)) "本地0费用" else if (p.builtInRelay) "内置中转" else "云端"
-                    val lat = p.lastTtftMs?.let { "${it}ms" } ?: "未测速"
+                    val lat = if (p.status == "degraded") "上次测试失败" else p.lastTtftMs?.let { "${it}ms" } ?: "未测速"
                     append("- **${p.publicName}** [$tag] · `${p.chatModel}` · `$lat` · 请求 ${p.requestCount} 次\n")
                 }
             }
@@ -840,36 +840,26 @@ class SolCcSwitchStore(
         val localModelsFallback = if (!fetched.ok && isLocal) probeLocalModels(http, prof.baseUrl) else null
         val effectiveOk = fetched.ok || localModelsFallback != null
         val effectiveModels = if (fetched.models.isNotEmpty()) fetched.models else localModelsFallback.orEmpty()
-        val effectiveMs = fetched.latencyMs.takeIf { it > 0 } ?: ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
-        val quota = if (prof.apiKey.isNotBlank() && !isLocal) {
+        val effectiveMs = fetched.latencyMs.takeIf { fetched.ok && it > 0 }
+            ?: ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+        val quota = if (!effectiveOk) {
+            ""
+        } else if (prof.apiKey.isNotBlank() && !isLocal) {
             probeRelayQuota(prof.baseUrl, prof.apiKey)
         } else if (isLocal) {
             "本地 API · 0 费用"
         } else {
             prof.quotaLabel
         }
+        var applied = false
         mutate { cur ->
-            cur.copy(
-                profiles = cur.profiles.map { p ->
-                    if (p.id != profileId) p
-                    else {
-                        val keepUntouchedLocal = !effectiveOk && isBundledLocalTemplateUntouched(p)
-                        p.copy(
-                            cachedModels = if (effectiveModels.isNotEmpty()) effectiveModels.take(80) else p.cachedModels,
-                            chatModel = p.chatModel.ifBlank { effectiveModels.firstOrNull().orEmpty() },
-                            lastTtftMs = if (keepUntouchedLocal) p.lastTtftMs else effectiveMs,
-                            quotaLabel = quota.ifBlank { p.quotaLabel },
-                            status = when {
-                                effectiveOk -> "ok"
-                                keepUntouchedLocal -> "unconfigured"
-                                p.apiKey.isBlank() && !isLocal -> "unconfigured"
-                                else -> "degraded"
-                            },
-                        )
-                    }
-                },
-            )
+            val current = cur.profiles.firstOrNull { it.id == profileId } ?: return@mutate cur
+            val checked = applyCatalogResult(current, prof, effectiveOk, effectiveModels, effectiveMs, quota)
+                ?: return@mutate cur
+            applied = true
+            cur.copy(profiles = cur.profiles.map { if (it.id == profileId) checked else it })
         }
+        if (!applied) return@withContext false to "配置已更改，已忽略旧的测试结果。请重新测试。"
         if (effectiveOk) {
             val extra = buildList {
                 add("${effectiveModels.size} 个模型")
@@ -965,7 +955,7 @@ class SolCcSwitchStore(
                     cachedModels = p.cachedModels.take(60),
                     portalUrl = p.portalUrl,
                     quotaLabel = if (p.id == SolTrialGatewayClient.TRIAL_PROFILE_ID) "" else p.quotaLabel,
-                    lastTtftMs = p.lastTtftMs,
+                    lastTtftMs = p.lastTtftMs.takeIf { p.status == "ok" },
                     status = p.status,
                     builtInRelay = p.builtInRelay,
                     failoverPriority = p.failoverPriority,
@@ -1170,6 +1160,28 @@ class SolCcSwitchStore(
     }
 
     companion object {
+        /** A finished request may belong to a previous address or account on the same card. */
+        internal fun applyCatalogResult(
+            current: ProviderProfile, tested: ProviderProfile, ok: Boolean,
+            models: List<String>, latencyMs: Long, quota: String,
+        ): ProviderProfile? {
+            if (current.id != tested.id || current.baseUrl != tested.baseUrl ||
+                current.apiKey != tested.apiKey || current.protocol != tested.protocol) return null
+            if (!ok && isBundledLocalTemplateUntouchedStatic(current)) return current
+            return current.copy(
+                cachedModels = if (ok) models.take(80) else current.cachedModels,
+                chatModel = if (ok && current.chatModel.isBlank() && tested.chatModel.isBlank())
+                    models.firstOrNull().orEmpty() else current.chatModel,
+                lastTtftMs = latencyMs.takeIf { ok },
+                quotaLabel = quota.takeIf { ok }.orEmpty(),
+                status = when {
+                    ok -> "ok"
+                    current.apiKey.isBlank() && !isLocalEndpoint(current.baseUrl) -> "unconfigured"
+                    else -> "degraded"
+                },
+            )
+        }
+
         private fun isBundledLocalTemplateUntouchedStatic(p: ProviderProfile): Boolean =
             p.id in BUNDLED_LOCAL_TEMPLATE_IDS &&
                 p.apiKey.isBlank() &&

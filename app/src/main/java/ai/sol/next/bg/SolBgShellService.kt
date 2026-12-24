@@ -2444,45 +2444,34 @@ class SolBgShellService(
             val isSecure = SolVirtualDisplay.hasExplicitSecureFlagForDisplay(out, id)
             return if (isSecure) "OK:1" else "OK:0"
         }
-        // Contracted zero-fork health probe: returns exact "ALIVE:<w>:<h>:<rot>:<state>:<topPkg>" or "DEAD".
-        if (clean.startsWith(INTERNAL_DISPLAY_HEALTH_CMD_PREFIX)) {
-            val id = clean.removePrefix(INTERNAL_DISPLAY_HEALTH_CMD_PREFIX).trim().toIntOrNull()
-                ?: return "DEAD"
-            val owned = ownDisplay(id)
-            val dmDisp = runCatching { displayManager.getDisplay(id) }.getOrNull()
-            val valid = owned && dmDisp != null && dmDisp.isValid
-            if (!valid) {
-                if (owned) cleanupDisplayStateOnly(id)
-                return "DEAD"
+        val detailed = clean.startsWith(INTERNAL_DISPLAY_HEALTH_DETAIL_CMD_PREFIX)
+        if (detailed || clean.startsWith(INTERNAL_DISPLAY_HEALTH_CMD_PREFIX)) {
+            val id = clean.substringAfter(':').trim().toIntOrNull()
+                ?: return if (detailed) "ERR:1:invalid_display" else "DEAD"
+            return displayHealthReply(
+                detailed, ownDisplay(id),
+                readState = { displayManager.getDisplay(id)?.takeIf { it.isValid }?.state },
+                cleanup = { cleanupDisplayStateOnly(id) },
+            ) { state ->
+                if (detailed) {
+                    val surfaceValid = synchronized(displays) { displays[id]?.surface?.isValid == true }
+                    val group = displayGroupByDisplay[id] ?: DEFAULT_DISPLAY_GROUP
+                    val paused = if (displayPausedBySystem[id] == true) 1 else 0
+                    val pkg = lastTopPkgByDisplay[id].orEmpty()
+                    return@displayHealthReply "OK:alive=1;state=$state;group=$group;paused=$paused;surf=${if (surfaceValid) 1 else 0};pkg=$pkg"
+                }
+                val spec = displaySpecsByDisplay[id]
+                val rot = getDisplayRotation(id)
+                val sideways = rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
+                val baseW = spec?.first ?: 0
+                val baseH = spec?.second ?: 0
+                val logicalW = if (sideways) baseH else baseW
+                val logicalH = if (sideways) baseW else baseH
+                val topPkg = lastTopPkgByDisplay[id].orEmpty().ifBlank {
+                    runCatching { topPackageOnDisplay(id) }.getOrDefault("")
+                }
+                "ALIVE:$logicalW:$logicalH:$rot:$state:$topPkg"
             }
-            val spec = displaySpecsByDisplay[id]
-            val rot = getDisplayRotation(id)
-            val sideways = rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
-            val baseW = spec?.first ?: 0
-            val baseH = spec?.second ?: 0
-            val logicalW = if (sideways) baseH else baseW
-            val logicalH = if (sideways) baseW else baseH
-            val state = dmDisp?.state ?: Display.STATE_OFF
-            val topPkg = lastTopPkgByDisplay[id].orEmpty().ifBlank {
-                runCatching { topPackageOnDisplay(id) }.getOrDefault("")
-            }
-            return "ALIVE:$logicalW:$logicalH:$rot:$state:$topPkg"
-        }
-        if (clean.startsWith(INTERNAL_DISPLAY_HEALTH_DETAIL_CMD_PREFIX)) {
-            val id = clean.removePrefix(INTERNAL_DISPLAY_HEALTH_DETAIL_CMD_PREFIX).trim().toIntOrNull()
-                ?: return "ERR:1:invalid_display"
-            val owned = ownDisplay(id)
-            val dmDisp = runCatching { displayManager.getDisplay(id) }.getOrNull()
-            val vdSurfValid = synchronized(displays) { runCatching { displays[id]?.surface?.isValid == true }.getOrDefault(false) }
-            val valid = owned && dmDisp != null && dmDisp.isValid
-            if (owned && !valid) {
-                cleanupDisplayStateOnly(id)
-            }
-            val state = dmDisp?.state ?: Display.STATE_OFF
-            val group = displayGroupByDisplay[id] ?: DEFAULT_DISPLAY_GROUP
-            val paused = if (displayPausedBySystem[id] == true) 1 else 0
-            val pkg = if (valid) lastTopPkgByDisplay[id].orEmpty() else ""
-            return "OK:alive=${if (valid) 1 else 0};state=$state;group=$group;paused=$paused;surf=${if (vdSurfValid) 1 else 0};pkg=$pkg"
         }
         if (clean.startsWith(INTERNAL_DISPLAY_WAKE_CMD_PREFIX)) {
             val id = clean.removePrefix(INTERNAL_DISPLAY_WAKE_CMD_PREFIX).trim().toIntOrNull()
@@ -4530,6 +4519,25 @@ class SolBgShellService(
         private const val USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS = 1
         private const val WAKE_REASON_APPLICATION = 2
         private const val DEFAULT_DISPLAY_GROUP = 0
+
+        /** Both generations of clients treat an ERR without an alive field as inconclusive. */
+        internal inline fun displayHealthReply(
+            detailed: Boolean, owned: Boolean, readState: () -> Int?, cleanup: () -> Unit,
+            live: (Int) -> String,
+        ): String {
+            if (owned) {
+                try {
+                    val state = readState()
+                    if (state != null) return live(state)
+                } catch (_: Exception) {
+                    return "ERR:1:display_probe_unavailable"
+                }
+                cleanup()
+            }
+            return if (detailed) "OK:alive=0;state=${Display.STATE_OFF};group=$DEFAULT_DISPLAY_GROUP;paused=0;surf=0;pkg="
+            else "DEAD"
+        }
+
         private const val WINDOWING_MODE_FULLSCREEN = 1
         internal const val DISPLAY_IME_POLICY_HIDE = 2
         internal const val DISPLAY0_USER_INPUT_GRACE_MS = 3_000L
@@ -4692,38 +4700,33 @@ class SolBgShellService(
                 )
             }
 
-        /**
-         * Pure parser for `dumpsys activity activities` across Android 11–16 & all OEM ROMs
-         * (`topResumedActivity=`, `mResumedActivity:`, `ResumedActivity:`).
-         * Returns `(foundDisplaySection, topPackageOrNull)`.
-         */
+        /** Only activity records in this display's section may identify its foreground app. */
         internal fun parseTopPackageFromDumpsys(output: String, displayId: Int): Pair<Boolean, String?> {
-            var foundSection = false
-            var onTargetDisplay = false
-            val headerPrefixSpace = "Display #$displayId "
-            val headerPrefixColon = "Display #$displayId:"
-            val headerSuffix = "Display #$displayId"
+            val header = "Display #$displayId"
+            var inSection = false
+            var activityList = false
             for (line in output.lineSequence()) {
-                if (line.contains("Display #")) {
-                    val trimmed = line.trimEnd()
-                    onTargetDisplay = line.contains(headerPrefixSpace) ||
-                        line.contains(headerPrefixColon) ||
-                        trimmed.endsWith(headerSuffix)
-                    if (onTargetDisplay) foundSection = true
+                val row = line.trimStart()
+                if (row.startsWith("Display #")) {
+                    if (inSection) break
+                    if (row.startsWith(header) && (row.length == header.length ||
+                            row[header.length] == ':' || row[header.length].isWhitespace())) {
+                        inSection = true
+                        activityList = row.contains("(activities from top to bottom)")
+                    }
                     continue
                 }
-                if (onTargetDisplay && (
-                        line.contains("topResumedActivity=") ||
-                            line.contains("mResumedActivity:") ||
-                            line.contains("ResumedActivity:") ||
-                            line.contains("Resumed:")
-                    )
-                ) {
-                    val m = DUMPSYS_COMPONENT_REGEX.find(line)
-                    if (m != null) return true to m.groupValues[1]
+                if (!inSection) continue
+                if (row.startsWith("ActivityTaskSupervisor") || row.startsWith("RootWindowContainer")) break
+                // Android 17 appends the globally focused activity after the final display,
+                // even if that display is empty. Older short headers use this field locally.
+                if (activityList && row.startsWith("ResumedActivity:") && line.length - row.length <= 2) break
+                if (row.startsWith("topResumedActivity=") || row.startsWith("mResumedActivity:") ||
+                    row.startsWith("ResumedActivity:") || row.startsWith("Resumed:")) {
+                    DUMPSYS_COMPONENT_REGEX.find(row)?.let { return true to it.groupValues[1] }
                 }
             }
-            return foundSection to null
+            return inSection to null
         }
 
         private fun isHyperOsShellDevice(): Boolean {

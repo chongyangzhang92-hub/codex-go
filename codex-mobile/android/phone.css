@@ -258,16 +258,17 @@ html[data-phone-client][data-theme="dark"] {
   width:36px;height:36px;border-radius:50%;background:var(--phone-fg);color:var(--phone-bg,Canvas);
   margin-inline-end:4px;transition:background .16s;
 }
-#codex-chat-voice[aria-pressed=true] {background:#097c66;color:#fff}
+#codex-chat-voice[aria-pressed=true] {position:relative;background:#193451;color:#fff;overflow:hidden}
+#codex-chat-voice[aria-pressed=true]:has(canvas) > svg,
+#codex-chat-voice[aria-pressed=true]:has([data-fallback]) > svg {visibility:hidden}
 #codex-chat-voice:focus-visible,#codex-phone-voice:focus-visible {outline:2px solid var(--phone-blue);outline-offset:2px}
 @media (max-width:380px) {
   #codex-chat-voice,#codex-phone-voice {width:32px;height:34px;margin-inline-end:1px}
 }
 :root {--phone-orb-blue:#339cff}
 #codex-chat-voice-orb {
-  position:fixed;inset:clamp(66px,12dvh,112px) 0 auto;margin:auto;
-  width:clamp(94px,33vw,158px);aspect-ratio:1;pointer-events:none;
-  z-index:2147483000;contain:layout paint;
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:145%;aspect-ratio:1;pointer-events:none;contain:layout paint;
 }
 #codex-chat-voice-orb canvas {width:100%;height:100%;display:block}
 #codex-chat-voice-orb[data-fallback]::before {

@@ -65,9 +65,7 @@ class SolBgHelperHub(context: Context) {
             return null
         } catch (t: Throwable) {
             Log.w(TAG, "runShellCommand failed: ${t.message}")
-            if (!runCatching { sh.ping() }.getOrDefault(false)) {
-                clearShellIfSame(sh)
-            }
+            if (!sh.asBinder().isBinderAlive) clearShellIfSame(sh)
             return null
         } ?: return null
         return when {
@@ -85,10 +83,17 @@ class SolBgHelperHub(context: Context) {
 
     fun ping(): Boolean {
         val sh = _shell.value ?: return false
-        val alive = runCatching { sh.ping() }.getOrDefault(false)
-        if (!alive) {
+        // Only death of this specific Binder invalidates the verified handoff. A failed IPC
+        // still fails this operation, but it must not tear down all running displays.
+        val alive = try {
+            sh.ping()
+        } catch (_: android.os.DeadObjectException) {
             clearShellIfSame(sh)
+            return false
+        } catch (_: Exception) {
+            false
         }
+        if (!alive && !sh.asBinder().isBinderAlive) clearShellIfSame(sh)
         return alive && _shell.value === sh && _connected.value
     }
 

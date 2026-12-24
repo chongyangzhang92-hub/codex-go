@@ -26,6 +26,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
     },
     attributes:{},
     setAttribute(key:string,value:string){this.attributes[key]=value},
+    removeAttribute(key:string){delete this.attributes[key]},
     getAttribute(key:string){return this.attributes[key]??null},
     toggleAttribute(){},insertAdjacentHTML(){},
     closest(){return null},contains(){return false},matches(){return false},hasAttribute(){return false},
@@ -62,10 +63,11 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
   const heroRows:any[]=[];
   let guide:any,logo:any,homeFeed:any;
   const meta={content:"width=device-width, initial-scale=1.0"};
+  const created:any[]=[];
   const document={
     ...events(),body:element(),documentElement:root,activeElement:editor,hidden:false,
     getElementById:(id:string)=>id==="app-shell-sidebar"?sidebar:mounted&&id==="settings-search"?search:null,
-    createElement:element,querySelector:(s:string)=>s==='meta[name="viewport"]'?meta:s.endsWith("[data-solnext-home-guide]")?guide:
+    createElement:()=>{const el=element();created.push(el);return el},querySelector:(s:string)=>s==='meta[name="viewport"]'?meta:s.endsWith("[data-solnext-home-guide]")?guide:
       s.endsWith('[data-testid="home-icon"][aria-hidden="true"]')?logo:
       s==="[data-home-feed-composer]"?homeFeed:null,
     querySelectorAll:(s:string)=>s===composerSelector?[composer]:!layer.matches(s)?[]:
@@ -86,13 +88,15 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
   const window:any={...events(),visualViewport:viewport,solnextBrowser:{connect(fn:Function){forward=fn}}};
   window.top=window;
   runInNewContext(source,{
-    window,document,location,innerWidth:400,innerHeight:800,
+    window,document,location,innerWidth:400,innerHeight:800,AbortController,Node:{DOCUMENT_POSITION_FOLLOWING:4},
     JSON:{parse:JSON.parse,stringify(value:any){
       const raw=JSON.stringify(value);
       if(value?.type==="layout")encodedLayouts.push(raw);
       return raw;
     }},
     getComputedStyle:()=>({visibility:"visible"}),clearTimeout,setTimeout,crypto,
+    MessageEvent:class{constructor(type:string,options:object){Object.assign(this,{type},options)}},
+    setInterval,clearInterval,
     ...(clock?{setTimeout:clock.setTimeout,clearTimeout:clock.clearTimeout,performance:{now:clock.now}}:{}),
     getSelection:()=>({removeAllRanges(){},addRange(){}}),
     requestAnimationFrame:(fn:Function)=>frames.push(fn),
@@ -124,7 +128,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
     return flush();
   }
   return {
-    attrs,observed,composer,editor,header,bar,frames,frame,document,viewport,window,messages,flush,
+    created,attrs,observed,composer,editor,header,bar,frames,frame,document,viewport,window,messages,flush,
     location,encodedLayouts,wire,deleted,
     receive:(msg:any)=>{port.onmessage({data:JSON.stringify(msg)});return flush()},
     mutate:(records:object[])=>mutation(records),editorChanged:()=>changed([]),
@@ -885,4 +889,194 @@ test("tapping or focusing the composer editor emits composer-focus while buttons
   t+=150;
   f.document.emit("focusin",{target:f.editor});
   expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(2);
+});
+
+
+// Drive the renderer from the same port, composer and desktop lifecycle as Android.
+function voiceTurn(path="/thread/alpha"){
+  let time=0, seq=0, clicks=0;
+  const timers=new Map<number,{run:Function,due:number}>();
+  const f=fixture({now:()=>time,clearTimeout:(id:number)=>timers.delete(id),
+    setTimeout(run:Function,ms:number){timers.set(++seq,{run,due:time+ms});return seq}});
+  const node=()=>f.document.createElement();
+  const users:any[]=[], button=node(), stop=node();
+  button.ariaLabel="Send";
+  button.click=()=>{clicks++;f.editor.innerText=""};
+  stop.ariaLabel="Stop";
+  stop.isConnected=false;
+  f.composer.querySelectorAll=(s:string)=>s.includes("trailing-controls")?[button]:s.includes("stop-button")?[stop]:[];
+  const all=f.document.querySelectorAll;
+  f.document.querySelectorAll=(s:string)=>s==="[data-user-message-bubble]"?users:all(s);
+  f.window.codexAppendDraft=(text:string)=>{f.editor.innerText=text;return true};
+  Object.assign(f.location,{pathname:path,origin:"https://local.test"});
+  f.state({chatVoice:true});
+  function advance(ms:number){
+    const until=time+ms;
+    for(;;){
+      const entry=[...timers.entries()].sort((a,b)=>a[1].due-b[1].due)[0];
+      if(!entry || entry[1].due>until)break;
+      timers.delete(entry[0]);time=entry[1].due;entry[1].run();f.flush();
+    }
+    time=until;
+  }
+  function send(id:string,text="同一句话"){
+    f.receive({type:"chat-voice-send",id,text,path:f.location.pathname});
+  }
+  function event(method:string,id:string,status="completed",threadId="alpha",source=f.window){
+    f.window.emit("message",{origin:"https://local.test",source,
+      data:{type:"mcp-notification",hostId:"local",method,params:{threadId,turn:{id,status}}}});
+  }
+  function render(id:string,text:string,thread="alpha"){
+    const row=node(),user=node(),answer=node(),item=node();
+    users.push(user);
+    row.dataset.contentSearchTurnKey=id;
+    user.textContent="同一句话";
+    user.closest=(s:string)=>s==="[data-content-search-turn-key]"?row:null;
+    user.compareDocumentPosition=(v:any)=>v===answer?4:2;
+    row.querySelectorAll=(s:string)=>s==='[data-completed-response-item] [data-markdown-text-style="assistant-message"]'?[answer]:[];
+    item.dataset={completedResponseItem:"message-"+id,responseUpdateThread:thread,responseUpdateTurn:id};
+    answer.closest=(s:string)=>s==="[data-completed-response-item]"?item:null;
+    answer.textContent=text;
+    answer.cloneNode=()=>({textContent:answer.textContent,querySelectorAll:()=>[]});
+    return {item,answer};
+  }
+  return {f,send,event,render,advance,stop,clicks:()=>clicks,results:()=>f.messages.filter(m=>m.type==="chat-voice-result")};
+}
+
+test("voice draft insertion does not reopen the keyboard and always restores input mode",()=>{
+  for(const success of [true,false]){
+    const a=voiceTurn(),{editor,document,window}=a.f;
+    if(success)editor.setAttribute("inputmode","text");
+    a.advance(1400);
+    let mode="",blurs=0;
+    editor.blur=()=>{blurs++};
+    editor.closest=(s:string)=>s.includes("contenteditable")?editor:null;
+    window.codexAppendDraft=(text:string)=>{
+      mode=editor.getAttribute("inputmode");
+      editor.focus();
+      document.emit("focusin",{target:editor});
+      editor.innerText=text;
+      document.emit("input",{target:editor});
+      if(!success)throw Error("insertion cancelled");
+      return true;
+    };
+    a.send("speech");
+    expect(mode).toBe("none");
+    expect(editor.getAttribute("inputmode")).toBe(success?"text":null);
+    expect(blurs).toBeGreaterThan(0);
+    expect(a.f.messages.filter(m=>/^composer-(focus|typing)$/.test(m.type))).toHaveLength(0);
+    expect(a.clicks()).toBe(success?1:0);
+    if(!success){
+      expect(editor.innerText).toBe("同一句话");
+      expect(a.results()).toHaveLength(1);
+    }
+  }
+});
+
+test("desktop call controls allow voice switching without ignoring an active reply",()=>{
+  const f=fixture();
+  const control=f.document.createElement();
+  control.ariaLabel="Stop voice chat";
+  f.composer.querySelectorAll=()=>[control];
+  Object.assign(f.location,{origin:"https://local.test",pathname:"/thread/test123"});
+  f.window.navigator={mediaDevices:{getUserMedia:async()=>{throw Error("no capture")}}};
+  f.window.dispatchEvent=()=>true;
+  f.flush();
+  const button=f.created.find((el:any)=>el.id==="codex-chat-voice");
+  const click=()=>button.emit("click",{isTrusted:true,preventDefault(){},stopPropagation(){}});
+  const starts=()=>f.messages.filter(m=>m.type==="chat-voice-toggle").length;
+  click();
+  expect(starts()).toBe(0);
+  try {
+    f.receive({type:"official-voice-open",path:f.location.pathname,id:"desktop"});
+    control.dataset.testid="stop-button";
+    click();
+    expect(starts()).toBe(0);
+    delete control.dataset.testid;
+    click();
+    expect(starts()).toBe(1);
+  } finally { f.receive({type:"official-voice-close",id:"desktop"}) }
+});
+
+test("voice follows thread creation, waits for the local completed turn, and reads consecutive identical prompts once each",()=>{
+  const a=voiceTurn("/");
+  a.send("v1");
+  a.f.location.pathname="/thread/client-new-thread%3A00000000-0000-0000-0000-000000000000";
+  a.advance(350);
+  a.event("turn/started","one","inProgress");
+  a.f.location.pathname="/thread/alpha";
+  const {answer}=a.render("one","partial");
+  a.event("turn/completed","one","completed","other");
+  a.event("turn/completed","other");
+  a.event("turn/completed","one","completed","alpha",{});
+  a.advance(2200);
+  expect(a.results()).toEqual([]);
+  a.stop.isConnected=true;
+  a.event("turn/completed","one");
+  a.advance(1400);
+  expect(a.results()).toEqual([]);
+  answer.textContent="first";
+  a.stop.isConnected=false;
+  a.advance(1100);
+  expect(a.f.messages.filter(m=>m.type==="chat-voice-bound")).toEqual([{type:"chat-voice-bound",id:"v1",path:"/thread/alpha"}]);
+  a.send("v1");
+  a.send("v2");
+  a.send("v2");
+  a.event("turn/started","two","inProgress");
+  a.render("one","first");
+  a.advance(350);
+  const pending=a.render("optimistic-two","working");
+  a.advance(350);
+  pending.item.isConnected=false;
+  a.render("two","second");
+  a.event("turn/completed","two");
+  a.advance(1500);
+  expect(a.clicks()).toBe(2);
+  expect(a.results().map(({id,text})=>[id,text])).toEqual([["v1","first"],["v2","second"]]);
+});
+
+test("voice rejects an empty transcript, changed thread, interrupted reply or a completed item from another turn",()=>{
+  const empty=voiceTurn();
+  empty.send("empty","   ");
+  expect(empty.clicks()).toBe(0);
+  for(const mode of ["navigate","failed","interrupted","stale","foreign","cancel"]){
+    const a=voiceTurn();
+    a.send("v1");a.event("turn/started","one","inProgress");
+    a.render(mode==="stale"?"old":"one","do not read",mode==="foreign"?"other":"alpha");
+    a.advance(500);
+    if(mode==="navigate")a.f.location.pathname="/thread/other";
+    if(mode==="cancel")a.f.state({chatVoice:false});
+    a.event("turn/completed","one",["failed","interrupted"].includes(mode)?mode:"completed");
+    a.advance(12500);
+    expect(a.results().map(r=>r.text)).toEqual(mode==="cancel"?[]:[""]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("voice tap protects drafts, opens the current chat once, and can always end capture",()=>{
+  const f=fixture();
+  f.composer.querySelectorAll=()=>[];
+  f.flush();
+  const button=f.created.find((el:any)=>el.id==="codex-chat-voice");
+  const tap=(isTrusted=true)=>button.emit("click",{isTrusted,preventDefault(){},stopPropagation(){}});
+  const events=()=>f.messages.filter(m=>m.type.startsWith("chat-voice"));
+  tap(false);
+  f.editor.innerText="keep my draft";
+  tap();
+  expect(events()).toHaveLength(0);
+  expect(f.editor.innerText).toBe("keep my draft");
+  expect(f.document.body.children.at(-1).textContent).toContain("草稿");
+  f.editor.innerText="";
+  f.state({task:true});
+  tap();
+  expect(events()).toHaveLength(0);
+  f.state({task:false});
+  f.location.pathname="/thread/test123";
+  tap();
+  expect(events()).toEqual([{type:"chat-voice-toggle",path:"/thread/test123"}]);
+  f.state({chatVoice:true});
+  f.editor.innerText="new draft";
+  tap();
+  expect(events().at(-1)).toEqual({type:"chat-voice-end"});
+  expect(f.editor.innerText).toBe("new draft");
 });

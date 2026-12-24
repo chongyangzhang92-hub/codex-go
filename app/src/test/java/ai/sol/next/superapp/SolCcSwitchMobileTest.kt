@@ -13,6 +13,25 @@ class SolCcSwitchMobileTest {
     private val primary = ProviderProfile(id = "user", name = "Primary", kind = "custom",
         baseUrl = "https://first.test/v1", apiKey = "test-only", chatModel = "m1")
 
+    @Test fun probeOfOldProviderCannotPopulateNewAccountOrReplaceManualModel() {
+        val before = primary.copy(chatModel = "")
+        fun success(current: ProviderProfile) = SolCcSwitchStore.applyCatalogResult(
+            current, before, true, listOf("m1"), 17L, "balance")
+        assertNull(success(before.copy(baseUrl = "https://second.test/v1")))
+        assertNull(success(before.copy(apiKey = "another-fixture")))
+        assertNull(success(before.copy(protocol = "anthropic")))
+        val saved = success(before.copy(chatModel = "chosen", requestCount = 2))!!
+        assertEquals("chosen", saved.chatModel)
+        assertEquals(2L, saved.requestCount)
+        assertEquals(listOf("m1"), saved.cachedModels)
+        val failed = SolCcSwitchStore.applyCatalogResult(saved, saved, false, emptyList(), 8L, "")!!
+        assertEquals("degraded", failed.status)
+        assertNull(failed.lastTtftMs)
+        assertEquals("", failed.quotaLabel)
+        assertEquals("chosen", failed.chatModel)
+        assertEquals(listOf("m1"), failed.cachedModels)
+    }
+
     @Test fun mediaSuggestionsDoNotClaimSlotsWhenConfiguringAPreset() {
         val preset = SolCcSwitchStore.defaultProfiles().first { it.id == "preset_openai" }
         val blank = SolCcSwitchStore.mobileTemplate(preset)

@@ -8,21 +8,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationSpeechTest {
-    @Test fun singleTextProfileUsesLocalSpeechAndExplicitVoiceTakesPriority() {
+    @Test fun inheritedTextModelAllowsFreeAudioWithoutChangingChatOrExplicitVoice() {
         val chat = SolCcSwitchStore.ProviderProfile("chat", "Chat", "openai",
             baseUrl = "https://api.openai.com/v1", apiKey = "fixture", chatModel = "text-only")
         val state = SolCcSwitchStore.CcSwitchState(profiles = listOf(chat), activeChatProfileId = chat.id)
         val shared = SolCcSwitchStore.conversationVoiceProfile(state)
         assertEquals("text-only", shared?.voiceModel)
         assertTrue(sharedTextVoice(state, shared))
+        val auto = SolRealtimeVoiceConfig()
+        assertTrue(offerSponsoredSpeech(auto, state, shared))
+        assertTrue(offerSponsoredSpeech(auto, state, null))
+        assertFalse(offerSponsoredSpeech(auto.copy(freeCloudVoiceEnabled = false), state, shared))
+        assertFalse(offerSponsoredSpeech(auto.copy(engineMode = SolVoiceEngineMode.LOCAL_ONLY), state, shared))
+        assertFalse(offerSponsoredSpeech(auto.copy(engineMode = SolVoiceEngineMode.CUSTOM_REALTIME_API), state, null))
         assertEquals("", chat.voiceModel)
         val audio = state.copy(profiles = listOf(chat.copy(chatModel = "gpt-realtime")))
         val realtime = SolCcSwitchStore.conversationVoiceProfile(audio)
         assertTrue(MobileRealtimeWire.supports(realtime))
         assertFalse(sharedTextVoice(audio, realtime))
+        assertFalse(offerSponsoredSpeech(auto, audio, realtime))
         val voice = chat.copy(id = "voice", voiceModel = "gpt-realtime")
         val separate = state.copy(profiles = listOf(chat, voice), activeVoiceProfileId = voice.id)
         assertEquals(voice, SolCcSwitchStore.conversationVoiceProfile(separate))
+        assertFalse(offerSponsoredSpeech(auto, separate, voice))
         val cleared = separate.copy(profiles = listOf(chat, voice.copy(voiceModel = "")))
         assertEquals("", SolCcSwitchStore.conversationVoiceProfile(cleared)?.voiceModel)
         assertEquals(chat, SolCcSwitchStore.resolveExplicitOrSingleAutoModule(cleared, "chat"))

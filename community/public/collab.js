@@ -2,6 +2,14 @@
 
 // Keep comparisons bounded on phones. Trim equal ends, then use LCS for small edits.
 function compareLines(before,after){
+  const rawBefore=before,rawAfter=after;
+  before=before.replace(/\r\n?/g,'\n');
+  after=after.replace(/\r\n?/g,'\n');
+  if(before===after){
+    const label=rawBefore===rawAfter?t('预览范围内的文本相同。','The previewed text is identical.'):
+      t('仅换行格式不同，文本内容相同。','Only line endings changed. The text is identical.');
+    return `<p class="pad hint">${label}</p>`;
+  }
   const a=before?before.split('\n'):[],b=after?after.split('\n'):[];
   let head=0,endA=a.length,endB=b.length;
   while(head<Math.min(endA,endB)&&a[head]===b[head])head++;
@@ -37,8 +45,8 @@ function reviewChanges(pr,ticket){
   changes.forEach((f,i)=>{
     const box=$('change-'+i),target=box.querySelector('.comparison');
     let loaded=false;
-    box.addEventListener('toggle',async()=>{
-      if(!box.open||loaded)return;
+    async function loadChange(){
+      if(!box.open||loaded||ticket!==epoch)return;
       loaded=true;
       target.textContent=t('正在对比…','Comparing…');
       const preview=id=>id?api('./api/files/'+id+'/preview'):{text:''};
@@ -50,8 +58,15 @@ function reviewChanges(pr,ticket){
         const more=a.truncated||b.truncated?`<p class="notice">${t('此差异基于文件开头的预览，请下载原件后核实完整变更。','Only the file prefixes were compared. Download both files to review all changes.')}</p>`:'';
         const link=(id,label)=>id?`<a href="./api/files/${id}" download>${icon('download')} ${label}</a>`:'';
         target.innerHTML=text+more+(f.readme?'':`<div class="section actions">${link(f.before,t('变更前','Before'))} ${link(f.after,t('变更后','After'))}</div>`);
-      }catch(e){loaded=false;target.textContent=message(e)}
-    });
+      }catch(e){
+        if(ticket!==epoch)return;
+        loaded=false;
+        target.innerHTML=`<div class="pad stack"><p role="alert">${esc(message(e))}</p>
+          <button id="retry-change-${i}">${t('重新比较','Retry comparison')}</button></div>`;
+        bind('retry-change-'+i,loadChange);
+      }
+    }
+    box.addEventListener('toggle',loadChange);
     if(i===0)box.open=true;
   });
 }
@@ -61,8 +76,12 @@ async function collaboration(r,tab,q,ticket){
   const link=(opts={})=>repoURL(r.id,tab,opts);
   const create=pulls?t('新建合并请求','New pull request'):t('新建议题','New issue');
   const next=state.user?link({new:1}):page('login',{next:link({new:1})});
-  const backLink=`<a href="${link()}">${icon('back')} ${labels[tab]}</a>`;
-  const number=q.get('number'),status=q.get('state')||'open';
+  const states=pulls?['open','merged','closed']:['open','closed'];
+  const offset=Math.max(0,Number.parseInt(q.get('offset'),10)||0);
+  const selected=states.includes(q.get('state'))?q.get('state'):'open';
+  const listQuery={state:selected,...(offset?{offset}:{})};
+  const backLink=`<a href="${link(listQuery)}">${icon('back')} ${labels[tab]}</a>`;
+  const number=q.get('number');
   const badge=entry=>`<span class="badge ${esc(entry.state)}">${icon(entry.state==='open'?pulls?'pull':'issue':'check')} ${labels[entry.state]}</span>`;
   const byline=entry=>`<a href="${page('latest',{author:entry.author})}">${esc(entry.author)}</a> · <time>${date(entry.created)}</time>`;
   if(q.has('new')){
@@ -92,9 +111,6 @@ async function collaboration(r,tab,q,ticket){
     return;
   }
   if(!number){
-    const states=pulls?['open','merged','closed']:['open','closed'];
-    const offset=Math.max(0,Number.parseInt(q.get('offset'),10)||0);
-    const selected=states.includes(status)?status:'open';
     const {items,more}=await api(endpoint+'?'+new URLSearchParams({state:selected,offset}));
     if(ticket!==epoch)return;
     const upstream=pulls&&r.parent?`<a class="button" href="${repoURL(r.parent.id,'pulls',{new:1})}">${icon('pull')} ${t('向上游提交','Contribute upstream')}</a>`:'';
@@ -103,7 +119,7 @@ async function collaboration(r,tab,q,ticket){
       <div class="actions">${upstream}<a class="button primary" href="${next}">${create}</a></div></div>
       <div class="box topics">${items.map(entry=>`<div class="topic row">
        <span class="${esc(entry.state)}">${icon(pulls?'pull':'issue')}</span>
-       <div><a href="${link({number:entry.number})}"><b>${esc(entry.title)}</b></a>
+       <div><a href="${link({number:entry.number,...listQuery})}"><b>${esc(entry.title)}</b></a>
        <div class="hint">#${entry.number} · ${byline(entry)}</div></div>
        <span class="hint">${icon('chat')} ${entry.comments}</span>
       </div>`).join('')||`<div class="empty">${icon(pulls?'pull':'issue')}<h3>${t('这里还没有内容','Nothing here yet')}</h3><p>${pulls?t('派生仓库可向上游提交文件和 README 变更。','Use a fork to propose changes to files and the README.'):t('提交建议、报告问题或讨论改进方案。','Share an idea, report a bug or discuss an improvement.')}</p></div>`}</div>
@@ -146,9 +162,42 @@ async function collaboration(r,tab,q,ticket){
     $('replies').insertAdjacentHTML('beforeend',batch.replies.map(comment).join(''));
     $('more-replies').hidden=!batch.replies.length||entry.replies.length>=batch.comments;
   });
+  const reply=$('reply')?.elements.body;
+  const version=$('merge')?.elements.version;
+  const track=()=>{dirty=Boolean(reply?.value||version?.value)};
+  reply?.addEventListener('input',track);
+  version?.addEventListener('input',track);
+  let updating=false;
   const update=async(action,data)=>{
-    await api(itemRoute+'/'+action,data);
-    if(ticket===epoch)await route(false);
+    if(updating)return;
+    updating=true;
+    const user=state.user?.id;
+    const controls=target.querySelectorAll('#reply button,#merge button');
+    controls.forEach(button=>button.disabled=true);
+    try{
+      await api(itemRoute+'/'+action,data);
+      if(ticket!==epoch)return;
+      // Preserve a pending reply across close/reopen or merge. A user can also
+      // keep typing after submitting a comment while waiting for the network.
+      const pending=action==='comments'&&reply.value===data.body?'':reply.value;
+      const tag=action==='merge'?'':version?.value;
+      dirty=false;
+      await route(false);
+      if(epoch!==ticket+1||state.user?.id!==user)return;
+      const box=$('reply')?.elements.body;
+      if(box&&pending){
+        box.value=pending;
+        dirty=true;
+      }
+      if(tag&&$('merge')){
+        $('merge').elements.version.value=tag;
+        dirty=true;
+      }
+      if(box)box.scrollIntoView({block:'nearest'});
+    }finally{
+      updating=false;
+      controls.forEach(button=>button.disabled=false);
+    }
   };
   bind('reply',()=>update('comments',Object.fromEntries(new FormData($('reply')))),'submit');
   bind('toggle-state',()=>update('state',{state:opened?'closed':'open'}));

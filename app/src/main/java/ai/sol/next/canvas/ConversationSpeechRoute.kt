@@ -28,13 +28,22 @@ internal fun speechPath(localOnly: Boolean, realtime: Boolean, asr: Boolean, spo
     else -> SpeechPath.DEVICE
 }
 
-// Keep the selected conversation model when local recognition and readout handle audio.
+// A single inherited text model defines the chat response, not the audio transport.
 internal fun sharedTextVoice(state: SolCcSwitchStore.CcSwitchState, profile: ProviderProfile?): Boolean {
     if (profile == null || profile.voiceModel.isBlank()) return false
     val sole = SolCcSwitchStore.singleAutoUniversalProfile(state) ?: return false
     return sole.id == profile.id && sole.voiceModel.isBlank() &&
         !MobileRealtimeWire.supports(profile) && DockVoiceRoute.from(profile) == null
 }
+
+internal fun offerSponsoredSpeech(
+    config: SolRealtimeVoiceConfig,
+    state: SolCcSwitchStore.CcSwitchState,
+    input: ProviderProfile?,
+): Boolean = config.engineMode == SolVoiceEngineMode.AUTO && config.useBuiltInFreeCloudVoice &&
+    (input?.voiceModel.isNullOrBlank() || sharedTextVoice(state, input))
+
+internal class SpeechServiceError(val status: Int) : IOException("Speech service HTTP $status")
 
 internal fun explicitConversationVoice(app: SolNextApp): ProviderProfile? {
     return SolCcSwitchStore.conversationVoiceProfile(app.ccSwitch.state.value)?.takeIf { it.voiceModel.isNotBlank() }
@@ -88,14 +97,15 @@ internal class SponsoredSpeech(private val app: SolNextApp) {
     private suspend fun fetch(request: Request, limit: Int, type: String) =
         suspendCancellableCoroutine<ByteArray> { continuation ->
             val call = http.newCall(request)
-            if (request.method == "GET") call.timeout().timeout(2200, TimeUnit.MILLISECONDS)
+            if (request.method == "GET") call.timeout().timeout(5000, TimeUnit.MILLISECONDS)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) { continuation.resumeWith(Result.failure(e)) }
                 override fun onResponse(call: Call, response: Response) {
                     continuation.resumeWith(runCatching {
                         response.use {
-                            require(it.isSuccessful && it.header("Content-Type").orEmpty().substringBefore(';') == type)
+                            if (!it.isSuccessful) throw SpeechServiceError(it.code)
+                            require(it.header("Content-Type").orEmpty().substringBefore(';') == type)
                             val source = checkNotNull(it.body).source()
                             require(!source.request(limit.toLong() + 1))
                             source.readByteArray()
@@ -107,6 +117,7 @@ internal class SponsoredSpeech(private val app: SolNextApp) {
 
     companion object {
         private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-            .retryOnConnectionFailure(false).callTimeout(22, TimeUnit.SECONDS).build()
+            .retryOnConnectionFailure(false).readTimeout(25, TimeUnit.SECONDS)
+            .callTimeout(32, TimeUnit.SECONDS).build()
     }
 }

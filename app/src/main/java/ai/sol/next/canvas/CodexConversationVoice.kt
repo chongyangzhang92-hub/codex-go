@@ -34,6 +34,7 @@ internal class CodexConversationVoice(
     private val valid: () -> Boolean,
     private val post: (JSONObject) -> Unit,
     private val english: Boolean,
+    private val offerRetry: (String) -> Unit,
 ) {
     enum class Phase { IDLE, PREPARE, LISTEN, WAIT, READ, DESKTOP }
     var phase by mutableStateOf(Phase.IDLE)
@@ -119,8 +120,8 @@ internal class CodexConversationVoice(
                 stop(tr("当前语音模型不支持实时转写，请更换模型", "Choose a supported realtime or transcription model."))
                 return@launch
             }
-            val sponsored = config.engineMode == SolVoiceEngineMode.AUTO && !realtime && !asr && input?.voiceModel.isNullOrBlank() &&
-                config.useBuiltInFreeCloudVoice && client.available()
+            val offered = offerSponsoredSpeech(config, app.ccSwitch.state.value, input)
+            val sponsored = offered && client.available()
             if (!ok()) { stop(); return@launch }
             route = speechPath(config.engineMode == SolVoiceEngineMode.LOCAL_ONLY, realtime, asr, sponsored)
             relay = client.takeIf { route == SpeechPath.SPONSORED }
@@ -128,6 +129,15 @@ internal class CodexConversationVoice(
                 val ready = withContext(Dispatchers.IO) { SolSenseVoiceModelManager.isReady(app) }
                 if (!ok()) { stop(); return@launch }
                 if (ready) engine = SolSenseVoiceOnDeviceEngine(app)
+                if (offered && !sponsored && !ready && !ai.sol.next.assist.SpokenRecognizer(app).localAvailable()) {
+                    if (app.auth.sessionToken().isBlank()) {
+                        stop(tr("请重新登录以使用免费语音", "Sign in again to use free speech."))
+                    } else {
+                        stop()
+                        offerRetry(target)
+                    }
+                    return@launch
+                }
             }
             listen()
         }
@@ -153,6 +163,11 @@ internal class CodexConversationVoice(
         val talk = MobileLiveTalk(app, profile, phoneApproved = true,
             valid = { id == token && phase == Phase.LISTEN && ok() },
             onInfo = { if (id == token && phase == Phase.LISTEN && !english) line = it.take(100) },
+            onMissedSpeech = {
+                if (id == token && phase == Phase.LISTEN && ok()) {
+                    line = tr("没听清，请再说一遍", "I didn’t catch that. Please speak again.")
+                }
+            },
             onText = { transcript ->
                 if (id == token && phase == Phase.LISTEN && ok()) {
                     phase = Phase.WAIT
@@ -278,18 +293,24 @@ internal fun ChatVoiceConsent(app: SolNextApp, english: Boolean, desktop: (() ->
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { SolSenseVoiceModelManager.refreshStatus(app) } }
     val local = config.engineMode == SolVoiceEngineMode.LOCAL_ONLY
     val custom = profile?.voiceModel?.trim().orEmpty()
+    val state by app.ccSwitch.state.collectAsState()
+    val sponsored = offerSponsoredSpeech(config, state, profile)
+    val shared = sharedTextVoice(state, profile)
     fun t(zh: String,en: String) = if (english) en else zh
     Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(t("说完即发到本对话，回复会读出声。文字模型保持不变。切换会话或离开应用会结束收音。","Each utterance sends a message to this chat. Replies are read aloud. The chat model stays the same. Leaving the chat ends listening."))
-        Text(when {
-            local -> t("仅用本地语音。转写的文字仍会发送给当前对话模型。", "On-device speech only. Transcripts still go to the chat model.")
-            sharedTextVoice(app.ccSwitch.state.value, profile) -> t("手机处理转写和朗读，对话使用共用模型。", "Speech runs on this device. The conversation uses the shared model.") + " " + custom
-            custom.isNotEmpty() -> t("所选语音服务会处理音频或回复文字。","Your selected voice service processes audio or reply text.") + " " + custom
-            config.useBuiltInFreeCloudVoice -> t("免费语音可用时，由 DeepSeek 识别你的录音并朗读回复。服务未连接时使用离线语音。", "When available, free DeepSeek speech receives recordings and reply text. Otherwise, on-device speech is used.")
-            else -> t("使用手机离线识别和朗读。","Using on-device recognition and speech.")
+        if (sponsored) {
+            Text(t("DeepSeek 免费语音", "Free DeepSeek speech"), style = MaterialTheme.typography.titleMedium)
+            Text(t("无需填写密钥或下载语音包。开始后，DeepSeek 会识别你的录音并朗读回复。识别和朗读费用由 codex go 承担。",
+                "No key or download required. DeepSeek processes your recordings and reads replies aloud. codex go covers recognition and readout."))
+        }
+        Text(t("说完会自动发送到当前 Codex 对话。回复使用当前模型，按原有方式计费。切换对话或离开应用即停止收音。",
+            "Each utterance is sent to this chat. Your current model and its usual billing apply to replies. Leaving the chat stops listening."))
+        if (!sponsored) Text(when {
+            local || shared || custom.isEmpty() -> t("手机在本地识别和朗读。", "Recognition and playback run on your device.")
+            else -> t("所选语音服务会处理录音或回复文字。", "Your selected voice service processes audio or reply text.") + " " + custom
         })
-        if (custom.isBlank()) {
+        if (custom.isBlank() || shared) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("仅本地语音","On-device voice only"), Modifier.weight(1f))
                 Switch(checked = local, onCheckedChange = { enabled ->
@@ -297,13 +318,21 @@ internal fun ChatVoiceConsent(app: SolNextApp, english: Boolean, desktop: (() ->
                 })
             }
         }
+        if (!local && !config.freeCloudVoiceEnabled && (custom.isBlank() || shared)) {
+            TextButton(onClick = { app.realtimeVoicePrefs.setFreeCloudVoiceEnabled(true) }) {
+                Text(t("启用 DeepSeek 免费语音", "Enable free DeepSeek speech"))
+            }
+        }
         when (val state = status) {
             SenseVoiceModelStatus.READY -> Text(t("SenseVoice 离线包已就绪","SenseVoice ready"))
             is SenseVoiceModelStatus.DOWNLOADING -> LinearProgressIndicator(progress = { state.progress }, Modifier.fillMaxWidth())
             SenseVoiceModelStatus.VERIFYING -> Text(t("正在校验语音包…","Verifying voice pack…"))
-            else -> TextButton(onClick = {
-                app.appScope.launch(Dispatchers.IO) { SolSenseVoiceModelManager.downloadModel(app) }
-            }) { Text(t("下载离线 SenseVoice · 约 239 MB","Get offline SenseVoice · 239 MB")) }
+            else -> Column {
+                if (state is SenseVoiceModelStatus.ERROR) Text(t("离线包下载失败，请检查网络与存储空间后重试。", "Download failed. Check your connection and free space, then retry."))
+                TextButton(onClick = {
+                    app.appScope.launch(Dispatchers.IO) { SolSenseVoiceModelManager.downloadModel(app) }
+                }) { Text(t("可选 · 下载离线语音包（约 239 MB）","Optional offline speech pack · 239 MB")) }
+            }
         }
         if (desktop != null && !local) {
             HorizontalDivider()

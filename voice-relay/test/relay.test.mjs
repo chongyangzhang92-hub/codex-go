@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createRelay } from '../server.mjs';
 
 const authURL='https://accounts.invalid/v1/auth/me';
-const providerURL='https://api.deepseek.com/audio/';
+const providerURL='https://api.deepseek.com/v1/tools/';
 const key=randomUUID();
 const userA='Bearer sol_sess_'+randomUUID();
 const userB='Bearer sol_sess_'+randomUUID();
@@ -36,8 +36,8 @@ async function fixture(t,overrides={},hooks={}){
     }
     provider.push({url,req});
     if(hooks.provider)return hooks.provider(url,req);
-    if(url===providerURL+'transcriptions')return Response.json({text:'mock response',extra:'private'});
-    if(url===providerURL+'speech')return sound();
+    if(url===providerURL+'asr')return Response.json({text:'mock response',extra:'private'});
+    if(url===providerURL+'tts')return sound();
     throw Error('unexpected mocked endpoint');
   }
   let server,base;
@@ -66,7 +66,7 @@ async function fixture(t,overrides={},hooks={}){
 }
 
 test('unconfigured, wrong URL or absent key keeps all POST calls closed',async t=>{
-  for(const option of [{VOICE_DEEPSEEK_API_KEY:''},{SOL_AUTH_ME_URL:''},{SOL_AUTH_ME_URL:'http://accounts.invalid/me'}]){
+  for(const option of [{VOICE_DEEPSEEK_API_KEY:''},{VOICE_DEEPSEEK_SPEAKER:'invalid'},{SOL_AUTH_ME_URL:''},{SOL_AUTH_ME_URL:'http://accounts.invalid/me'}]){
     const f=await fixture(t,option);
     assert.deepEqual(await (await f.call('status')).json(),{available:false});
     assert.equal((await f.call('asr',wav())).status,503);
@@ -92,12 +92,12 @@ test('bearer check is separate from ASR multipart and TTS JSON requests',async t
     assert.equal(req.method,'POST');
   }
   const form=f.provider[0].req.body;
-  assert.equal(f.provider[0].url,providerURL+'transcriptions');
-  assert.equal(form.get('model'),'deepseek-asr');
-  assert.equal(form.get('response_format'),'json');
+  assert.equal(f.provider[0].url,providerURL+'asr');
+  assert.deepEqual([...form.keys()],['file']);
+  assert.equal(form.get('file').type,'audio/wav');
   assert.deepEqual(Buffer.from(await form.get('file').arrayBuffer()),wav());
-  assert.equal(f.provider[1].url,providerURL+'speech');
-  assert.deepEqual(JSON.parse(f.provider[1].req.body),{model:'deepseek-tts',voice:'duan',input,response_format:'wav'});
+  assert.equal(f.provider[1].url,providerURL+'tts');
+  assert.deepEqual(JSON.parse(f.provider[1].req.body),{text:input,voice_id:'stella',format:'wav',filter_markdown:true});
   await f.restart();
   for(const name of await readdir(f.dir)){
     const data=await readFile(join(f.dir,name));
@@ -144,7 +144,7 @@ test('upstream failures do not leak secrets or echo provider data',async t=>{
   for(const provider of [()=>Response.json({error:key},{status:401}),()=>{throw Error(key)},()=>sound(Buffer.from(key)),()=>Response.json({foo:key})]){
     const f=await fixture(t,{},{provider});
     const res=await f.call('tts',{text:'example'});
-    assert.equal(res.status,502);
+    assert.ok([502,503].includes(res.status));
     assert.equal((await res.text()).includes(key),false);
   }
 });
@@ -155,4 +155,17 @@ test('per-user and global rate limits apply before costly calls',async t=>{
   assert.equal((await f.call('asr',wav(),userB)).status,200);
   assert.equal((await f.call('tts',{text:'a'},userB)).status,429);
   assert.equal(f.provider.length,2);
+});
+
+test('streamed WAV size sentinels are normalized before mobile playback',async t=>{
+  const streamed=wav();
+  streamed.writeUInt32LE(0xffffffff,4);
+  streamed.writeUInt32LE(0xffffffff,40);
+  const f=await fixture(t,{VOICE_DEEPSEEK_SPEAKER:'tide'},{provider:()=>sound(streamed)});
+  const res=await f.call('tts',{text:'Test'});
+  assert.equal(res.status,200);
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()),wav());
+  assert.equal(JSON.parse(f.provider[0].req.body).voice_id,'tide');
+  assert.equal((await f.call('chat',{text:'test'})).status,404);
+  assert.equal(f.provider.length,1);
 });

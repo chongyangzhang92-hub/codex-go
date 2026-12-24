@@ -97,7 +97,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * Unifies:
  *  - Multi-provider AES-256-GCM encrypted route management (New API / Sub2API / DeepSeek / OpenAI /
  *    Anthropic / Gemini / Qwen / OpenRouter / Ollama / LM Studio / LAN vLLM / Custom)
- *  - Routing modes (Failover / Direct / Aggregation), 1-tap LAN local-model discovery & parallel TTFT benchmark
+ *  - Routing modes (Failover / Direct / Aggregation), local-model discovery and parallel catalog checks
  *  - Per-modality slot routing (Chat / Image / Video) + `ccswitch://v1` deep-link & JSON import/export
  *  - Dedicated `jev-browser` System-1 typed-decision browser model configuration & live test trigger
  */
@@ -385,7 +385,7 @@ internal fun SolCcSwitchStudioSheet(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         scope.launch {
-                                            busyMessage = message("正在测试各配置的首字响应时间…", "Measuring time to first token…")
+                                            busyMessage = message("正在测试各配置的模型列表响应时间…", "Checking model list response times…")
                                             benchmarkReport = safeReport(app.ccSwitch.benchmarkAllConfigured())
                                             busyMessage = ""
                                             onToast(message("测速完成", "Speed test complete"))
@@ -1277,7 +1277,8 @@ private fun CcSwitchProviderCard(
                         .clip(CircleShape)
                         .background(
                             when {
-                                pv.isActiveChat -> Color(0xFF10B981)
+                                pv.status == "degraded" -> palette.red
+                                pv.status == "ok" && pv.lastTtftMs != null -> Color(0xFF10B981)
                                 pv.hasKey || pv.isLocal -> Color(0xFF3B82F6)
                                 else -> Color(0xFF94A3B8)
                             },
@@ -1289,7 +1290,9 @@ private fun CcSwitchProviderCard(
                     color = palette.ink,
                     modifier = Modifier.weight(1f),
                 )
-                if (pv.lastTtftMs != null) {
+                if (pv.status == "degraded") {
+                    Text(solTr("上次测试失败", "Last test failed"), style = SolType.Micro, color = palette.red)
+                } else if (pv.lastTtftMs != null) {
                     Surface(shape = CircleShape, color = palette.greenSoft) {
                         Text(
                             text = "${pv.lastTtftMs} ms",
@@ -1669,7 +1672,7 @@ private fun CcSwitchProfileEditorOverlay(
                         else -> solTr("API Key（本机私有服务可留空）", "API Key (optional for local)")
                     },
                     value = apiKey,
-                    onValueChange = { apiKey = it; saveErrorMsg = null; fetchStatusMsg = null },
+                    onValueChange = { apiKey = it; fetchedModels = emptyList(); saveErrorMsg = null; fetchStatusMsg = null },
                     placeholder = "sk-...",
                     secret = true,
                     palette = palette,

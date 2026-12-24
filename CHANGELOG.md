@@ -1,3 +1,17 @@
+## v0.3.8 (Build 1098) — 2026-12-24
+
+[Android ARM64 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1098)
+
+- 语音对话支持由 codex go 承担费用的 DeepSeek 识别和朗读。单个文字模型自动复用时也能使用。录音用于转写，回复文字用于合成，当前对话模型和计费方式保持不变。
+- 语音按钮会说明草稿、附件、任务模式或正在生成的回复对开启语音的影响。拒绝麦克风权限后可直接进入应用设置。
+- 关闭 Wi-Fi 或切到移动数据时保留正在运行的本机助手和虚拟屏。权限页分别显示网络、系统无线调试与助手状态。助手退出后，已配对的设备在 Wi-Fi 和无线调试恢复时自动重连。服务启动慢时会逐步延长检查间隔，断网时暂停。
+- 虚拟屏预览缺少首帧时自动重试。连续语音对话按当前会话逐轮朗读，回到输入框时不再沿用旧版界面脚本。
+- 悬浮窗支持拖动吸边、键盘避让和小屏布局。收起后保留浮标，点「隐藏」则关闭。看屏提问失败可编辑重试，说「停止共享」可直接结束共享。
+- 虚拟屏的返回和接管按钮固定在底栏。助手短暂失联时保留屏幕绑定并暂停输入，避免把操作发到别的屏幕。
+- 切换模型或网络后忽略过期的状态查询。社区改进发布校验、同标签草稿恢复、版本比较、协作回复与聊天室重连。
+
+In automatic mode the voice button offers sponsored DeepSeek recognition and readout. Replies use your usual chat model and billing. A running local helper survives temporary network changes where Android permits. If the helper exits, reconnect Wi-Fi and enable Wireless debugging to resume with the saved pairing.
+
 ## v0.3.8 (Build 1097) — 2026-12-24
 
 [Android ARM64 下载与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1097) · [桌面布局与使用条件](docs/guides/desktop-on-android.zh-CN.md)

@@ -1,69 +1,83 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1097",
+  "tag": "v0.3.8-build.1098",
   "versionName": "0.3.8",
-  "versionCode": 1097,
-  "version_code": 1097,
-  "publishedAt": "2026-12-24T08:11:51Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1097",
-  "notes": "codex go · Android ARM64 · Build 1097\n\n• 只配置一个模型时，对话、智能体、视觉、语音、生图和视频共用该模型，手动选择优先。添加第二个模型时保留空白专项，删回一个后恢复。实际能力取决于模型和服务商。\n• 长对话可接着发“继续”。按发送大小精简旧截图和工具回执，保留原始会话。当前附件本身过大时会单独提示。\n• 延长长回复的等待时间，收到心跳时报告进度。区分额度、授权、限流、网络中断和输出上限，避免重复执行不确定的操作。\n• 手机工作区分块传输，每批最多 20 个文件、合计 2 GiB。短暂断线时按服务端确认的位置继续，切网时及时清理失效连接。\n• 全球社区支持仓库浏览、代码行链接、版本比较、Star、Fork、议题、合并请求和全球聊天室。仅聊天室新消息提醒默认关闭，可在聊天室单独开启。\n• 实时语音沿用当前 Codex 对话，可单独选择语音模型。Skydive 用于看屏，玩机助手介绍功能。\n• 侧栏可打开桌面布局、项目文件、命令面板、终端与 Git。扩展包空闲时按需更新。\n\nWith one configured profile, all six tasks share the model unless overridden. Adding another profile leaves unassigned slots empty. Returning to one restores sharing. Actual capabilities depend on your model. Open Global community in the sidebar to explore projects, review pull requests and join global chat. Chat notifications are opt-in. The mobile workspace accepts up to 2 GiB per batch with resumable chunks. Long conversations now trim older context for transmission. Active streams report progress. Voice uses the current chat. The desktop layout includes files, a terminal and Git.",
+  "versionCode": 1098,
+  "version_code": 1098,
+  "publishedAt": "2026-12-24T11:37:06Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1098",
+  "notes": "codex go · Android ARM64 · Build 1098\n\n• 在普通对话中点语音按钮，选择「开始对话」并允许麦克风。未单独指定语音模型时，自动模式可直接使用 DeepSeek 识别和朗读，无需下载或填写密钥。仅识别与朗读由 codex go 承担费用，受服务限额约束。回复仍用当前对话模型。可选择仅本地语音。\n• 关闭 Wi-Fi 后保留配对和仍在运行的本机助手。系统如停止无线调试且助手已退出，恢复 Wi-Fi 并打开无线调试后自动尝试重连。权限页分别显示网络、无线调试和助手状态。\n• 悬浮窗可拖动吸边并避开键盘。收起保留浮标，隐藏会关闭浮标。看屏提问失败保留原问题，可说「停止共享」直接结束共享。选择仅本地语音后，悬浮窗听写和朗读也遵循此设置。\n• 虚拟屏自动补取首帧，接管和返回按钮固定在底栏。助手短暂失联时暂停输入并保留原屏，重连按间隔退避。\n• 切换网络时等连接可用再刷新模型状态，忽略旧配置返回的结果。社区修复草稿恢复、版本对比、发布校验、聊天室后台未读与断网重连。聊天室新消息通知默认关闭，其他通知选项不变。\n\nIn a regular chat, tap Talk with Codex and allow microphone access. Automatic mode offers free DeepSeek recognition and readout within service limits. Chat responses retain your usual model and billing. Wi-Fi loss preserves pairing and any active local helper. If Android stops both, reconnect Wi-Fi and enable Wireless debugging to resume. Community drafts, version comparisons, chat recovery and model status refreshes have been improved. The floating panel now follows the local-only speech setting, moves above the keyboard and keeps failed questions for editing. Virtual screens retry missing frames and keep controls in place. Hidden chat tabs keep new messages unread.",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1097",
-  "name": "codex go 0.3.8 · 单模型六项用途、全球社区与网关更新 · Build 1097",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1097",
-  "published_at": "2026-12-24T08:11:51Z",
+  "tag_name": "v0.3.8-build.1098",
+  "name": "codex go 0.3.8 · 免费语音、悬浮窗与切网恢复 · Build 1098",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1098",
+  "published_at": "2026-12-24T11:37:06Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1097-arm64.apk",
-      "size": 587456120,
-      "digest": "sha256:86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-      "sha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1098-arm64.apk",
+      "size": 587529848,
+      "digest": "sha256:f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
+      "sha256": "f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1098-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk",
-  "arm64SizeBytes": 587456120,
-  "arm64Sha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-  "body": "## codex go 0.3.8 · Build 1097\n\ncodex go · Android ARM64 · Build 1097\n\n• 只配置一个模型时，对话、智能体、视觉、语音、生图和视频共用该模型，手动选择优先。添加第二个模型时保留空白专项，删回一个后恢复。实际能力取决于模型和服务商。\n• 长对话可接着发“继续”。按发送大小精简旧截图和工具回执，保留原始会话。当前附件本身过大时会单独提示。\n• 延长长回复的等待时间，收到心跳时报告进度。区分额度、授权、限流、网络中断和输出上限，避免重复执行不确定的操作。\n• 手机工作区分块传输，每批最多 20 个文件、合计 2 GiB。短暂断线时按服务端确认的位置继续，切网时及时清理失效连接。\n• 全球社区支持仓库浏览、代码行链接、版本比较、Star、Fork、议题、合并请求和全球聊天室。仅聊天室新消息提醒默认关闭，可在聊天室单独开启。\n• 实时语音沿用当前 Codex 对话，可单独选择语音模型。Skydive 用于看屏，玩机助手介绍功能。\n• 侧栏可打开桌面布局、项目文件、命令面板、终端与 Git。扩展包空闲时按需更新。\n\nWith one configured profile, all six tasks share the model unless overridden. Adding another profile leaves unassigned slots empty. Returning to one restores sharing. Actual capabilities depend on your model. Open Global community in the sidebar to explore projects, review pull requests and join global chat. Chat notifications are opt-in. The mobile workspace accepts up to 2 GiB per batch with resumable chunks. Long conversations now trim older context for transmission. Active streams report progress. Voice uses the current chat. The desktop layout includes files, a terminal and Git.\n\n**使用说明** 请在原对话核对已保存的文件和上一步进度，再发送“继续”。如果第三方服务实际断开了连接，客户端会保留已收到的内容并提示检查进度。自动重连仅限确认请求尚未发出的情况。\n\n**Availability** Voice and desktop features depend on the configured provider, device, system permissions and installed tools. Community publishing uses a separate account. Chat alerts require an open community page and browser permission. No shared API key is included. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1097` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1097-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk) · 587,456,120 bytes\n- SHA-256 `86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8`\n- Direct updates from Builds 1094, 1093, 1086 and 1085. The 1094 patch is 36.9 MiB. Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download. Older demonstrations retain their original version labels.\n",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/Sol-Next-v0.3.8-build.1097-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1098-arm64.apk",
+  "arm64SizeBytes": 587529848,
+  "arm64Sha256": "f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
+  "body": "## codex go 0.3.8 · Build 1098\n\ncodex go · Android ARM64 · Build 1098\n\n• 在普通对话中点语音按钮，选择「开始对话」并允许麦克风。未单独指定语音模型时，自动模式可直接使用 DeepSeek 识别和朗读，无需下载或填写密钥。仅识别与朗读由 codex go 承担费用，受服务限额约束。回复仍用当前对话模型。可选择仅本地语音。\n• 关闭 Wi-Fi 后保留配对和仍在运行的本机助手。系统如停止无线调试且助手已退出，恢复 Wi-Fi 并打开无线调试后自动尝试重连。权限页分别显示网络、无线调试和助手状态。\n• 悬浮窗可拖动吸边并避开键盘。收起保留浮标，隐藏会关闭浮标。看屏提问失败保留原问题，可说「停止共享」直接结束共享。选择仅本地语音后，悬浮窗听写和朗读也遵循此设置。\n• 虚拟屏自动补取首帧，接管和返回按钮固定在底栏。助手短暂失联时暂停输入并保留原屏，重连按间隔退避。\n• 切换网络时等连接可用再刷新模型状态，忽略旧配置返回的结果。社区修复草稿恢复、版本对比、发布校验、聊天室后台未读与断网重连。聊天室新消息通知默认关闭，其他通知选项不变。\n\nIn a regular chat, tap Talk with Codex and allow microphone access. Automatic mode offers free DeepSeek recognition and readout within service limits. Chat responses retain your usual model and billing. Wi-Fi loss preserves pairing and any active local helper. If Android stops both, reconnect Wi-Fi and enable Wireless debugging to resume. Community drafts, version comparisons, chat recovery and model status refreshes have been improved. The floating panel now follows the local-only speech setting, moves above the keyboard and keeps failed questions for editing. Virtual screens retry missing frames and keep controls in place. Hidden chat tabs keep new messages unread.\n\n**Availability** Voice and desktop features depend on the configured provider, device, system permissions and installed tools. Community publishing uses a separate account. Chat alerts require an open community page and browser permission. No shared API key is included. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1098` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1098-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1098-arm64.apk) · 587,529,848 bytes\n- SHA-256 `f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e`\n- Direct updates from Builds 1097, 1096, 1094, 1093, 1086 and 1085. The 1097 patch is 28.6 MiB. Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download. Older demonstrations retain their original version labels.\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/Sol-Next-v0.3.8-build.1098-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1097.sidx",
-      "size": 1650588,
-      "sha256": "54df0808b07bcc2e65f7b026c6ba0a4fae69811646dc4fe39d6c63bd8da154ea"
+      "name": "arm64-1098.sidx",
+      "size": 1652068,
+      "sha256": "37fb7d616642e67cf3c7d57a54bda2aee175cc61c65443624691afc01f5bafc5"
     },
     "from": [
       {
+        "versionCode": 1097,
+        "baseSha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
+        "name": "arm64-1097-1098.snd.gz",
+        "size": 29949324,
+        "sha256": "59624fd376b141c295e2421912678be5850730e57f37f9e0b592f59b78a92c17"
+      },
+      {
+        "versionCode": 1096,
+        "baseSha256": "593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
+        "name": "arm64-1096-1098.snd.gz",
+        "size": 29985168,
+        "sha256": "ae28ffaa8b53e247715a2692e191af85266c9b0410a442145d49a914c9cef7d5"
+      },
+      {
         "versionCode": 1094,
         "baseSha256": "8b8d8cc119dcec5f0bc904d4bcc177a0091e8bd79317753437ac03c1a85225cf",
-        "name": "arm64-1094-1097.snd.gz",
-        "size": 38677722,
-        "sha256": "86bcbbd0fc5e951f5e9792a5d818fc1009616491d05ce6c4d602254732b62613"
+        "name": "arm64-1094-1098.snd.gz",
+        "size": 38719669,
+        "sha256": "069eb224964a14f6ba29ecccd7dc6c18a2c6c640843ff54e71cd801f9857f953"
       },
       {
         "versionCode": 1093,
         "baseSha256": "8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19",
-        "name": "arm64-1093-1097.snd.gz",
-        "size": 377756701,
-        "sha256": "3c17908730cb2e8726e77d6330d35c534029575e71da13463fc4a08d1269ff72"
+        "name": "arm64-1093-1098.snd.gz",
+        "size": 377756067,
+        "sha256": "3c7b78356b8238078b1754a62b3c6bc92eac7af219ee53ea272020f48bee9570"
       },
       {
         "versionCode": 1086,
         "baseSha256": "dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0",
-        "name": "arm64-1086-1097.snd.gz",
-        "size": 383350792,
-        "sha256": "440cab9af2f196da7f562731a8493a0e9ce92a33e2e3bccebe665af1e217f2be"
+        "name": "arm64-1086-1098.snd.gz",
+        "size": 383305472,
+        "sha256": "f5571e71d2d8fddeefd9e6fe7de27182c8697cdeb138751537b536d0cf4a64cc"
       },
       {
         "versionCode": 1085,
         "baseSha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
-        "name": "arm64-1085-1097.snd.gz",
-        "size": 393009115,
-        "sha256": "85e8eb755601091182f81e09217b3fc12e080ad0c907093b4aa38fe982ef65da"
+        "name": "arm64-1085-1098.snd.gz",
+        "size": 393137334,
+        "sha256": "6fefc0b1c73cb501b44d469facec21aac88a66cadc1e40ba025bc1da177a39db"
       }
     ]
   },

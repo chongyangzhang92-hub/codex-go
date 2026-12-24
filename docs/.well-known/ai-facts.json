@@ -6,10 +6,10 @@
   "identity": "codex go is independently published. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged.",
   "version": "0.3.8",
   "softwareVersion": "0.3.8",
-  "versionCode": 1097,
-  "releaseStage": "v0.3.8 Official Release (Build 1097)",
+  "versionCode": 1098,
+  "releaseStage": "v0.3.8 Official Release (Build 1098)",
   "applicationCategory": "ProductivityApplication",
-  "description": "codex go Build 1097 adds automatic model sharing across six tasks, global chat and project collaboration, resumable file transfers and more reliable long conversations on Android.",
+  "description": "codex go Build 1098 supports free DeepSeek speech input and readout, local helper continuity during Wi-Fi changes, and improvements to community drafts and chat.",
   "minSdk": 29,
   "operatingSystem": [
     "Android 10",
@@ -28,13 +28,13 @@
     "iOS",
     "HarmonyOS"
   ],
-  "releaseNotes": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1097",
+  "releaseNotes": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1098",
   "privacyPolicy": "https://solnext.app/privacy.html",
   "obtainiumConfig": "https://solnext.app/obtainium/codex-go.json",
   "downloadUrl": [
     "https://dl.solnext.app/fast/",
-    "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk",
-    "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/Sol-Next-v0.3.8-build.1097-arm64.apk",
+    "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1098-arm64.apk",
+    "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/Sol-Next-v0.3.8-build.1098-arm64.apk",
     "https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa",
     "https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk"
   ],
@@ -96,19 +96,19 @@
   "apk": {
     "package": "ai.sol.next",
     "versionName": "0.3.8",
-    "versionCode": 1097,
+    "versionCode": 1098,
     "minSdk": 29,
     "signingCertAlias": "solnova",
     "signingCertRotation": "v3/v3.1 rotated",
     "signingCertSha256": "0537c3cdb0bc1b41eb0e32dc047dac8d1e50531eef0d6e0a164c739f701e19a4",
     "arm64": {
-      "versionCode": 1097,
-      "file": "Sol-Next-v0.3.8-build.1097-arm64.apk",
-      "url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk",
+      "versionCode": 1098,
+      "file": "Sol-Next-v0.3.8-build.1098-arm64.apk",
+      "url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1098-arm64.apk",
       "checksums": "https://dl.solnext.app/SHA256SUMS.txt",
-      "sha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-      "bytes": 587456120,
-      "githubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/Sol-Next-v0.3.8-build.1097-arm64.apk",
+      "sha256": "f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
+      "bytes": 587529848,
+      "githubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/Sol-Next-v0.3.8-build.1098-arm64.apk",
       "fastUrl": "https://dl.solnext.app/fast/",
       "automaticUpdates": true
     },
@@ -133,13 +133,13 @@
         "file": "sol-bridge-darwin-arm64",
         "platform": "macOS Apple Silicon",
         "sha256": "059650388b85a24e2e7d31f97f13b47a35fa238a88044b6c6d27ad43dd3bacb3",
-        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/sol-bridge-darwin-arm64"
+        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/sol-bridge-darwin-arm64"
       },
       "linux_x86_64": {
         "file": "sol-bridge-linux-x86_64",
         "platform": "Linux x86_64",
         "sha256": "00de08a706e9ce1e20666b14cc1273fecd5262c39c907f35a14454d8e04ad824",
-        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/sol-bridge-linux-x86_64"
+        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/sol-bridge-linux-x86_64"
       }
     }
   },
@@ -273,7 +273,7 @@
     "恢复「对话 | 任务」一键切换与单屏默认执行（按需开启最多四块虚拟屏），历史旧屏表自动折叠省约 55% 输入 Token，确保任务总结报告必出并归档至 /recall。",
     "支持 /hub 插件预览、/handoff 跨应用交接、/assist 17 项个人助手工具与升级后自动完整权限巡检。"
   ],
-  "descriptionZh": "codex go Build 1097 支持单模型自动复用六项用途、全球聊天室、仓库协作、分块文件传输和桌面布局，改善长对话续写与流式回复。",
+  "descriptionZh": "codex go Build 1098 支持 DeepSeek 免费语音识别与朗读，改善 Wi-Fi 切换时的本机助手连接、社区草稿与聊天室体验。",
   "dateModified": "2026-12-23",
   "discussionUrl": "https://github.com/chongyangzhang92-hub/codex-go/discussions/19",
   "sourceScope": "Public Android, Kotlin core, Rust, mobile workspace, iOS and HarmonyOS sources. Release signing material and separately licensed runtime assets are excluded.",
@@ -341,21 +341,21 @@
       "bytes": 338699,
       "sha256": "15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38",
       "url": "https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa",
-      "githubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/CodexGo-v0.3.8-build.1085-iOS.ipa",
+      "githubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1098/CodexGo-v0.3.8-build.1085-iOS.ipa",
       "installGuide": "https://github.com/chongyangzhang92-hub/codex-go/blob/main/ios/README.md"
     },
     "harmonyos": {
       "version": "0.3.8",
       "build": 1085,
-      "harmonyos234": "Download and install Sol-Next-v0.3.8-build.1097-arm64.apk directly.",
-      "harmonyosNext5": "Open harmonyos/ (ArkTS Stage Model API 12+) in DevEco Studio 5.0+ with Automatic Signing to build/install .hap, or open Sol-Next-v0.3.8-build.1097-arm64.apk via Huawei EasyAbroad (卓易通).",
+      "harmonyos234": "Download and install Sol-Next-v0.3.8-build.1098-arm64.apk directly.",
+      "harmonyosNext5": "Open harmonyos/ (ArkTS Stage Model API 12+) in DevEco Studio 5.0+ with Automatic Signing to build/install .hap, or open Sol-Next-v0.3.8-build.1098-arm64.apk via Huawei EasyAbroad (卓易通).",
       "installGuide": "https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md"
     }
   },
   "xUserGroupUrl": "https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l",
   "xProfileUrl": "https://x.com/sqr5u4",
   "zeroChatGptMobileSkydive": {
-    "build": 1097,
+    "build": 1098,
     "headline": "Separate voice conversations and Skydive screen sharing",
     "headlineZh": "实时语音对话与 Skydive 看屏独立使用",
     "highlights": [

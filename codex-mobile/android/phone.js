@@ -96,6 +96,15 @@
     ["浏览器尚未就绪，请稍后重试","Browser isn't ready yet. Try again shortly."],
     ["逐字显示回复","Animate reply text"],
     ["已开启","On"],["已关闭","Off"],
+    ["正在连接手机服务","Connecting to phone services"],
+    ["请先提交或保存草稿，再开启语音","Send or save your draft before starting voice."],
+    ["请先处理输入框中的附件","Send or remove attachments first."],
+    ["请先完成正在输入的文字","Finish composing your text first."],
+    ["请先关闭打开的菜单或弹窗","Close the open menu or dialog first."],
+    ["当前回复结束后即可开始语音","Wait for the current reply to finish."],
+    ["请返回普通对话再开启语音","Switch back to regular chat to start voice."],
+    ["请先结束 Skydive 看屏语音","End Skydive before starting voice chat."],
+    ["请先处理待插入的内容","Review pending content before starting voice."],
   ]);
   const localLabel=label=>/^zh(?:[-_]|$)/i.test(root.lang||"zh")?label:(mobileStrings.get(label)||label);
   const settingsActions=new Map([
@@ -233,11 +242,19 @@
     post({type:"voice-toggle"});
   });
   const chatBtn=button("speak",localLabel("Codex 实时语音"),()=>{
-    if(!port)return;
+    if(!port)return toast(localLabel("正在连接手机服务"));
     if(currentPath!==location.pathname)sync();
-    const el=editor();
-    post({type:"chat-voice-toggle",path:location.pathname,blocked:!el || active || busy ||
-      !!composingEditor || !!plainText(el) || hasAttachments(el) || !!overlay(blockers)});
+    if(chatVoice)return post({type:"chat-voice-end"});
+    const el=editor(),path=location.pathname;
+    const reason=voiceActive?"请先结束 Skydive 看屏语音":
+      active || path!==draftPath()?"请返回普通对话再开启语音":
+      busy?"请等待任务提交完成":!visible(el)?"浏览器尚未就绪，请稍后重试":
+      composingEditor?"请先完成正在输入的文字":plainText(el)?"请先提交或保存草稿，再开启语音":
+      hasAttachments(el)?"请先处理输入框中的附件":overlay(blockers)?"请先关闭打开的菜单或弹窗":
+      restore || quotes.some(q=>q.path===path)?"请先处理待插入的内容":
+      generatingReply()?"当前回复结束后即可开始语音":"";
+    if(reason)return toast(localLabel(reason));
+    post({type:"chat-voice-toggle",path});
   });
   chatBtn.id="codex-chat-voice";
   // Work and regular chat mount different groups in the same native “+” picker.
@@ -800,7 +817,7 @@
     host.id="codex-chat-voice-orb";
     host.setAttribute("data-realtime-voice-orb","");
     host.setAttribute("aria-hidden","true");
-    document.body.append(host);
+    chatBtn.append(host);
     const session=orb={host,abort:new AbortController(),inputs:{
       paletteIndex:0,phase:"active",voiceActivity,previewAudioLevel:0
     }};
@@ -846,7 +863,30 @@
   });
   // The navigation marker wraps the entire transcript, including old turns.
   const userText="[data-user-message-bubble]";
-  const answerText='[data-final-response="true"][data-completed-response-item] [data-markdown-text-style="assistant-message"]';
+  const answerText='[data-completed-response-item] [data-markdown-text-style="assistant-message"]';
+  const voiceRow=user=>user?.closest("[data-content-search-turn-key]") || user?.closest("[data-turn-key]");
+  const voiceKey=row=>row?.dataset.contentSearchTurnKey || row?.dataset.turnKey;
+  // Some Chat Completions providers never set the optional final_answer phase.
+  // A completed item alone could still be a progress update. Observe only the
+  // local desktop's turn lifecycle, and never read text from a window message.
+  window.addEventListener("message",event=>{
+    const turn=spokenTurn, msg=event.data;
+    if(!turn?.sent || event.source!==window || event.origin!==location.origin ||
+       msg?.type!=="mcp-notification" || msg.hostId!=="local" ||
+       (msg.method!=="turn/started" && msg.method!=="turn/completed"))return;
+    const {threadId,turn:rpc}=msg.params||{};
+    if(typeof threadId!=="string" || !/^[A-Za-z0-9_-]{1,160}$/.test(threadId) ||
+       typeof rpc?.id!=="string" || !rpc.id || rpc.id.length>256)return;
+    const path="/thread/"+threadId;
+    if(turn.path!=="/" && turn.path!==path)return;
+    const observed=turn.replies.get(path);
+    if(msg.method==="turn/started"){
+      if(!observed && turn.replies.size<16)turn.replies.set(path,{id:rpc.id});
+    }else if(observed?.id===rpc.id && observed.ended==null){
+      observed.ended=now();
+      observed.success=rpc.status==="completed";
+    }
+  });
   // The desktop creates a local UUID before app-server assigns a thread.
   // Keep Android on the original route until the real thread is available.
   const creatingSpokenThread=()=>spokenTurn?.sent && spokenTurn.path==="/" &&
@@ -854,7 +894,9 @@
   const stopPattern=/^(停止|Stop|中止|Detener|Arrêter|Stopp)/i;
   const spokenIds=new Set();
   const generatingReply=()=>!!current && [...current.querySelectorAll('button[aria-label],[data-testid="stop-button"]')].some(b=>
-    b!==voiceBtn && b!==chatBtn && visible(b) && (b.dataset.testid==="stop-button" || stopPattern.test(b.ariaLabel||"")));
+    b!==voiceBtn && b!==chatBtn && visible(b) && (b.dataset.testid==="stop-button" ||
+    (stopPattern.test(b.ariaLabel||"") && !(official?.path===location.pathname &&
+      /^(Stop voice chat|停止语音(?:聊天|对话)?)$/i.test(b.ariaLabel)))));
   function cancelSpoken(){
     clearTimeout(voiceTimer);spokenTurn=null;
   }
@@ -877,25 +919,35 @@
     if(document.hidden || now()-turn.at>180000 || active || voiceActive ||
        (path!==turn.path && !(turn.path==="/" && path===draftPath() && path!=="/")))
       return finishSpoken(turn);
+    const reply=turn.replies.get(path);
+    if(reply?.ended!=null && (!reply.success || now()-reply.ended>10000))return finishSpoken(turn);
     const user=[...document.querySelectorAll(userText)].at(-1);
-    if(visible(user) && user!==turn.previous && user.textContent.trim()===turn.text) {
-      if(turn.seen && user!==turn.seen && turn.path===path)return finishSpoken(turn);
-      turn.seen=user;
+    const row=voiceRow(user), key=voiceKey(row);
+    // An optimistic row may disappear, receive a server key, or remount when
+    // history is virtualized. Node identity is not a durable turn identifier.
+    // Ignore the previous row even if the user speaks the same prompt again.
+    const previous=user===turn.previous || (key && key===turn.previousKey);
+    if(visible(user) && !previous && user.textContent.trim()===turn.text) {
+      turn.seen=true;
       if(turn.path!==path){turn.path=path;post({type:"chat-voice-bound",id:turn.id,path})}
-      const row=user.closest("[data-content-search-turn-key]") || user.closest("[data-turn-key]");
       const answer=[...(row?.querySelectorAll(answerText)||[])].filter(el=>{
-        const thread=el.closest("[data-response-update-thread]")?.dataset.responseUpdateThread;
-        return (!thread || path==="/thread/"+thread) &&
+        const item=el.closest("[data-completed-response-item]")?.dataset;
+        if(!item || path!=="/thread/"+item.responseUpdateThread)return false;
+        if(reply && item.responseUpdateTurn && reply.id!==item.responseUpdateTurn)return false;
+        const complete=reply ? reply.success && item.responseUpdateTurn===reply.id :
+          item.finalResponse==="true" || item.finalResponse==="";
+        return complete && item.finalResponse!=="false" &&
           (user.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) && visible(el);
       }).at(-1);
       const value=answer?.textContent?.trim()||"";
       if(value!==turn.value){turn.value=value;turn.changed=now()}
-      if(value && !generatingReply() && now()-turn.changed>1200) {
+      if(value && !generatingReply() && now()-turn.changed>(reply?.success?250:1200)) {
         const copy=answer.cloneNode(true);
         copy.querySelectorAll("button,pre,script,style,[aria-hidden=true]").forEach(el=>el.remove());
         return finishSpoken(turn,(copy.textContent.trim()||localLabel("请查看对话中的代码")).slice(0,3500));
       }
-    }else if(turn.seen || now()-turn.at>12000)return finishSpoken(turn);
+    }else if((turn.seen && !previous && visible(user)) ||
+             (!turn.seen && !reply && now()-turn.at>12000))return finishSpoken(turn);
     voiceTimer=setTimeout(()=>monitorSpoken(turn),350);
   }
   function sendSpoken(msg) {
@@ -916,8 +968,24 @@
       b!==send && b!==chatBtn && b!==voiceBtn && !b.disabled && b.getAttribute("aria-disabled")!=="true" && visible(b) &&
       !stopPattern.test(b.ariaLabel||"") && /^(发送|提交|Send|Envoyer|Enviar|送信|전송|Senden|Invia|Отправить)/i.test(b.ariaLabel||""));
     if(generatingReply())return reject();
-    if(!window.codexAppendDraft?.(msg.text,el))return reject();
-    const turn=spokenTurn={id:msg.id,path,text:msg.text.trim(),at:now(),previous:[...document.querySelectorAll(userText)].at(-1)};
+    // The desktop insertion command requires focus, but a voice turn must not
+    // summon the keyboard, even when the send button mounts on a later frame.
+    const mode=el.getAttribute("inputmode");
+    let appended=false;
+    try {
+      el.setAttribute("inputmode","none");
+      appended=window.codexAppendDraft?.(msg.text,el);
+    } catch {
+      // Preserve any partial draft and let Android finish this turn once.
+    } finally {
+      if(document.activeElement===el && !composingEditor)el.blur();
+      if(mode===null)el.removeAttribute("inputmode");
+      else el.setAttribute("inputmode",mode);
+    }
+    if(!appended)return reject();
+    const previous=[...document.querySelectorAll(userText)].at(-1);
+    const turn=spokenTurn={id:msg.id,path,text:msg.text.trim(),at:now(),replies:new Map(),
+      previous,previousKey:voiceKey(voiceRow(previous))};
     function sendOnce(){
       if(spokenTurn!==turn)return;
       if(!chatVoice || active || voiceActive || busy || document.hidden || path!==location.pathname ||
@@ -932,6 +1000,7 @@
       }
       turn.sent=true;
       button.click();
+      if(document.activeElement===el && !composingEditor)el.blur();
       voiceTimer=setTimeout(()=>monitorSpoken(turn),250);
     }
     requestAnimationFrame(sendOnce);
@@ -1132,7 +1201,9 @@
         modelOffer=!offerDismissed && msg.modelOffer==="plans"?"plans":"";
         preview=msg.preview===true;
         voiceActive=msg.voiceActive===true;
+        const entering=msg.chatVoice===true && !chatVoice;
         chatVoice=msg.chatVoice===true;
+        if(entering && !composingEditor && document.activeElement===editor())document.activeElement?.blur();
         if(!chatVoice)cancelSpoken();
         showVoiceOrb(msg.chatPhase);
         active=!!msg.task;target=msg.target||"";taskRunning=!!msg.running;action=msg.action||"运行";reflect();
@@ -1279,14 +1350,14 @@
   let lastComposerFocusAt=0;
   let lastComposerTypingAt=0;
   function notifyComposerFocus(){
-    if(!port)return;
+    if(!port || chatVoice)return;
     const t=now();
     if(t-lastComposerFocusAt<120)return;
     lastComposerFocusAt=t;
     post({type:"composer-focus"});
   }
   function notifyComposerTyping(){
-    if(!port)return;
+    if(!port || chatVoice)return;
     const t=now();
     if(t-lastComposerTypingAt<1200)return;
     lastComposerTypingAt=t;

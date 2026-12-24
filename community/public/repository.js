@@ -88,9 +88,16 @@ function repoAside(r){
   </aside>`;
 }
 
+// The README entered in the editor has no upload id. Use the same list for
+// browsing, file search and path-based navigation between releases.
+function browsableFiles(r){
+  if(!r.body||r.files.some(f=>f.name.toLowerCase()==='readme.md'))return r.files;
+  return [...r.files,{name:'README.md',id:'readme',size:new TextEncoder().encode(r.body).length}];
+}
+
 function fileTree(r,dir,link){
   const folders=new Set(),files=[];
-  for(const file of r.files){
+  for(const file of browsableFiles(r)){
     if(!file.name.startsWith(dir))continue;
     const leaf=file.name.slice(dir.length);
     if(leaf.includes('/'))folders.add(leaf.slice(0,leaf.indexOf('/')+1));
@@ -102,10 +109,9 @@ function fileTree(r,dir,link){
   const entries=[];
   if(dir)entries.push(row(true,'..',link({dir:dir.slice(0,-1).split('/').slice(0,-1).map(s=>s+'/').join('')}),''));
   for(const folder of [...folders].sort())entries.push(row(true,folder.slice(0,-1),link({dir:dir+folder}), ''));
-  const readmeFile=files.some(f=>f.leaf.toLowerCase()==='readme.md');
-  if(!dir&&r.body&&!readmeFile)entries.push(row(false,'README.md',link({file:'readme'}),size(new TextEncoder().encode(r.body).length)));
   for(const file of files.sort((a,b)=>a.leaf.localeCompare(b.leaf))){
-    entries.push(row(false,file.leaf,link({file:file.id}),size(file.size)+`<a class="quiet" aria-label="${t('下载','Download')} ${esc(file.leaf)}" href="./api/files/${file.id}" download="${esc(file.leaf)}">${icon('download')}</a>`));
+    const download=file.id==='readme'?'':`<a class="quiet" aria-label="${t('下载','Download')} ${esc(file.leaf)}" href="./api/files/${file.id}" download="${esc(file.leaf)}">${icon('download')}</a>`;
+    entries.push(row(false,file.leaf,link({file:file.id}),size(file.size)+download));
   }
   return `<div class="box file-tree"><div class="between section">
     <span><b>${esc(r.author)}</b> ${esc(r.version)}</span>
@@ -179,7 +185,8 @@ function bindHistory(r,selected,readme,ticket){
 
 function fileCode(text,truncated=false,makeLink){
   if(text===null)return `<div class="pad hint">${t('二进制文件无法预览，请下载查看。','Binary file. Download to view it.')}</div>`;
-  const lines=text.split('\n'),count=Math.min(5000,lines.length);
+  // A carriage return inside a span becomes a second line break in HTML.
+  const lines=text.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n'),count=Math.min(5000,lines.length);
   const nums=Array.from({length:count},(_,i)=>`<a data-line="${i+1}" href="${makeLink(i+1)}">${i+1}</a>`).join('\n');
   const body=lines.slice(0,count).map((s,i)=>`<span data-row="${i+1}">${esc(s)}</span>`).join('\n');
   const listing=`<div class="source" dir="ltr"><pre class="numbers">${nums}</pre><pre><code>${body}</code></pre></div>`;
@@ -207,17 +214,13 @@ function bindCodeLines(link,file,q,ticket){
     const n=anchor.dataset.line;
     mark(n,false);
     activeHash=lineLink(n);
-    history.replaceState(null,'',activeHash);
+    history.replaceState(history.state,'',activeHash);
   });
 }
 
 async function repository(r,section,q,ticket){
   const link=opts=>repoURL(r.id,section,{release:r.release,...opts});
   const target=$('repo-content');
-  const file=q.get('file'),readme=file==='readme'&&!!r.body;
-  const selected=readme?{name:'README.md'}:r.files.find(f=>f.id===file);
-  const dir=selected?selected.name.slice(0,selected.name.lastIndexOf('/')+1):q.get('dir')||'';
-  if((file&&!selected)||(dir&&(!dir.endsWith('/')||!r.files.some(f=>f.name.startsWith(dir)))))throw Error('notFound');
   const releaseURL=repoURL(r.id,'releases',{release:r.release});
   const previous=r.versions[r.versions.findIndex(v=>v.id===r.release)+1];
   const compare=previous||r.versions.find(v=>v.id!==r.release);
@@ -240,12 +243,32 @@ async function repository(r,section,q,ticket){
     </section></div>`;
     return;
   }
+  const available=browsableFiles(r);
+  const path=q.get('path');
+  // Upload ids can change between releases. Resolve the old path against the
+  // newly loaded snapshot once, then keep sharing immutable, id-based links.
+  if(path){
+    const match=available.find(f=>f.name===path);
+    const opts={};
+    if(match){
+      opts.file=match.id;
+      if(q.has('line'))opts.line=q.get('line');
+    }else if(path.endsWith('/')&&r.files.some(f=>f.name.startsWith(path)))opts.dir=path;
+    else toast(t('此版本没有该路径，已返回仓库根目录。','Path missing in this release. Showing the repository root.'));
+    activeHash=link(opts);
+    history.replaceState(history.state,'',activeHash);
+    q=new URLSearchParams(opts);
+  }
+  const file=q.get('file'),readme=file==='readme'&&!!r.body;
+  const selected=readme?{name:'README.md'}:r.files.find(f=>f.id===file);
+  const dir=selected?selected.name.slice(0,selected.name.lastIndexOf('/')+1):q.get('dir')||'';
+  if((file&&!selected)||(dir&&(!dir.endsWith('/')||!r.files.some(f=>f.name.startsWith(dir)))))throw Error('notFound');
   const crumbs=`<nav class="crumb path"><a href="${link({})}">${esc(r.title)}</a>${dir.split('/').filter(Boolean).map((part,index,array)=>` / <a href="${link({dir:array.slice(0,index+1).join('/')+'/'})}">${esc(part)}</a>`).join('')}${selected?' / '+esc(selected.name.split('/').at(-1)):''}</nav>`;
   const description=`<div class="box"><h3 class="section">${icon('mine')} README</h3><article class="pad markdown">${markdown(r.body)}</article></div>`;
   target.innerHTML=`<div class="repo-grid"><section class="stack">
     <div class="between toolbar">
       <label class="row">${icon('branch')}<select id="version" class="version" aria-label="${labels.version}">${r.versions.map(v=>`<option value="${v.id}" ${r.release===v.id?'selected':''}>${esc(v.version)}${v.id===r.current?' · '+labels.latest:''}</option>`).join('')}</select></label>
-      ${r.files.length?`<button id="find-file">${icon('find')} ${t('查找文件','Go to file')}</button>`:''}
+      ${available.length?`<button id="find-file" aria-expanded="false" aria-controls="file-search">${icon('find')} ${t('查找文件','Go to file')}</button>`:''}
       <a href="${releaseURL}" class="button primary">${icon('releases')} ${labels.releases}</a>
     </div>
     <div class="box pad stack" hidden id="file-search"><input id="filename" type="search" placeholder="${t('输入文件路径','Type a file path')}" aria-label="${t('查找文件','Find file')}"><div id="matches" class="stack small"></div></div>
@@ -258,31 +281,64 @@ async function repository(r,section,q,ticket){
       ${readme?'':fileRow(selected)}</section>`:
       fileTree(r,dir,link)+(!dir&&r.body?description:'')}
     </section>${repoAside(r)}</div>`;
-  bind('version',()=>go(repoURL(r.id,'code',{release:$('version').value})),'change');
+  bind('version',()=>{
+    const path=selected?.name||dir;
+    const line=$('source')?.querySelector('[data-line].marked')?.dataset.line;
+    go(link({release:$('version').value,...(path?{path}:{}),...(line?{line}:{})}));
+  },'change');
   bind('remove',()=>removeProject(r,false));
   function search(){
     const searchTerm=$('filename').value.trim().toLowerCase();
-    const entries=r.files.filter(f=>f.name.toLowerCase().includes(searchTerm));
+    const entries=available.filter(f=>f.name.toLowerCase().includes(searchTerm));
     $('matches').innerHTML=entries.map(f=>`<a href="${link({file:f.id})}">${icon('file')} ${esc(f.name)}</a>`).join('')||t('未找到文件','No files found');
   }
   bind('find-file',()=>{
     const box=$('file-search');
     box.hidden=!box.hidden;
+    $('find-file').setAttribute('aria-expanded',String(!box.hidden));
     if(!box.hidden){search();$('filename').focus()}
+  });
+  $('filename').addEventListener('keydown',ev=>{
+    if(ev.key==='Escape'){
+      ev.preventDefault();
+      $('find-file').click();
+      $('find-file').focus();
+    }else if(ev.key==='Enter'&&!ev.isComposing)$('matches').querySelector('a')?.click();
   });
   $('filename').addEventListener('input',search);
   if(!selected)return;
   bindHistory(r,selected,readme,ticket);
   $('copy-source').hidden=true;
-  const preview=readme?{text:r.body}:await api('./api/files/'+selected.id+'/preview');
-  if(ticket!==epoch)return;
-  $('source').innerHTML=fileCode(preview.text,preview.truncated,n=>link({file,line:n}));
-  bindCodeLines(link,file,q,ticket);
-  if(preview.text!==null&&!preview.truncated){
-    $('copy-source').hidden=false;
-    bind('copy-source',async()=>{
-      await navigator.clipboard.writeText(preview.text);
-      toast(t('内容已复制','Contents copied'));
-    });
+  async function loadPreview(){
+    const source=$('source');
+    source.setAttribute('aria-busy','true');
+    try{
+      const preview=readme?{text:r.body}:await api('./api/files/'+selected.id+'/preview');
+      if(ticket!==epoch)return;
+      source.innerHTML=fileCode(preview.text,preview.truncated,n=>link({file,line:n}));
+      bindCodeLines(link,file,q,ticket);
+      if(preview.text!==null&&!preview.truncated){
+        $('copy-source').hidden=false;
+        bind('copy-source',async()=>{
+          try{
+            await navigator.clipboard.writeText(preview.text);
+            toast(t('内容已复制','Contents copied'));
+          }catch{
+            const range=document.createRange();
+            range.selectNodeContents(source.querySelector('code'));
+            const selection=window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            toast(t('浏览器未允许复制，已选中预览内容。','Clipboard unavailable. Preview text selected.'));
+          }
+        });
+      }
+    }catch(e){
+      if(ticket!==epoch)return;
+      source.innerHTML=`<div class="pad stack"><p role="alert">${t('预览加载失败。','Preview unavailable.')} ${esc(message(e))}</p>
+        <button id="retry-preview">${t('重新加载预览','Retry preview')}</button></div>`;
+      bind('retry-preview',loadPreview);
+    }finally{source.setAttribute('aria-busy','false')}
   }
+  await loadPreview();
 }

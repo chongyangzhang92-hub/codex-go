@@ -34,6 +34,7 @@ import android.app.RemoteInput
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -100,22 +101,67 @@ class SolWirelessAdb(
         val devOptionsEnabled: Boolean = true,
         val usbDebuggingEnabled: Boolean = true,
         val wifiConnected: Boolean = true,
+        // null means this ROM hides the switch. An explicit false always blocks wireless startup.
+        val wirelessEnabled: Boolean? = null,
         val wirelessSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
         val statusMessage: String = "在系统无线调试中配对本机，连接独立虚拟屏。",
         val isError: Boolean = false,
         internal val helperOnline: Boolean = false,
+        internal val recovering: Boolean = false,
     ) {
+        internal val reconnectAction: Message get() = when {
+            !wifiConnected -> Message.OPEN_WIFI
+            wirelessEnabled == false -> Message.OPEN_WIRELESS
+            else -> Message.RECONNECT
+        }
+
+        internal val pairingPrerequisite: Message? get() = when {
+            !autoWatching -> null
+            !wifiConnected -> Message.PAIR_NEEDS_WIFI
+            wirelessEnabled == false -> Message.PAIR_NEEDS_WIRELESS
+            else -> null
+        }
+
+        internal fun canRecover(online: Boolean, pairing: Boolean): Boolean =
+            paired && reconnectAction == Message.RECONNECT && wirelessSupported &&
+                !autoWatching && (!busy || recovering) && !pairing && !online
+
+        // Keep existing UI entry points busy during backoff without blocking the worker itself.
+        internal fun withRecovery(active: Boolean): WirelessUiState = when {
+            active && !busy -> copy(busy = true, recovering = true, isError = false)
+            !active && recovering -> copy(busy = false, recovering = false)
+            else -> this
+        }
+
+        internal fun pairedStatus(online: Boolean = helperOnline): Message = when {
+            online && (!wifiConnected || wirelessEnabled == false) -> Message.LOCAL_ONLINE
+            online -> Message.DONE
+            !wifiConnected -> Message.WAIT_WIFI
+            wirelessEnabled == false -> Message.WAIT_WIRELESS
+            else -> Message.PAIRED_OFFLINE
+        }
+
+        internal fun withNetwork(
+            wifi: Boolean, enabled: Boolean?, online: Boolean, text: (Message) -> String,
+        ): WirelessUiState {
+            val next = copy(wifiConnected = wifi, wirelessEnabled = enabled,
+                discoveredPairingPort = discoveredPairingPort.takeIf { wifi && enabled != false },
+                discoveredConnectPort = discoveredConnectPort.takeIf { wifi && enabled != false })
+            if (!paired || (busy && !recovering) || autoWatching) return next
+            if (next == this && helperOnline == online) return this
+            return next.copy(helperOnline = online, statusMessage = text(next.pairedStatus(online)), isError = false)
+        }
+
         internal fun withHelperStatus(online: Boolean, sdk: Int, text: (Message) -> String): WirelessUiState {
             // The first false from StateFlow is not a disconnect. Keep any active setup guidance.
             if (!online && (!helperOnline || busy || autoWatching)) return copy(helperOnline = false)
             val message = when {
-                online && paired -> Message.DONE
+                paired -> pairedStatus(online)
                 online -> Message.HELPER_ONLINE
-                paired -> Message.PAIRED_OFFLINE
                 !WirelessPairingGuide.canPair(sdk) -> Message.NEEDS_ANDROID_12
                 else -> Message.HELPER_OFFLINE
             }
-            return copy(helperOnline = online, busy = false, statusMessage = text(message), isError = false)
+            return copy(helperOnline = online, busy = false, recovering = false, statusMessage = text(message), isError = false)
         }
     }
 
@@ -143,6 +189,8 @@ class SolWirelessAdb(
     @Volatile private var replyDeadlineMs = 0L
     private val pairingInFlight = AtomicBoolean(false)
     private val wifiMonitorStarted = AtomicBoolean(false)
+    private val switchMonitorStarted = AtomicBoolean(false)
+    private var pendingTransportRecovery = false
     private val connectMutex = Mutex()
     private val activeWifiNetworks = ConcurrentHashMap.newKeySet<Network>()
     private val triedAutoCodes = Collections.synchronizedSet(LinkedHashSet<String>())
@@ -159,6 +207,9 @@ class SolWirelessAdb(
         eligible = ::canRecover,
         connect = { current -> connectOnce(null, silent = true, current = current) },
         exhausted = ::onRecoveryExhausted,
+        onActiveChanged = ::onRecoveryActiveChanged,
+        serviceReady = ::wirelessServiceReady,
+        canWait = ::canWaitForWirelessService,
     )
     @Volatile
     private var cachedLivePairingPort: Int? = null
@@ -176,14 +227,19 @@ class SolWirelessAdb(
         val paired = saved && keyFile.isFile
         if (saved && !paired) prefs.edit().remove(KEY_PAIRED).remove(KEY_LAST_PORT).apply()
         val needsUpgrade = !paired && !WirelessPairingGuide.canPair(Build.VERSION.SDK_INT)
+        val wifi = isWifiConnected()
+        val enabled = wirelessSetting()
         return WirelessUiState(
             paired = paired,
             devOptionsEnabled = isDeveloperOptionsEnabled(),
             usbDebuggingEnabled = isUsbDebuggingEnabled(),
-            wifiConnected = isWifiConnected(),
+            wifiConnected = wifi,
+            wirelessEnabled = enabled,
             wirelessSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
             statusMessage = when {
-                paired -> "已配对本机无线调试，可重新连接独立虚拟屏。"
+                paired && !wifi -> pairingText(Message.WAIT_WIFI)
+                paired && enabled == false -> pairingText(Message.WAIT_WIRELESS)
+                paired -> pairingText(Message.PAIRED_OFFLINE)
                 needsUpgrade -> pairingText(Message.NEEDS_ANDROID_12)
                 saved -> pairingText(Message.REVOKED)
                 else -> "在系统无线调试中选择「使用配对码配对设备」，保持弹窗打开。"
@@ -222,22 +278,51 @@ class SolWirelessAdb(
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }.getOrDefault(false)
 
+    private fun wirelessSetting(): Boolean? = runCatching {
+        when (Settings.Global.getInt(app.contentResolver, WIRELESS_SETTING, -1)) {
+            0 -> false
+            1 -> true
+            else -> null
+        }
+    }.getOrNull()
+
     fun refreshEnvironmentStatus() {
         val devOn = isDeveloperOptionsEnabled()
         val usbOn = isUsbDebuggingEnabled()
-        val wifiOn = isWifiConnected()
-        _state.update { it.copy(
-            devOptionsEnabled = devOn,
-            usbDebuggingEnabled = usbOn,
-            wifiConnected = wifiOn,
-            wirelessSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
-        ) }
+        _state.update { it.copy(devOptionsEnabled = devOn, usbDebuggingEnabled = usbOn) }
+        updateTransport(isWifiConnected(), requestIfUnchanged = false)
     }
 
-    private fun canRecover(): Boolean {
-        val state = _state.value
-        return state.paired && state.wifiConnected && state.wirelessSupported &&
-            !state.autoWatching && !state.busy && !pairingInFlight.get() && !hub.connected.value
+    private fun canRecover() = _state.value.canRecover(hub.connected.value, pairingInFlight.get())
+
+    private fun canWaitForWirelessService(): Boolean =
+        keyFile.isFile && SolAndroid17Compat.hasLocalNetworkPermission(app) &&
+            isWifiConnected() && wirelessSetting() != false
+
+    private suspend fun wirelessServiceReady(allowDiscovery: Boolean): Boolean {
+        if (readSysPropTlsPort() != null) return true
+        return allowDiscovery && findLocalPorts(AdbServiceTypes.CONNECT, 1_200L).isNotEmpty()
+    }
+
+    private fun onRecoveryActiveChanged(active: Boolean) {
+        _state.update { it.withRecovery(active) }
+    }
+
+    /** Re-enabling Wireless debugging on an already connected network has no network callback. */
+    private fun ensureSwitchObserver() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !switchMonitorStarted.compareAndSet(false, true)) return
+        try {
+            app.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(WIRELESS_SETTING), false, object : ContentObserver(null) {
+                    override fun onChange(selfChange: Boolean) {
+                        scope.launch { onNetworkChanged() }
+                    }
+                },
+            )
+        } catch (_: Exception) {
+            switchMonitorStarted.set(false)
+            Log.w(TAG, "Wireless setting not observable. Checking on resume and network changes.")
+        }
     }
 
     private fun onRecoveryExhausted() {
@@ -251,7 +336,7 @@ class SolWirelessAdb(
             scope.launch {
                 hub.connected.collect { online ->
                     // The helper can arrive after the launch timeout (or independently via USB).
-                    if (online && helperReady()) {
+                    if (online && hub.connected.value) {
                         synchronized(this@SolWirelessAdb) {
                             if (markReady(watchGeneration.get())) recovery.invalidate()
                         }
@@ -266,6 +351,7 @@ class SolWirelessAdb(
                 }
             }
         }
+        ensureSwitchObserver()
         ensureNetworkCallback()
         onNetworkChanged()
     }
@@ -282,12 +368,12 @@ class SolWirelessAdb(
                 override fun onAvailable(network: Network) {
                     val switched = activeWifiNetworks.isNotEmpty() && network !in activeWifiNetworks
                     activeWifiNetworks.add(network)
-                    onWifiStateChanged(connected = true, changedNetwork = switched)
+                    updateTransport(connected = true, changedNetwork = switched)
                 }
 
                 override fun onLost(network: Network) {
                     val removed = activeWifiNetworks.remove(network)
-                    onWifiStateChanged(isActiveNetworkWifiExcluding(cm, network), changedNetwork = removed)
+                    updateTransport(isActiveNetworkWifiExcluding(cm, network), changedNetwork = removed)
                 }
             })
         } catch (_: Exception) {
@@ -307,37 +393,62 @@ class SolWirelessAdb(
 
     /** Called off the UI thread. Returning from wireless settings can end a cooldown early. */
     fun onHostResumed() {
-        val before = _state.value.wifiConnected
         refreshEnvironmentStatus()
         val fromSettings = returnedFromSettings.getAndSet(false)
         if (!observerStarted.get() && !fromSettings) return
-        if (observerStarted.get() && !monitorRetryPending.get()) ensureNetworkCallback()
-        if (before != _state.value.wifiConnected || (fromSettings && canRecover())) recovery.invalidate()
-        if (helperReady() && markReady(watchGeneration.get())) return
-        recovery.request()
+        if (observerStarted.get()) {
+            ensureSwitchObserver()
+            if (!monitorRetryPending.get()) ensureNetworkCallback()
+        }
+        // offer() verified the Binder and registered a death recipient. Network and activity
+        // transitions should not tear down a helper because of an incidental IPC failure.
+        if (hub.connected.value && markReady(watchGeneration.get())) return
+        recovery.request(skipCooldown = fromSettings)
     }
 
     fun onNetworkChanged() {
-        onWifiStateChanged(isWifiConnected())
+        updateTransport(isWifiConnected())
     }
 
     @Synchronized
-    private fun onWifiStateChanged(connected: Boolean, changedNetwork: Boolean = false) {
-        val changed = changedNetwork || connected != _state.value.wifiConnected
+    private fun updateTransport(
+        connected: Boolean, changedNetwork: Boolean = false, requestIfUnchanged: Boolean = true,
+    ) {
+        val enabled = wirelessSetting()
+        val before = _state.value
+        val changed = changedNetwork || connected != before.wifiConnected || enabled != before.wirelessEnabled
         if (changed) recovery.invalidate()
-        _state.update { it.copy(wifiConnected = connected) }
-        if (connected) {
-            recovery.request()
-        } else if (changed && _state.value.paired && !_state.value.autoWatching) {
-            scope.launch {
-                val live = hub.connected.value && hub.ping()
-                val hint = if (live) "Wi-Fi 已断开，虚拟屏助手当前仍在线。" else pairingText(Message.PAIRED_OFFLINE)
-                _state.update {
-                    if (it.wifiConnected || !it.paired || it.busy || it.autoWatching || live != hub.connected.value) it
-                    else it.copy(statusMessage = hint, isError = false)
-                }
+        _state.update { previous ->
+            previous.withNetwork(connected, enabled, hub.connected.value, ::pairingText)
+        }
+        val state = _state.value
+        if (state.autoWatching && before.pairingPrerequisite != state.pairingPrerequisite) {
+            if (state.pairingPrerequisite != null) {
+                cachedLivePairingPort = null
+                cachedLivePairingHost = null
+                pendingAutoCode = null
+                pendingAutoHost = null
+            }
+            if (!pairingInFlight.get()) {
+                postPairingNotification(NotifyMode.WAITING, null, pairingText(Message.WAITING))
             }
         }
+        // Don't miss a network that returns while an old manual attempt is unwinding.
+        if (changed) pendingTransportRecovery = connected && enabled != false &&
+            (_state.value.busy || pairingInFlight.get())
+        if (requestIfUnchanged || changed && observerStarted.get()) recovery.request()
+    }
+
+    @Synchronized
+    private fun resumePendingRecovery() {
+        if (!pendingTransportRecovery || pairingInFlight.get() || _state.value.busy) return
+        pendingTransportRecovery = false
+        recovery.request()
+    }
+
+    private fun finishPairing() {
+        pairingInFlight.set(false)
+        resumePendingRecovery()
     }
 
     @Volatile
@@ -550,6 +661,11 @@ class SolWirelessAdb(
     @Synchronized
     private fun onLivePairingEndpointDiscovered(generation: Long, port: Int, host: String?) {
         if (!isWatching(generation)) return
+        if (_state.value.pairingPrerequisite != null) {
+            // Some devices deliver service discovery before the switch observer, or omit it.
+            updateTransport(isWifiConnected(), requestIfUnchanged = false)
+            if (_state.value.pairingPrerequisite != null) return
+        }
         val changed = port != cachedLivePairingPort || (host != null && host != cachedLivePairingHost)
         cachedLivePairingPort = port
         if (!host.isNullOrBlank()) cachedLivePairingHost = host
@@ -666,7 +782,7 @@ class SolWirelessAdb(
                     )
                 }
             } finally {
-                pairingInFlight.set(false)
+                finishPairing()
             }
         }
     }
@@ -713,7 +829,7 @@ class SolWirelessAdb(
                 )
             }
         } finally {
-            pairingInFlight.set(false)
+            finishPairing()
         }
     }
 
@@ -833,7 +949,7 @@ class SolWirelessAdb(
                 explicitPairingPort = manualPairingPort != null,
             )
         } finally {
-            pairingInFlight.set(false)
+            finishPairing()
         }
     }
 
@@ -964,7 +1080,9 @@ class SolWirelessAdb(
             try {
                 for (wait in listOf(400L, 950L, 2_500L)) {
                     delay(wait)
-                    if (ticket != watchGeneration.get() || !_state.value.paired || !isWifiConnected()) break
+                    if (ticket != watchGeneration.get() || !_state.value.paired ||
+                        !isWifiConnected() || wirelessSetting() == false
+                    ) break
                     if (connectOnce(manualConnectPort, silent = true, afterPairing = true, generation = ticket)) {
                         return@withContext true
                     }
@@ -974,7 +1092,7 @@ class SolWirelessAdb(
             } finally {
                 synchronized(this@SolWirelessAdb) {
                     if (ticket == watchGeneration.get() && _state.value.busy) {
-                        val outcome = if (_state.value.paired) Message.PAIRED_OFFLINE else Message.REVOKED
+                        val outcome = if (_state.value.paired) _state.value.pairedStatus(false) else Message.REVOKED
                         updateState(false, pairingText(outcome), true)
                         notifyPairingOutcome(outcome)
                     }
@@ -994,7 +1112,7 @@ class SolWirelessAdb(
         val done = outcome == Message.DONE
         postPairingNotification(if (done) NotifyMode.DONE else NotifyMode.OFFLINE, null, pairingText(outcome))
         // An immediate recovery can replace an offline notice with a verified success.
-        if (outcome != Message.PAIRED_OFFLINE) pairingResultUntilMs = 0L
+        if (done || outcome == Message.REVOKED || outcome == Message.NEEDS_ANDROID_12) pairingResultUntilMs = 0L
     }
 
     private fun buildCandidateHosts(preferredHost: String? = null): List<String> = buildList {
@@ -1020,7 +1138,15 @@ class SolWirelessAdb(
     suspend fun connectAndLaunchHelper(
         manualConnectPort: Int? = null,
         silent: Boolean = false,
-    ): Boolean = connectOnce(manualConnectPort, silent)
+    ): Boolean {
+        if (manualConnectPort == null && recovery.joinIfActive()) return hub.connected.value
+        val waiting = recovery.pauseWaiting()
+        return try {
+            connectOnce(manualConnectPort, silent)
+        } finally {
+            if (waiting != null && currentCoroutineContext().isActive) recovery.resumeWaiting(waiting)
+        }
+    }
 
     private suspend fun connectOnce(
         manualConnectPort: Int?,
@@ -1056,6 +1182,7 @@ class SolWirelessAdb(
                     connectAndLaunchHelperUnlocked(manualConnectPort, silent, afterPairing, generation, ::valid)
                 } finally {
                     connectionSerial.incrementAndGet()
+                    resumePendingRecovery()
                 }
             }
         }
@@ -1071,7 +1198,7 @@ class SolWirelessAdb(
         prefs.edit().remove(KEY_PAIRED).remove(KEY_LAST_PORT).apply()
         val outcome = repairMessage()
         val hint = pairingText(outcome)
-        _state.update { it.copy(paired = false, busy = false, discoveredConnectPort = null, statusMessage = hint, isError = true) }
+        _state.update { it.copy(paired = false, busy = false, recovering = false, discoveredConnectPort = null, statusMessage = hint, isError = true) }
         notifyPairingOutcome(outcome)
     }
 
@@ -1095,7 +1222,14 @@ class SolWirelessAdb(
         fun report(busy: Boolean, msg: String, error: Boolean) {
             if (silent) return
             synchronized(this@SolWirelessAdb) {
-                if (valid() && !hub.connected.value) updateState(busy, msg, error)
+                if (valid() && !hub.connected.value) {
+                    val state = _state.value
+                    if (!busy && state.paired && state.reconnectAction != Message.RECONNECT) {
+                        updateState(false, pairingText(state.pairedStatus(false)), false)
+                    } else {
+                        updateState(busy, msg, error)
+                    }
+                }
             }
         }
         if (!VirtualWirelessInput.validPorts(cachedLivePairingPort, manualConnectPort)) {
@@ -1103,26 +1237,14 @@ class SolWirelessAdb(
             return false
         }
         val wifiOnNow = isWifiConnected()
-        _state.update { it.copy(wifiConnected = wifiOnNow) }
-        if (!wifiOnNow) {
-            report(false, "请连接 Wi-Fi，确认系统无线调试已开启，再点「连接」。", true)
+        val enabled = wirelessSetting()
+        _state.update { it.withNetwork(wifiOnNow, enabled, hub.connected.value, ::pairingText) }
+        if (!wifiOnNow || enabled == false) {
+            report(false, pairingText(if (!wifiOnNow) Message.WAIT_WIFI else Message.WAIT_WIRELESS), false)
             return false
         }
-        // Zero-touch auto-recovery: if WRITE_SECURE_SETTINGS was granted once by our helper or Shizuku,
-        // automatically turn Wireless Debugging back on if Android disabled it after Wi-Fi change or reboot!
-        val autoFlippedAdbWifi = runCatching {
-            val hasSecureWrite = androidx.core.content.ContextCompat.checkSelfPermission(
-                app, android.Manifest.permission.WRITE_SECURE_SETTINGS,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (hasSecureWrite && Settings.Global.getInt(app.contentResolver, "adb_wifi_enabled", 0) != 1) {
-                Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
-                true
-            } else false
-        }.getOrDefault(false)
-        if (autoFlippedAdbWifi) {
-            report(busy = true, msg = "已自动恢复开启无线调试，正在连接…", error = false)
-            delay(450L)
-        }
+        // Android controls this switch. A saved pairing is never consent to turn it on.
+        fun transportReady() = isWifiConnected() && wirelessSetting() != false
         report(busy = true, msg = "正在发现本机无线调试连接端口…", error = false)
         val advertised = mutableSetOf<Int>()
         val rejected = mutableMapOf<Int, Int>()
@@ -1143,7 +1265,7 @@ class SolWirelessAdb(
                 var lastOpenErr: Throwable? = null
                 for (h in candidateHosts) {
                     try {
-                        check(valid() && _state.value.paired && isWifiConnected())
+                        check(valid() && _state.value.paired && transportReady())
                         return AdbConnection.open(h, port, tls, timeoutMs = 5_500, requireTls = true)
                             .also { connectedPort = port }
                     } catch (e: AdbConnectionException) {
@@ -1181,7 +1303,7 @@ class SolWirelessAdb(
             conn.use { adb ->
                 if (!valid()) return false
                 if (helperReady()) return markReady(generation)
-                if (!isWifiConnected() || !script.refreshNow()) {
+                if (!transportReady() || !script.refreshNow()) {
                     report(false, pairingText(Message.PAIRED_OFFLINE), true)
                     return false
                 }
@@ -1191,7 +1313,7 @@ class SolWirelessAdb(
                     _state.update { it.copy(discoveredConnectPort = connectedPort) }
                 }
                 report(true, pairingText(Message.CONNECTING), false)
-                if (!valid() || !isWifiConnected()) {
+                if (!valid() || !transportReady()) {
                     report(false, pairingText(Message.PAIRED_OFFLINE), true)
                     return false
                 }
@@ -1220,7 +1342,7 @@ class SolWirelessAdb(
             // A stale cache, an incorrect manually entered port or adbd restarting
             // just after pairing must not erase an otherwise valid saved pairing.
             if (e.reason == AdbConnectionException.Reason.UNAUTHORIZED &&
-                !afterPairing && manualConnectPort == null && rejectedLivePort() && isWifiConnected()
+                !afterPairing && manualConnectPort == null && rejectedLivePort() && transportReady()
             ) {
                 synchronized(this) {
                     if (!valid() || hub.connected.value) return false
@@ -1327,6 +1449,7 @@ class SolWirelessAdb(
     @Synchronized
     fun forgetPairing() {
         stopAutoPairingWatch()
+        pendingTransportRecovery = false
         recovery.invalidate()
         runCatching { identities().forget() }
         prefs.edit()
@@ -1406,13 +1529,17 @@ class SolWirelessAdb(
                 Intent(app, SolCanvasActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            // Keep inline reply available if this ROM cannot observe the switch while Settings is open.
+            val guidance = if (mode == NotifyMode.WAITING || mode == NotifyMode.FOUND_PORT) {
+                _state.value.pairingPrerequisite?.let(::pairingText) ?: detail
+            } else detail
             val builder = Notification.Builder(app, chId)
                 .setSmallIcon(R.drawable.ic_sol_next)
                 .setVisibility(Notification.VISIBILITY_SECRET)
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setContentTitle(pairingText(Message.TITLE))
-                .setStyle(Notification.BigTextStyle().bigText(detail))
-                .setContentText(detail)
+                .setStyle(Notification.BigTextStyle().bigText(guidance))
+                .setContentText(guidance)
 
             when (mode) {
                 NotifyMode.WAITING, NotifyMode.FOUND_PORT -> {
@@ -1596,6 +1723,7 @@ class SolWirelessAdb(
     }
 
     companion object {
+        private const val WIRELESS_SETTING = "adb_wifi_enabled"
         private const val TAG = "SolWirelessAdb"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val WRAP_ALIAS = "sol_next_adb_key_wrap"

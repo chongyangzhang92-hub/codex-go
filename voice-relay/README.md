@@ -7,7 +7,7 @@ node --test test/*.test.mjs
 node server.mjs
 ```
 
-Set VOICE_DEEPSEEK_API_KEY to a dedicated server-side voice key via a protected environment file or service secret manager. Set SOL_AUTH_ME_URL to the complete trusted HTTPS Sol authentication endpoint ending in /me. Do not use an app session token as a provider key. Never package either server setting in the client. No chat credentials are required. There is no client-chosen endpoint, credential, model or voice.
+Use systemd LoadCredential=deepseek:/protected/path with a file containing only the dedicated service key or supply VOICE_DEEPSEEK_API_KEY from a secret manager. Set SOL_AUTH_ME_URL to the complete trusted HTTPS Sol authentication endpoint ending in /me. Do not use an app session token as a provider key. Never package either server setting in the client. No chat credentials are required. There is no client-chosen endpoint, credential, model or voice.
 
 For each POST, the client uses Authorization with its own existing Bearer sol_sess_ session. The relay performs an independent GET /me against the configured URL. This follows SolAccountAuthManager.kt. A 2xx JSON response needs a nonempty top-level uid and, when present, ok=true. A rejected or unavailable session cannot reach the voice provider. Redirects are disallowed. No request headers are copied to the provider.
 
@@ -17,13 +17,13 @@ For each POST, the client uses Authorization with its own existing Bearer sol_se
 | POST /v1/voice/asr | audio/wav, PCM16 mono or stereo, at most 8 MiB and 120 seconds | JSON with text |
 | POST /v1/voice/tts | application/json containing only text, at most 64 KiB and 10,000 units | audio/wav, PCM16 |
 
-The ASR endpoint sends multipart file and model deepseek-asr to https://api.deepseek.com/audio/transcriptions. The TTS endpoint sends model deepseek-tts, a server-selected voice, input and response_format=wav to https://api.deepseek.com/audio/speech. See the provider's [ASR guide](https://api-docs.deepseek.com/guides/asr/) and [TTS guide](https://api-docs.deepseek.com/guides/tts/). The relay checks WAV headers and removes ancillary metadata. Han characters count as two units, other code points as one. The provider's language, duration and billing rules remain authoritative.
+The relay calls `https://api.deepseek.com/v1/tools/asr` with one multipart `file`. It sends `text`, `voice_id`, `format=wav` and `filter_markdown=true` to `https://api.deepseek.com/v1/tools/tts`. Only recognition and readout use the sponsor account. The chat model and its billing remain separate. See the provider's [ASR guide](https://api-docs.deepseek.com/guides/asr/) and [TTS guide](https://api-docs.deepseek.com/guides/tts/). The relay checks WAV headers and removes ancillary metadata. Han characters count as two units, other code points as one. The provider's language, duration and billing rules remain authoritative.
 
 | Environment variable | Default |
 | --- | --- |
 | VOICE_PORT | 41742 |
 | VOICE_STATE_DIR | ~/.codex-go-voice |
-| VOICE_DEEPSEEK_SPEAKER | duan |
+| VOICE_DEEPSEEK_SPEAKER | stella (or tide) |
 | VOICE_TIMEOUT_MS | 60000 |
 | VOICE_MAX_OUTPUT_BYTES | 16777216 |
 | VOICE_AUTH_RPM | 240 |

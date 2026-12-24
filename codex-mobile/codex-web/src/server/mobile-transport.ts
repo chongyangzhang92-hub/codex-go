@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { brotliDecompress, gunzip } from "node:zlib";
 import { promisify } from "node:util";
@@ -332,6 +332,19 @@ export function openMobileTransport() {
     "/personal.js", "/native-browser.js", "/identity.js", "/identity.css",
     "/phone.js", "/phone.css", "/assets/preload.js", "/manifest.json",
   ]) preloadLocal(rel, false);
+  // The loopback origin survives in-place upgrades. An unversioned URL can
+  // otherwise reuse an earlier APK's JS for five minutes on a fresh launch.
+  const shell = localCache.get("/index.html");
+  if (shell) {
+    const html = shell.bytes.toString("utf8").replace(/(src|href)="(\/[^"?#]+\.(?:js|css))"/g,
+      (tag, attr, name) => {
+        const asset = localCache.get(name);
+        if (!asset) return tag;
+        const version = createHash("sha256").update(asset.bytes).digest("hex").slice(0, 20);
+        return attr+'="'+name+'?v='+version+'"';
+      });
+    shell.bytes = Buffer.from(html, "utf8");
+  }
   const shellHeaders={
     "Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",

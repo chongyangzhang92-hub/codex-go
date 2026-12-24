@@ -114,7 +114,8 @@ internal class CodexConversationVoice(
             }
             val realtime = MobileRealtimeWire.supports(input)
             val asr = DockVoiceRoute.from(input)?.recognizes == true
-            if (!realtime && !asr && !input?.voiceModel.isNullOrBlank() && DockVoiceRoute.from(input) == null) {
+            if (!realtime && !asr && !input?.voiceModel.isNullOrBlank() && DockVoiceRoute.from(input) == null &&
+                !sharedTextVoice(app.ccSwitch.state.value, input)) {
                 stop(tr("当前语音模型不支持实时转写，请更换模型", "Choose a supported realtime or transcription model."))
                 return@launch
             }
@@ -283,6 +284,7 @@ internal fun ChatVoiceConsent(app: SolNextApp, english: Boolean, desktop: (() ->
         Text(t("说完即发到本对话，回复会读出声。文字模型保持不变。切换会话或离开应用会结束收音。","Each utterance sends a message to this chat. Replies are read aloud. The chat model stays the same. Leaving the chat ends listening."))
         Text(when {
             local -> t("仅用本地语音。转写的文字仍会发送给当前对话模型。", "On-device speech only. Transcripts still go to the chat model.")
+            sharedTextVoice(app.ccSwitch.state.value, profile) -> t("手机处理转写和朗读，对话使用共用模型。", "Speech runs on this device. The conversation uses the shared model.") + " " + custom
             custom.isNotEmpty() -> t("所选语音服务会处理音频或回复文字。","Your selected voice service processes audio or reply text.") + " " + custom
             config.useBuiltInFreeCloudVoice -> t("免费语音可用时，由 DeepSeek 识别你的录音并朗读回复。服务未连接时使用离线语音。", "When available, free DeepSeek speech receives recordings and reply text. Otherwise, on-device speech is used.")
             else -> t("使用手机离线识别和朗读。","Using on-device recognition and speech.")

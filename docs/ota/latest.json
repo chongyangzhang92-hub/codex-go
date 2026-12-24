@@ -1,69 +1,69 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1096",
+  "tag": "v0.3.8-build.1097",
   "versionName": "0.3.8",
-  "versionCode": 1096,
-  "version_code": 1096,
-  "publishedAt": "2026-12-24T07:49:47Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1096",
-  "notes": "codex go · Android ARM64 · Build 1096\n\n• 长对话可接着发“继续”。按发送大小精简旧截图和工具回执，保留原始会话。当前附件本身过大时会单独提示。\n• 延长长回复的等待时间，收到心跳时报告进度。区分额度、授权、限流、网络中断和输出上限，避免重复执行不确定的操作。\n• 手机工作区分块传输，每批最多 20 个文件、合计 2 GiB。短暂断线时按服务端确认的位置继续，切网时及时清理失效连接。\n• 全球社区支持浏览文件、Star、Fork、议题、合并请求和全球聊天室。仅聊天室新消息提醒默认关闭，可在聊天室单独开启。\n• 实时语音沿用当前 Codex 对话，可单独选择语音模型。Skydive 用于看屏，玩机助手介绍功能。\n• 侧栏可打开桌面布局、项目文件、命令面板、终端与 Git。扩展包空闲时按需更新。\n\nOpen Global community in the sidebar to explore projects, review pull requests and join global chat. Chat notifications are opt-in. The mobile workspace accepts up to 2 GiB per batch with resumable chunks. Long conversations now trim older context for transmission. Active streams report progress. Voice uses the current chat. The desktop layout includes files, a terminal and Git.",
+  "versionCode": 1097,
+  "version_code": 1097,
+  "publishedAt": "2026-12-24T08:11:51Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1097",
+  "notes": "codex go · Android ARM64 · Build 1097\n\n• 只配置一个模型时，对话、智能体、视觉、语音、生图和视频共用该模型，手动选择优先。添加第二个模型时保留空白专项，删回一个后恢复。实际能力取决于模型和服务商。\n• 长对话可接着发“继续”。按发送大小精简旧截图和工具回执，保留原始会话。当前附件本身过大时会单独提示。\n• 延长长回复的等待时间，收到心跳时报告进度。区分额度、授权、限流、网络中断和输出上限，避免重复执行不确定的操作。\n• 手机工作区分块传输，每批最多 20 个文件、合计 2 GiB。短暂断线时按服务端确认的位置继续，切网时及时清理失效连接。\n• 全球社区支持仓库浏览、代码行链接、版本比较、Star、Fork、议题、合并请求和全球聊天室。仅聊天室新消息提醒默认关闭，可在聊天室单独开启。\n• 实时语音沿用当前 Codex 对话，可单独选择语音模型。Skydive 用于看屏，玩机助手介绍功能。\n• 侧栏可打开桌面布局、项目文件、命令面板、终端与 Git。扩展包空闲时按需更新。\n\nWith one configured profile, all six tasks share the model unless overridden. Adding another profile leaves unassigned slots empty. Returning to one restores sharing. Actual capabilities depend on your model. Open Global community in the sidebar to explore projects, review pull requests and join global chat. Chat notifications are opt-in. The mobile workspace accepts up to 2 GiB per batch with resumable chunks. Long conversations now trim older context for transmission. Active streams report progress. Voice uses the current chat. The desktop layout includes files, a terminal and Git.",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1096",
-  "name": "codex go 0.3.8 · 全球社区、文件传输与长对话 · Build 1096",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1096",
-  "published_at": "2026-12-24T07:49:47Z",
+  "tag_name": "v0.3.8-build.1097",
+  "name": "codex go 0.3.8 · 单模型六项用途、全球社区与网关更新 · Build 1097",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1097",
+  "published_at": "2026-12-24T08:11:51Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1096-arm64.apk",
-      "size": 587452024,
-      "digest": "sha256:593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
-      "sha256": "593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1096-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1097-arm64.apk",
+      "size": 587456120,
+      "digest": "sha256:86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
+      "sha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1096-arm64.apk",
-  "arm64SizeBytes": 587452024,
-  "arm64Sha256": "593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
-  "body": "## codex go 0.3.8 · Build 1096\n\ncodex go · Android ARM64 · Build 1096\n\n• 长对话可接着发“继续”。按发送大小精简旧截图和工具回执，保留原始会话。当前附件本身过大时会单独提示。\n• 延长长回复的等待时间，收到心跳时报告进度。区分额度、授权、限流、网络中断和输出上限，避免重复执行不确定的操作。\n• 手机工作区分块传输，每批最多 20 个文件、合计 2 GiB。短暂断线时按服务端确认的位置继续，切网时及时清理失效连接。\n• 全球社区支持浏览文件、Star、Fork、议题、合并请求和全球聊天室。仅聊天室新消息提醒默认关闭，可在聊天室单独开启。\n• 实时语音沿用当前 Codex 对话，可单独选择语音模型。Skydive 用于看屏，玩机助手介绍功能。\n• 侧栏可打开桌面布局、项目文件、命令面板、终端与 Git。扩展包空闲时按需更新。\n\nOpen Global community in the sidebar to explore projects, review pull requests and join global chat. Chat notifications are opt-in. The mobile workspace accepts up to 2 GiB per batch with resumable chunks. Long conversations now trim older context for transmission. Active streams report progress. Voice uses the current chat. The desktop layout includes files, a terminal and Git.\n\n**使用说明** 请在原对话核对已保存的文件和上一步进度，再发送“继续”。如果第三方服务实际断开了连接，客户端会保留已收到的内容并提示检查进度。自动重连仅限确认请求尚未发出的情况。\n\n**Availability** Voice and desktop features depend on the configured provider, device, system permissions and installed tools. Community publishing uses a separate account. Chat alerts require an open community page and browser permission. No shared API key is included. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1096` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1096-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1096-arm64.apk) · 587,452,024 bytes\n- SHA-256 `593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7`\n- Direct updates from Builds 1094, 1093, 1086 and 1085. The 1094 patch is 36.9 MiB. Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download. Older demonstrations retain their original version labels.\n",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1096/Sol-Next-v0.3.8-build.1096-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk",
+  "arm64SizeBytes": 587456120,
+  "arm64Sha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
+  "body": "## codex go 0.3.8 · Build 1097\n\ncodex go · Android ARM64 · Build 1097\n\n• 只配置一个模型时，对话、智能体、视觉、语音、生图和视频共用该模型，手动选择优先。添加第二个模型时保留空白专项，删回一个后恢复。实际能力取决于模型和服务商。\n• 长对话可接着发“继续”。按发送大小精简旧截图和工具回执，保留原始会话。当前附件本身过大时会单独提示。\n• 延长长回复的等待时间，收到心跳时报告进度。区分额度、授权、限流、网络中断和输出上限，避免重复执行不确定的操作。\n• 手机工作区分块传输，每批最多 20 个文件、合计 2 GiB。短暂断线时按服务端确认的位置继续，切网时及时清理失效连接。\n• 全球社区支持仓库浏览、代码行链接、版本比较、Star、Fork、议题、合并请求和全球聊天室。仅聊天室新消息提醒默认关闭，可在聊天室单独开启。\n• 实时语音沿用当前 Codex 对话，可单独选择语音模型。Skydive 用于看屏，玩机助手介绍功能。\n• 侧栏可打开桌面布局、项目文件、命令面板、终端与 Git。扩展包空闲时按需更新。\n\nWith one configured profile, all six tasks share the model unless overridden. Adding another profile leaves unassigned slots empty. Returning to one restores sharing. Actual capabilities depend on your model. Open Global community in the sidebar to explore projects, review pull requests and join global chat. Chat notifications are opt-in. The mobile workspace accepts up to 2 GiB per batch with resumable chunks. Long conversations now trim older context for transmission. Active streams report progress. Voice uses the current chat. The desktop layout includes files, a terminal and Git.\n\n**使用说明** 请在原对话核对已保存的文件和上一步进度，再发送“继续”。如果第三方服务实际断开了连接，客户端会保留已收到的内容并提示检查进度。自动重连仅限确认请求尚未发出的情况。\n\n**Availability** Voice and desktop features depend on the configured provider, device, system permissions and installed tools. Community publishing uses a separate account. Chat alerts require an open community page and browser permission. No shared API key is included. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1097` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1097-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1097-arm64.apk) · 587,456,120 bytes\n- SHA-256 `86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8`\n- Direct updates from Builds 1094, 1093, 1086 and 1085. The 1094 patch is 36.9 MiB. Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download. Older demonstrations retain their original version labels.\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1097/Sol-Next-v0.3.8-build.1097-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1096.sidx",
-      "size": 1649468,
-      "sha256": "d9191c5fcf07992efac2008cb1c713de0f02b6238262a94e38b29f352c574664"
+      "name": "arm64-1097.sidx",
+      "size": 1650588,
+      "sha256": "54df0808b07bcc2e65f7b026c6ba0a4fae69811646dc4fe39d6c63bd8da154ea"
     },
     "from": [
       {
         "versionCode": 1094,
         "baseSha256": "8b8d8cc119dcec5f0bc904d4bcc177a0091e8bd79317753437ac03c1a85225cf",
-        "name": "arm64-1094-1096.snd.gz",
-        "size": 38677115,
-        "sha256": "6590581be6637a34ae32b01f5a09c345d345941d21dd6c22916f3b78d05c96df"
+        "name": "arm64-1094-1097.snd.gz",
+        "size": 38677722,
+        "sha256": "86bcbbd0fc5e951f5e9792a5d818fc1009616491d05ce6c4d602254732b62613"
       },
       {
         "versionCode": 1093,
         "baseSha256": "8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19",
-        "name": "arm64-1093-1096.snd.gz",
-        "size": 377756705,
-        "sha256": "57c5f3eb386fe22edd1de3f9df51ad10c8c1d07a5b94cc0f148b7fdf4c9db099"
+        "name": "arm64-1093-1097.snd.gz",
+        "size": 377756701,
+        "sha256": "3c17908730cb2e8726e77d6330d35c534029575e71da13463fc4a08d1269ff72"
       },
       {
         "versionCode": 1086,
         "baseSha256": "dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0",
-        "name": "arm64-1086-1096.snd.gz",
-        "size": 383352369,
-        "sha256": "be2a9df30105a23f6be7ffbb448ad86f7a1bca626fcbd21476ea68623a434954"
+        "name": "arm64-1086-1097.snd.gz",
+        "size": 383350792,
+        "sha256": "440cab9af2f196da7f562731a8493a0e9ce92a33e2e3bccebe665af1e217f2be"
       },
       {
         "versionCode": 1085,
         "baseSha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
-        "name": "arm64-1085-1096.snd.gz",
-        "size": 392990558,
-        "sha256": "9c9cff5140e750ebd291a0b80d996ddeb02daa8ea9f438ca85539519eca5d4d4"
+        "name": "arm64-1085-1097.snd.gz",
+        "size": 393009115,
+        "sha256": "85e8eb755601091182f81e09217b3fc12e080ad0c907093b4aa38fe982ef65da"
       }
     ]
   },

@@ -28,8 +28,14 @@ internal fun speechPath(localOnly: Boolean, realtime: Boolean, asr: Boolean, spo
     else -> SpeechPath.DEVICE
 }
 
-// A single chat profile can project its chat model into every empty slot.
-// For speech, only use the actual voice field saved by the user.
+// Keep the selected conversation model when local recognition and readout handle audio.
+internal fun sharedTextVoice(state: SolCcSwitchStore.CcSwitchState, profile: ProviderProfile?): Boolean {
+    if (profile == null || profile.voiceModel.isBlank()) return false
+    val sole = SolCcSwitchStore.singleAutoUniversalProfile(state) ?: return false
+    return sole.id == profile.id && sole.voiceModel.isBlank() &&
+        !MobileRealtimeWire.supports(profile) && DockVoiceRoute.from(profile) == null
+}
+
 internal fun explicitConversationVoice(app: SolNextApp): ProviderProfile? {
     return SolCcSwitchStore.conversationVoiceProfile(app.ccSwitch.state.value)?.takeIf { it.voiceModel.isNotBlank() }
 }

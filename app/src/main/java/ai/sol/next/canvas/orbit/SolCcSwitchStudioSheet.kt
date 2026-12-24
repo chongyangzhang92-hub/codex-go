@@ -143,8 +143,10 @@ internal fun SolCcSwitchStudioSheet(
     var editingFor by remember { mutableStateOf("") }
     fun editRoute(profile: SolCcSwitchStore.ProviderProfile?, slot: String = "") {
         if (profile == null || profile.id == SolTrialGatewayClient.TRIAL_PROFILE_ID) return
+        // Do not copy an automatic per-task projection into the editable profile.
+        val saved = ccState.profiles.firstOrNull { it.id == profile.id } ?: return
         editingFor = slot
-        editingProfile = profile
+        editingProfile = saved
     }
     var addingNewProfile by remember { mutableStateOf(false) }
     var importDialogOpen by remember { mutableStateOf(false) }
@@ -699,21 +701,17 @@ internal fun SolCcSwitchStudioSheet(
                     }
 
                     else -> {
-                        // ── Interactive 7-Module Multi-Modal Slot Assignment Matrix ──
+                        // ── Interactive 6-Module Multi-Modal Slot Assignment Matrix ──
                         val moduleDefs = listOf(
                             Triple("image", solTr("生图", "Image"), ccState.activeImageProfileId),
                             Triple("video", solTr("视频", "Video"), ccState.activeVideoProfileId),
                             Triple("chat", solTr("对话", "Chat"), ccState.activeChatProfileId),
-                            Triple("agent", solTr("任务", "Tasks"), ccState.activeAgentProfileId),
+                            Triple("agent", solTr("智能体", "Agent"), ccState.activeAgentProfileId),
                             Triple("vision", solTr("视觉", "Vision"), ccState.activeVisionProfileId),
                             Triple("voice", solTr("语音", "Voice"), ccState.activeVoiceProfileId),
                         ).sortedBy { if (showVoice && it.first == "voice") 0 else 1 }
-                        val voiceSlot = remember(ccState) { SolCcSwitchStore.conversationVoiceProfile(ccState) }
                         var editingModule by remember(showVoice) { mutableStateOf<String?>(if (showVoice) "voice" else "image") }
-                        var modelOverrideDraft by remember(showVoice) {
-                            mutableStateOf(if(showVoice) voiceSlot?.voiceModel.orEmpty()
-                                else app.ccSwitch.activeImageProfile()?.imageModel.orEmpty().ifBlank { "gpt-image-1" })
-                        }
+
                         var testingMediaKind by remember { mutableStateOf<String?>(null) }
 
                         Surface(
@@ -727,15 +725,12 @@ internal fun SolCcSwitchStudioSheet(
                                     style = SolType.Title.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                                     color = palette.ink,
                                 )
-                                val singleAuto = remember(ccState) { app.ccSwitch.singleAutoProfile() }
+                                val singleAuto = remember(ccState) { SolCcSwitchStore.singleAutoUniversalProfile(ccState) }
                                 Text(
-                                    text = if (mobile && singleAuto != null) {
-                                        solTr("语音模型单独选择。其他用途默认共用当前模型，点按可修改。",
-                                            "Select a voice model separately. Other tasks share the current model by default.")
-                                    } else if (singleAuto != null) {
+                                    text = if (singleAuto != null) {
                                         solTr(
-                                            "当前仅配置了 1 个模型，未单独指定的用途将自动共用该模型；如需细分可点按对应用途修改。",
-                                            "Only 1 model is configured — unassigned tasks automatically reuse it. Tap any task to customize.",
+                                            "当前只有一个模型，六项用途中未单独指定的用途会自动使用它。添加第二个模型后自动分配暂停，删回一个时恢复。",
+                                            "One model covers all six tasks unless you choose an override. Adding another profile pauses sharing. Returning to one restores it.",
                                         )
                                     } else {
                                         solTr(
@@ -748,7 +743,7 @@ internal fun SolCcSwitchStudioSheet(
                                 )
                                 moduleDefs.forEachIndexed { idx, (modKey, modTitle, activePid) ->
                                     val explicitAssigned = ccState.profiles.firstOrNull { it.id == activePid }
-                                    val effectiveAssigned = if (mobile && modKey == "voice") voiceSlot else app.ccSwitch.explicitModuleProfile(modKey)
+                                    val effectiveAssigned = SolCcSwitchStore.resolveExplicitOrSingleAutoModule(ccState, modKey)
                                     val assigned = effectiveAssigned ?: explicitAssigned
                                     val serviceChat = modKey == "chat" && selectedService != null
                                     val managed = serviceChat || assigned?.id == SolTrialGatewayClient.TRIAL_PROFILE_ID
@@ -757,10 +752,13 @@ internal fun SolCcSwitchStudioSheet(
                                         "vision" -> assigned?.visionModel?.ifBlank { assigned.chatModel }
                                         "image" -> assigned?.imageModel?.ifBlank { if (singleAuto != null) SolCcSwitchStore.primaryModelId(singleAuto) else "gpt-image-1" }
                                         "video" -> assigned?.videoModel?.ifBlank { if (singleAuto != null) SolCcSwitchStore.primaryModelId(singleAuto) else "sora-2" }
-                                        "voice" -> assigned?.voiceModel?.ifBlank { if (mobile) "" else if (singleAuto != null) SolCcSwitchStore.primaryModelId(singleAuto) else assigned.chatModel }
+                                        "voice" -> assigned?.voiceModel
                                         else -> assigned?.chatModel
                                     }.orEmpty().ifBlank { "默认" }
                                     val isExpanded = editingModule == modKey
+                                    var modelOverrideDraft by remember(modKey, assigned?.id, currentModel, isExpanded) {
+                                        mutableStateOf(if (currentModel == "默认") "" else currentModel)
+                                    }
                                     val keyReady = app.ccSwitch.isProfileConfigured(assigned)
 
                                     Column(
@@ -771,7 +769,6 @@ internal fun SolCcSwitchStudioSheet(
                                             modifier = Modifier.clickable {
                                                 focus.clearFocus(force = true)
                                                 editingModule = if (isExpanded) null else modKey
-                                                modelOverrideDraft = if (currentModel == "默认") "" else currentModel
                                             },
                                             title = modTitle,
                                             providerName = when {
@@ -789,14 +786,14 @@ internal fun SolCcSwitchStudioSheet(
                                         )
                                         if (isExpanded) {
                                             if (mobile && modKey=="voice") Text(
-                                                solTr("实时语音仅处理声音。未配置时优先尝试免费 DeepSeek 语音，服务不可用时使用本地语音。文字对话仍用原模型。","Voice settings only affect speech. Without a voice model we try free DeepSeek speech, then on-device speech. Your chat model stays the same."),
+                                                solTr("自动共用的模型不支持语音时，手机负责转写和朗读。单独设置语音模型不会改变对话模型。","If the shared model cannot handle audio, the device handles speech. A separate voice model only affects speech."),
                                                 color=palette.ink2,style=SolType.Caption)
                                             Row(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                             ) {
                                                 ccState.profiles.forEach { p ->
-                                            val sel = !serviceChat && p.id == (if (mobile && modKey == "voice") assigned?.id else activePid)
+                                                    val sel = !serviceChat && p.id == assigned?.id
                                                     val profileName = providerName(p.id, p.name)
                                                     val hasK = p.apiKey.isNotBlank() || SolCcSwitchStore.isLocalEndpoint(p.baseUrl)
                                                     Surface(
@@ -824,7 +821,7 @@ internal fun SolCcSwitchStudioSheet(
                                                                             low.contains("t2v") || low.contains("seedance") || low.contains("kling")
                                                                     }.orEmpty()
                                                                 }
-                                                                "voice" -> p.voiceModel.trim().ifBlank { if (mobile) "" else targetDefaultModel }
+                                                                "voice" -> p.voiceModel.trim().ifBlank { if (!mobile || p.id == singleAuto?.id) targetDefaultModel else "" }
                                                                 else -> targetDefaultModel
                                                             }
                                                             modelOverrideDraft = nextModel
@@ -1459,7 +1456,7 @@ private fun CcSwitchProfileEditorOverlay(
         "all" to solTr("全部用途", "All tasks"),
         "" to solTr("仅保存", "Save only"),
         "chat" to solTr("对话", "Chat"),
-        "agent" to solTr("任务", "Tasks"),
+        "agent" to solTr("智能体", "Agent"),
         "vision" to solTr("视觉", "Vision"),
         "image" to solTr("生图", "Image"),
         "video" to solTr("视频", "Video"),
@@ -1853,7 +1850,7 @@ private fun CcSwitchProfileEditorOverlay(
                             SolCcSwitchStore.primaryModelId(saved).isNotBlank() &&
                             app.ccSwitch.isProfileConfigured(saved)) previousService?.let(app::clearManagedModel)
                         val effectiveMsg = if (app.ccSwitch.singleAutoProfile()?.id == saved.id && purpose != "all") {
-                            message("已保存并自动用于全部用途", "Saved and applied to all tasks")
+                            message("已保存，未指定的用途自动共用此模型", "Saved. Unassigned tasks now share this model.")
                         } else savedMessage
                         onSaved(effectiveMsg)
                     },

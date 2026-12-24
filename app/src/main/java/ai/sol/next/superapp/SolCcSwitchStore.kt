@@ -167,8 +167,7 @@ class SolCcSwitchStore(
         isProfileConfiguredInState(p, _state.value)
 
     /** Returns the sole configured user model profile when exactly one model profile exists; null otherwise. */
-    fun singleAutoProfile(): ProviderProfile? =
-        singleAutoUniversalProfile(_state.value) { isProfileConfiguredInState(it, _state.value) }
+    fun singleAutoProfile(): ProviderProfile? = singleAutoUniversalProfile(_state.value)
 
     /**
      * True ONLY when CC-Switch has a usable route backed by a real API key or a user-edited /
@@ -483,8 +482,8 @@ class SolCcSwitchStore(
                 ),
                 agentModel = agentModel?.trim() ?: existing?.agentModel.orEmpty(),
                 visionModel = visionModel?.trim() ?: existing?.visionModel.orEmpty(),
-                imageModel = imageModel.trim().ifBlank { existing?.imageModel.orEmpty() },
-                videoModel = videoModel.trim().ifBlank { existing?.videoModel.orEmpty() },
+                imageModel = if (BuildConfig.SOL_CODEX_MOBILE) imageModel.trim() else imageModel.trim().ifBlank { existing?.imageModel.orEmpty() },
+                videoModel = if (BuildConfig.SOL_CODEX_MOBILE) videoModel.trim() else videoModel.trim().ifBlank { existing?.videoModel.orEmpty() },
                 voiceModel = voiceModel?.trim() ?: existing?.voiceModel.orEmpty(),
                 cachedModels = existing?.takeIf {
                     it.baseUrl == resolvedBaseUrl && it.apiKey == finalKey &&
@@ -523,10 +522,8 @@ class SolCcSwitchStore(
                     activeVideoProfileId = finalId,
                 )
             }
-            // When the user has only configured a single model and hasn't assigned separate purpose slots,
-            // automatically bind all unassigned/unconfigured purpose slots to this sole model.
-            next = autoBindSingleModelSlots(next) { isProfileConfiguredInState(it, next) }
-            next
+            // Only chat needs a stored selection. Specialists follow the current profile count.
+            autoBindSingleModelSlots(next)
         }
         val finalProfile = result!!
         val stAfter = _state.value
@@ -587,20 +584,10 @@ class SolCcSwitchStore(
             if (existing.builtInRelay) return false // Built-in New API & Sub2API relays stay available
             val deletingActive = cur.activeChatProfileId == profileId
             val matchedSettingsRoute = settings.matchesCustomRoute(existing.baseUrl, existing.apiKey)
-            val rem = cur.profiles.filterNot { it.id == profileId }
-            val configuredFallback = if (BuildConfig.SOL_CODEX_MOBILE) null else rem.firstOrNull { isProfileConfigured(it) }
+            val configuredFallback = if (BuildConfig.SOL_CODEX_MOBILE) null else
+                cur.profiles.firstOrNull { it.id != profileId && isProfileConfigured(it) }
             val fallbackId = configuredFallback?.id.orEmpty()
-            val nextRaw = cur.copy(
-                profiles = rem,
-                activeChatProfileId = if (cur.activeChatProfileId == profileId) fallbackId else cur.activeChatProfileId,
-                activeAgentProfileId = if (cur.activeAgentProfileId == profileId) fallbackId else cur.activeAgentProfileId,
-                activeVisionProfileId = if (cur.activeVisionProfileId == profileId) fallbackId else cur.activeVisionProfileId,
-                activeImageProfileId = if (cur.activeImageProfileId == profileId) fallbackId else cur.activeImageProfileId,
-                activeVideoProfileId = if (cur.activeVideoProfileId == profileId) fallbackId else cur.activeVideoProfileId,
-                activeVoiceProfileId = if (cur.activeVoiceProfileId == profileId) fallbackId else cur.activeVoiceProfileId,
-            )
-            // If deleting a model leaves exactly 1 configured model, automatically promote it for all purposes.
-            val next = autoBindSingleModelSlots(nextRaw) { isProfileConfiguredInState(it, nextRaw) }
+            val next = afterRemoval(cur, profileId, fallbackId)
             val promotedSolo = singleAutoUniversalProfile(next) { isProfileConfiguredInState(it, next) }
             persistLocked(next)
             _state.value = next
@@ -1127,6 +1114,8 @@ class SolCcSwitchStore(
         val savedUrl = settings.customApiBaseUrl.value
         val savedModel = settings.customModelId.value
         if (BuildConfig.SOL_CODEX_MOBILE && !loadFailed) {
+            val selected = setOf(base.activeImageProfileId, base.activeVideoProfileId)
+            profiles = profiles.map { if (it.id in selected) it else mobileTemplate(it) }
             val legacy = settings.customModelProfiles.value
             val activeId = settings.activeModelProfileId.value
             val named = legacy.firstOrNull { it.id == activeId }
@@ -1134,7 +1123,8 @@ class SolCcSwitchStore(
             if (named == null && savedUrl.isNotBlank() &&
                 (savedKey.isNotBlank() || isLocalEndpoint(savedUrl)) &&
                 !isPlaceholderEndpoint(savedUrl) && !savedUrl.contains("/v2/trial/") &&
-                profiles.none { it.baseUrl == savedUrl && it.apiKey == savedKey && it.chatModel == savedModel }) {
+                profiles.none { it.baseUrl == savedUrl && it.apiKey == savedKey &&
+                    (it.chatModel == savedModel || (it.id == base.activeChatProfileId && primaryModelId(it) == savedModel)) }) {
                 imports += SolSettingsStore.CustomModelProfile("legacy", savedModel, savedUrl, savedModel, savedKey,
                     protocol = settings.customApiProtocol.value)
             }
@@ -1232,10 +1222,21 @@ class SolCcSwitchStore(
             return configured.singleOrNull()
         }
 
-        /** Keep the user's saved voice field, even when the only configured profile is for chat. */
-        internal fun conversationVoiceProfile(state: CcSwitchState): ProviderProfile? {
-            val chosen = resolveExplicitOrSingleAutoModule(state, "voice") ?: return null
-            return state.profiles.firstOrNull { it.id == chosen.id }
+        /** Project the voice route just like the other tasks. Never persist this projection. */
+        internal fun conversationVoiceProfile(state: CcSwitchState): ProviderProfile? =
+            resolveExplicitOrSingleAutoModule(state, "voice")
+
+        internal fun afterRemoval(state: CcSwitchState, id: String, chatFallback: String = ""): CcSwitchState {
+            val remaining = state.copy(
+                profiles = state.profiles.filterNot { it.id == id },
+                activeChatProfileId = if (state.activeChatProfileId == id) chatFallback else state.activeChatProfileId,
+                activeAgentProfileId = state.activeAgentProfileId.takeUnless { it == id } ?: chatFallback,
+                activeVisionProfileId = state.activeVisionProfileId.takeUnless { it == id } ?: chatFallback,
+                activeVoiceProfileId = state.activeVoiceProfileId.takeUnless { it == id } ?: chatFallback,
+                activeImageProfileId = state.activeImageProfileId.takeUnless { it == id } ?: chatFallback,
+                activeVideoProfileId = state.activeVideoProfileId.takeUnless { it == id } ?: chatFallback,
+            )
+            return autoBindSingleModelSlots(remaining)
         }
 
         internal fun resolveExplicitOrSingleAutoModule(
@@ -1339,6 +1340,17 @@ class SolCcSwitchStore(
             if (octets.size != 4 || octets.any { it !in 0..255 }) return false
             return octets[0] == 127 || octets[0] == 10 ||
                 (octets[0] == 192 && octets[1] == 168) || (octets[0] == 172 && octets[1] in 16..31)
+        }
+
+        // Suggested media model names are not user assignments. Keep old configured cards intact.
+        internal fun mobileTemplate(p: ProviderProfile): ProviderProfile {
+            if (p.status != "unconfigured" || p.apiKey.isNotBlank() || p.requestCount != 0L || p.lastTtftMs != null) return p
+            val original = mediaTemplates[p.id] ?: return p
+            return if (p == original) p.copy(imageModel = "", videoModel = "") else p
+        }
+
+        private val mediaTemplates by lazy {
+            defaultProfiles().filter { it.imageModel.isNotBlank() || it.videoModel.isNotBlank() }.associateBy { it.id }
         }
 
         fun defaultProfiles(): List<ProviderProfile> = listOf(

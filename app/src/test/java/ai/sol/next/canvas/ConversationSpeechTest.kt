@@ -8,11 +8,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationSpeechTest {
-    @Test fun singleTextProfileNeverBecomesASpeechModel() {
+    @Test fun singleTextProfileUsesLocalSpeechAndExplicitVoiceTakesPriority() {
         val chat = SolCcSwitchStore.ProviderProfile("chat", "Chat", "openai",
             baseUrl = "https://api.openai.com/v1", apiKey = "fixture", chatModel = "text-only")
         val state = SolCcSwitchStore.CcSwitchState(profiles = listOf(chat), activeChatProfileId = chat.id)
-        assertEquals("", SolCcSwitchStore.conversationVoiceProfile(state)?.voiceModel)
+        val shared = SolCcSwitchStore.conversationVoiceProfile(state)
+        assertEquals("text-only", shared?.voiceModel)
+        assertTrue(sharedTextVoice(state, shared))
+        assertEquals("", chat.voiceModel)
+        val audio = state.copy(profiles = listOf(chat.copy(chatModel = "gpt-realtime")))
+        val realtime = SolCcSwitchStore.conversationVoiceProfile(audio)
+        assertTrue(MobileRealtimeWire.supports(realtime))
+        assertFalse(sharedTextVoice(audio, realtime))
         val voice = chat.copy(id = "voice", voiceModel = "gpt-realtime")
         val separate = state.copy(profiles = listOf(chat, voice), activeVoiceProfileId = voice.id)
         assertEquals(voice, SolCcSwitchStore.conversationVoiceProfile(separate))

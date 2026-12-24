@@ -113,11 +113,102 @@ function fileTree(r,dir,link){
   </div>${entries.join('')}</div>`;
 }
 
-function fileCode(text,truncated=false){
+function releaseChanges(base,head) {
+  const previous=new Map(base.files.map(f=>[f.name,f]));
+  const current=new Map(head.files.map(f=>[f.name,f]));
+  const changes=[];
+  for(const name of [...new Set([...previous.keys(),...current.keys()])].sort()){
+    const a=previous.get(name),b=current.get(name);
+    if(a?.digest===b?.digest)continue;
+    changes.push({name,status:!a?'added':!b?'removed':'modified',before:a?.id,after:b?.id});
+  }
+  return {changes,oldBody:base.body,newBody:head.body};
+}
+
+async function compareReleases(r,baseId,ticket){
+  if(!r.versions.some(v=>v.id===baseId))throw Error('notFound');
+  const base=await api(project(r.id)+'?release='+encodeURIComponent(baseId));
+  if(ticket!==epoch)return;
+  const comparison=releaseChanges(base,r);
+  const count=comparison.changes.length+Number(base.body!==r.body);
+  const versions=(id,what,selected)=>`<label>${what}<select id="${id}" class="wide">${r.versions.map(v=>`<option value="${v.id}" ${v.id===selected?'selected':''}>${esc(v.version)}</option>`).join('')}</select></label>`;
+  const url=(from,to)=>repoURL(r.id,'releases',{base:from,release:to});
+  $('repo-content').innerHTML=`<div class="between wide-mobile"><h2>${icon('diff')} ${t('比较版本','Compare releases')}</h2>
+    <a class="button" href="${repoURL(r.id,'releases',{release:r.release})}">${labels.releases}</a></div>
+    <div class="box pad compare-select">
+    ${versions('base',t('基准版本','Base'),base.release)}
+    <a class="button" href="${url(r.release,base.release)}" aria-label="${t('交换版本','Swap versions')}">⇄</a>
+    ${versions('head',t('对比版本','Compare'),r.release)}</div>
+    <h3>${count?`${count} ${t('个文件有变化','changed files')}`:t('两个版本的文件和 README 相同。','Identical files and README.')}</h3>
+    <div id="changes" class="stack"></div>`;
+  for(const id of ['base','head'])bind(id,()=>go(url($('base').value,$('head').value)),'change');
+  reviewChanges(comparison,ticket);
+}
+
+function bindHistory(r,selected,readme,ticket){
+  let cursor=0;
+  const versions=r.versions;
+  const history=$('file-history');
+  const more=$('more-history');
+  const mount=$('history-rows');
+  async function loadNext(){
+    const end=Math.min(cursor+6,versions.length);
+    for(;cursor<end;cursor++){
+      const v=versions[cursor];
+      const data=v.id===r.release?r:await api(project(r.id)+'?release='+encodeURIComponent(v.id));
+      if(ticket!==epoch)return;
+      const file=readme?(data.body?{id:'readme'}:null):data.files.find(f=>f.name===selected.name);
+      const url=repoURL(r.id,'code',{release:v.id,file:file?.id});
+      const row=document.createElement('div');
+      row.className='between history-row';
+      row.innerHTML=`<div>${file?`<a href="${url}">${esc(v.version)}</a>`:`${esc(v.version)} · ${t('文件不存在','Absent')}`}
+        ${v.id===r.release?`<span class="pill latest">${t('当前查看','Viewing')}</span>`:''}
+        <time>${date(v.published)}</time></div>
+        ${cursor+1<versions.length?`<a href="${repoURL(r.id,'releases',{base:versions[cursor+1].id,release:v.id})}">${icon('diff')} ${t('比较版本','Compare')}</a>`:''}`;
+      mount.appendChild(row);
+    }
+    more.hidden=cursor===versions.length;
+  }
+  bind('more-history',loadNext);
+  bind('history',()=>{
+    history.hidden=!history.hidden;
+    $('history').setAttribute('aria-expanded',String(!history.hidden));
+    if(!history.hidden&&!cursor)more.click();
+  });
+}
+
+function fileCode(text,truncated=false,makeLink){
   if(text===null)return `<div class="pad hint">${t('二进制文件无法预览，请下载查看。','Binary file. Download to view it.')}</div>`;
   const lines=text.split('\n'),count=Math.min(5000,lines.length);
-  const listing=`<div class="source" dir="ltr"><pre aria-hidden="true">${Array.from({length:count},(_,i)=>i+1).join('\n')}</pre><pre><code>${esc(lines.slice(0,count).join('\n'))}</code></pre></div>`;
+  const nums=Array.from({length:count},(_,i)=>`<a data-line="${i+1}" href="${makeLink(i+1)}">${i+1}</a>`).join('\n');
+  const body=lines.slice(0,count).map((s,i)=>`<span data-row="${i+1}">${esc(s)}</span>`).join('\n');
+  const listing=`<div class="source" dir="ltr"><pre class="numbers">${nums}</pre><pre><code>${body}</code></pre></div>`;
   return listing+(count<lines.length||truncated?`<p class="notice">${t('已显示部分内容。请下载完整文件。','Partial preview. Download for the full file.')}</p>`:'');
+}
+
+function bindCodeLines(link,file,q,ticket){
+  const source=$('source');
+  const lineLink=n=>link({file,line:n});
+  const mark=(n,scroll)=>{
+    const active=source.querySelector(`[data-line="${n}"]`);
+    if(!active)return;
+    for(const old of source.querySelectorAll('.marked'))old.classList.remove('marked');
+    active.classList.add('marked');
+    const row=source.querySelector(`[data-row="${n}"]`);
+    row.classList.add('marked');
+    if(scroll)requestAnimationFrame(()=>{if(ticket===epoch)active.scrollIntoView({block:'center'})});
+  };
+  const initial=Number(q.get('line'));
+  if(Number.isInteger(initial)&&initial>0)mark(initial,true);
+  source.addEventListener('click',e=>{
+    const anchor=e.target.closest('a[data-line]');
+    if(!anchor||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+    e.preventDefault();
+    const n=anchor.dataset.line;
+    mark(n,false);
+    activeHash=lineLink(n);
+    history.replaceState(null,'',activeHash);
+  });
 }
 
 async function repository(r,section,q,ticket){
@@ -128,12 +219,17 @@ async function repository(r,section,q,ticket){
   const dir=selected?selected.name.slice(0,selected.name.lastIndexOf('/')+1):q.get('dir')||'';
   if((file&&!selected)||(dir&&(!dir.endsWith('/')||!r.files.some(f=>f.name.startsWith(dir)))))throw Error('notFound');
   const releaseURL=repoURL(r.id,'releases',{release:r.release});
+  const previous=r.versions[r.versions.findIndex(v=>v.id===r.release)+1];
+  const compare=previous||r.versions.find(v=>v.id!==r.release);
+  const compareLink=compare?`<a class="button" id="compare-releases" href="${repoURL(r.id,'releases',{release:r.release,base:compare.id})}">${icon('diff')} ${t('比较版本','Compare')}</a>`:'';
   if(section==='releases'){
+    if(q.has('base'))return compareReleases(r,q.get('base'),ticket);
     target.innerHTML=`<div class="release-grid">
     <nav class="box versions" aria-label="${labels.releases}"><h3 class="section">${labels.releases} · ${r.versions.length}</h3>
       ${r.versions.map(v=>`<a href="${link({release:v.id})}" ${r.release===v.id?'aria-current="page"':''}>${icon('releases')} ${esc(v.version)} <time>${date(v.published)}</time></a>`).join('')}
     </nav>
     <section class="stack">
+      ${compareLink}
       <div class="box"><div class="section between wide-mobile"><h2>${esc(r.version)} ${r.release===r.current?`<span class="pill latest">${labels.latest}</span>`:''}</h2>
       <a class="button" href="${repoURL(r.id,'code',{release:r.release})}">${icon('code')} ${t('浏览文件','Browse files')}</a></div>
       <div class="pad"><p class="hint">${esc(r.author)} · ${date(r.published)}</p><div class="markdown space">${markdown(r.notes||r.summary)}</div></div></div>
@@ -155,7 +251,9 @@ async function repository(r,section,q,ticket){
     <div class="box pad stack" hidden id="file-search"><input id="filename" type="search" placeholder="${t('输入文件路径','Type a file path')}" aria-label="${t('查找文件','Find file')}"><div id="matches" class="stack small"></div></div>
     ${dir||file?crumbs:''}
     ${selected?`<section class="box"><div class="between section wide-mobile"><h3>${icon('file')} ${esc(selected.name.split('/').at(-1))}</h3>
-      <button id="copy-source">${icon('copy')} ${t('复制内容','Copy contents')}</button></div>
+      <div class="actions"><button id="history" aria-expanded="false" aria-controls="file-history">${icon('latest')} ${t('文件历史','History')}</button>
+      <button id="copy-source">${icon('copy')} ${t('复制内容','Copy contents')}</button></div></div>
+      <div id="file-history" hidden><div id="history-rows"></div><button id="more-history">${t('更多版本','More releases')}</button></div>
       <div id="source" aria-live="polite"><p class="pad">${t('正在加载…','Loading…')}</p></div>
       ${readme?'':fileRow(selected)}</section>`:
       fileTree(r,dir,link)+(!dir&&r.body?description:'')}
@@ -174,10 +272,12 @@ async function repository(r,section,q,ticket){
   });
   $('filename').addEventListener('input',search);
   if(!selected)return;
+  bindHistory(r,selected,readme,ticket);
   $('copy-source').hidden=true;
   const preview=readme?{text:r.body}:await api('./api/files/'+selected.id+'/preview');
   if(ticket!==epoch)return;
-  $('source').innerHTML=fileCode(preview.text,preview.truncated);
+  $('source').innerHTML=fileCode(preview.text,preview.truncated,n=>link({file,line:n}));
+  bindCodeLines(link,file,q,ticket);
   if(preview.text!==null&&!preview.truncated){
     $('copy-source').hidden=false;
     bind('copy-source',async()=>{

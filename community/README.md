@@ -101,6 +101,8 @@ POST /api/projects takes title, summary, kind, tags, body, license, version, not
 
 ### Repository collaboration
 
+Open a file and click a line number to highlight it. The share button copies a link to that line in the published snapshot. History shows the same file path across releases, six at a time, and marks missing paths. Use Releases to compare two snapshots and swap the direction of the diff. File changes use the stored digests. Text comparisons use bounded previews and link to the original downloads.
+
 Star uses the existing like action and preserves earlier stars. POST /api/projects/ID/fork with an empty object creates one published copy per member from another author's current release. A reserved license blocks forking. Forks share immutable attachment objects and retain those files independently when the source is removed. Each file counts against the original uploader's quota while references exist.
 
 Use /api/projects/ID/issues and /api/projects/ID/pulls for discussions. GET accepts state (open, closed or merged) and offset, returning up to 20 items. POST takes title (1–160 characters), optional body (up to 10,000 characters) and, for a pull request, source (the author's fork ID). Both kinds share a number sequence. GET the numbered item for details and up to 100 replies starting at offset. POST to its /comments with body (1–3000 characters) or /state with state (open or closed). Only the author and project owner can change state.

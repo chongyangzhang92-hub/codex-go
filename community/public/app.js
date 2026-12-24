@@ -443,7 +443,7 @@ async function detail(q,ticket){
     });
     bind('report',()=>report());
     bind('share',async()=>{
-      const link=new URL(section==='code'?repoURL(id,section,{release:r.release}):activeHash,location.href).href;
+      const link=new URL(section==='code'?repoURL(id,section,{...Object.fromEntries(new URLSearchParams(activeHash.split('?')[1])),release:r.release}):activeHash,location.href).href;
       try{await navigator.clipboard.writeText(link);toast(t('链接已复制','Link copied'))}
       catch{prompt(t('复制以下链接','Copy the link below'),link)}
     });

@@ -57,12 +57,14 @@
   font-size: 12px;
   line-height: 1.45;
   font-weight: 400;
-  color: var(--color-text-secondary, #6d6d6d);
+  color: var(--color-text-secondary, var(--phone-secondary, #6d6d6d));
   text-wrap: balance;
   pointer-events: none;
   user-select: none;
 }
-:has(> [data-solnext-home-guide]):has(> [data-phone-home-wireless-note]) {
+:has(> [data-solnext-home-guide]):has(> [data-phone-home-wireless-note]),
+:has(> [data-solnext-home-hero]):has(> [data-phone-home-wireless-note]),
+:has([data-solnext-home-guide], [data-solnext-home-hero]):has(> [data-phone-home-wireless-note]) {
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -202,7 +204,8 @@
 [data-codex-right-open] [data-phone-home-community],
 [data-codex-ime] [data-phone-wireless-note],
 [data-codex-drawer-open] [data-phone-wireless-note],
-[data-codex-right-open] [data-phone-wireless-note] {
+[data-codex-right-open] [data-phone-wireless-note],
+[data-codex-ime] [data-phone-home-wireless-note] {
   display: none;
 }
 [data-phone-client] [data-phone-wireless-note] {

@@ -555,7 +555,12 @@ function createPhoneHarness(opts: {
   contextList.querySelector = (s: string) => s === "button[data-list-navigation-item]" ? sourceItem : null;
   let showContextList = false;
   let homeGuides: any[] = [];
+  let homeHeroes: any[] = [];
+  let codexHomeHeroes: any[] = [];
+  let workHomeHeroes: any[] = [];
+  let gameSourceEl: any = null;
   let homeFeedEl: any = null;
+  const computedStyles = new WeakMap<any, Record<string, string>>();
   let composerMounted = opts.shellMounted !== false;
   let workspaceMounted = false;
   const workspaceEl = makeEl();
@@ -580,6 +585,7 @@ function createPhoneHarness(opts: {
     querySelector: (s: string) => {
       if (s === '[data-sol-dirty="true"]') return extraDirtyNode;
       if (s === "[data-home-feed-composer]") return homeFeedEl;
+      if (s === '[data-feature="game-source"]') return gameSourceEl;
       if (s === "[data-app-shell-workspace]") return workspaceMounted ? workspaceEl : null;
       if (s.includes("data-mention-section-items")) return showContextList ? contextList : null;
       return null;
@@ -593,6 +599,26 @@ function createPhoneHarness(opts: {
         }
         return homeGuides;
       }
+      if (s.includes("[data-solnext-home-hero]")) {
+        if (s.includes(':not([aria-hidden="true"])')) {
+          return homeHeroes.filter((el) => el.getAttribute("aria-hidden") !== "true" && !el.hasAttribute("inert"));
+        }
+        return homeHeroes;
+      }
+      if (s.includes('[data-feature="game-source"].heading-xl')) {
+        return codexHomeHeroes.filter((el) =>
+          el.getAttribute("aria-hidden") !== "true" &&
+          !el.hasAttribute("inert") &&
+          (!s.includes(":not(.invisible)") || !el.classList?.contains?.("invisible")),
+        );
+      }
+      if (s.includes('[data-feature="game-source"] .heading-xl')) {
+        return workHomeHeroes.filter((el) =>
+          el.getAttribute("aria-hidden") !== "true" &&
+          !el.hasAttribute("inert") &&
+          (!s.includes(":not(.invisible)") || !el.classList?.contains?.("invisible")),
+        );
+      }
       return [];
     },
   };
@@ -601,12 +627,14 @@ function createPhoneHarness(opts: {
   let rootLangObserver: Function | undefined;
   let rootTreeObserver: Function | undefined;
   let editorObserver: Function | undefined;
+  let homeSourceObserver: { fn: Function; target: any } | null = null;
+  let forwardBrowserFn: Function | undefined;
   const window: any = {
     ...events(),
     __codexMobileI18n: i18n,
     ...(typeof opts.localeSettleMs === "number" ? { __codexLocaleSettleMs: opts.localeSettleMs } : {}),
     visualViewport: { ...events(), width: 400, height: 800, offsetTop: 0, offsetLeft: 0 },
-    solnextBrowser: { connect() {} },
+    solnextBrowser: { connect(fn: Function) { forwardBrowserFn = fn; } },
     navigator: { mediaDevices: { getUserMedia: async () => { throw Error("no mic"); } } },
   };
   window.top = window;
@@ -621,7 +649,7 @@ function createPhoneHarness(opts: {
     CustomEvent: class { constructor(public type: string, public detail?: any) {} },
     MessageEvent: class { constructor(public type: string, opts: object) { Object.assign(this, opts); } },
     Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
-    getComputedStyle: () => ({ visibility: "visible" }),
+    getComputedStyle: (el: any) => ({ visibility: "visible", ...(computedStyles.get(el) || {}) }),
     getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
     requestAnimationFrame: (fn: Function) => frames.push(fn),
     setTimeout,
@@ -638,8 +666,11 @@ function createPhoneHarness(opts: {
         if (el === root && options?.attributeFilter?.includes("lang")) rootLangObserver = this.fn;
         else if (el === root) rootTreeObserver = this.fn;
         else if (el === editor) editorObserver = this.fn;
+        else if (el && options?.characterData) homeSourceObserver = { fn: this.fn, target: el };
       }
-      disconnect() {}
+      disconnect() {
+        if (homeSourceObserver?.fn === this.fn) homeSourceObserver = null;
+      }
     },
   });
 
@@ -673,12 +704,49 @@ function createPhoneHarness(opts: {
       rootTreeObserver?.([{ type: "childList", target: root, addedNodes: guides.length ? [guideNode] : [], removedNodes: guides.length ? [] : [guideNode] }]);
       flush();
     },
+    setHomeHeroes: (heroes: any[]) => {
+      homeHeroes = heroes;
+      const heroNode = { nodeType: 1, matches: (s: string) => s.includes("data-solnext-home-hero") };
+      rootTreeObserver?.([{ type: "childList", target: root, addedNodes: heroes.length ? [heroNode] : [], removedNodes: heroes.length ? [] : [heroNode] }]);
+      flush();
+    },
+    swapHomeHeadings: (guides: any[], heroes: any[]) => {
+      homeGuides = guides;
+      homeHeroes = heroes;
+      const guideNode = { nodeType: 1, matches: (s: string) => s.includes("data-solnext-home-guide") };
+      const heroNode = { nodeType: 1, matches: (s: string) => s.includes("data-solnext-home-hero") };
+      rootTreeObserver?.([{
+        type: "childList",
+        target: root,
+        addedNodes: [...(guides.length ? [guideNode] : []), ...(heroes.length ? [heroNode] : [])],
+        removedNodes: [...(!guides.length ? [guideNode] : []), ...(!heroes.length ? [heroNode] : [])],
+      }]);
+      flush();
+    },
+    setCodexHomeHeroes: (heroes: any[]) => {
+      codexHomeHeroes = heroes;
+      const heroNode = { nodeType: 1, matches: (s: string) => s.includes('data-feature="game-source"') };
+      rootTreeObserver?.([{ type: "childList", target: root, addedNodes: heroes.length ? [heroNode] : [], removedNodes: heroes.length ? [] : [heroNode] }]);
+      flush();
+    },
+    setWorkHomeHeroes: (heroes: any[]) => {
+      workHomeHeroes = heroes;
+      const heroNode = { nodeType: 1, matches: (s: string) => s.includes('[data-feature="game-source"] .heading-xl') };
+      rootTreeObserver?.([{ type: "childList", target: root, addedNodes: heroes.length ? [heroNode] : [], removedNodes: heroes.length ? [] : [heroNode] }]);
+      flush();
+    },
     setHomeFeed: (feed: any) => {
       homeFeedEl = feed;
       const feedNode = { nodeType: 1, matches: (s: string) => s.includes("data-home-feed-composer") };
       rootTreeObserver?.([{ type: "childList", target: root, addedNodes: feed ? [feedNode] : [], removedNodes: feed ? [] : [feedNode] }]);
       flush();
     },
+    setGameSource: (el: any) => { gameSourceEl = el; },
+    setComputedStyle: (el: any, style: Record<string, string>) => { computedStyles.set(el, style); },
+    emitRootMutations: (records: any[]) => { rootTreeObserver?.(records); flush(); },
+    emitHomeSourceCharacterData: () => { homeSourceObserver?.fn([{ type: "characterData", target: homeSourceObserver.target }]); flush(); },
+    hasHomeSourceObserver: () => !!homeSourceObserver,
+    browserSurface: (action: string, id: string, visible?: boolean) => { forwardBrowserFn?.({ type: "browser", action, id, visible }); flush(); },
     makeEl,
   };
 }
@@ -1513,10 +1581,317 @@ test("phone.js mounts localized wireless-debugging note below visible home guide
   expect(wrapperSiblings[0].dataset.phoneHomeWirelessNote).toBe("hero");
   expect(wrapperSiblings[0].previousElementSibling).toBe(headingWrapper);
 
-  // Defensive CSS rules in identity.css guarantee vertical full-width stacking below [data-solnext-home-guide]
+  // Defensive CSS rules in identity.css guarantee vertical full-width stacking below [data-solnext-home-guide] & [data-solnext-home-hero],
+  // including nested Work Home parents, and hide the hero note when soft IME opens!
   const identityCss = readFileSync(identityCssPath, "utf8");
   expect(identityCss).toMatch(/\[data-phone-home-wireless-note\]\s*\{[^}]*display:\s*block;[^}]*width:\s*100%;/s);
   expect(identityCss).toMatch(/\[class\*="inline-flex"\]\s*>\s*\[data-phone-home-wireless-note\][\s\S]*?flex-basis:\s*100%;/s);
+  expect(identityCss).toContain(":has(> [data-solnext-home-hero]):has(> [data-phone-home-wireless-note])");
+  expect(identityCss).toContain(":has([data-solnext-home-guide], [data-solnext-home-hero]):has(> [data-phone-home-wireless-note])");
+  expect(identityCss).toMatch(/\[data-codex-ime\]\s+\[data-phone-home-wireless-note\]\s*\{\s*display:\s*none;\s*\}/s);
+});
+
+test("phone.js anchors hero wireless note outside absolute overlay on non-zh-CN Work Home and never forces zh-CN modelOffer", () => {
+  const i18n = loadFreshI18n();
+  const wirelessKey = "注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。";
+  const offerKey = "DeepSeek V4.1 Flash · 查看额度与优惠";
+  const h = createPhoneHarness({ initialLang: "ja-JP", initialPath: "/" });
+
+  const relativeHostSiblings: any[] = [];
+  const relativeHost = h.makeEl();
+  relativeHost.className = "relative w-full min-w-0 text-center select-none";
+  relativeHost.after = (node: any) => {
+    node.previousElementSibling = relativeHost;
+    node.after = (next: any) => { next.previousElementSibling = node; };
+    relativeHostSiblings.push(node);
+  };
+
+  const absOverlaySiblings: any[] = [];
+  const absOverlay = h.makeEl();
+  absOverlay.className = "absolute inset-x-0 bottom-0";
+  absOverlay.parentElement = relativeHost;
+  absOverlay.after = (node: any) => { node.previousElementSibling = absOverlay; absOverlaySiblings.push(node); };
+
+  const outerDiv = h.makeEl();
+  outerDiv.className = "heading-xl font-normal whitespace-pre-wrap text-default browser:min-h-10.5";
+  outerDiv.parentElement = absOverlay;
+
+  const innerWrap = h.makeEl();
+  innerWrap.className = "relative inline-block max-w-full";
+  innerWrap.parentElement = outerDiv;
+
+  const heroSiblings: any[] = [];
+  const visibleHero = h.makeEl();
+  visibleHero.setAttribute("data-solnext-home-hero", "");
+  visibleHero.parentElement = innerWrap;
+  visibleHero.classList = { contains: () => false };
+  visibleHero.after = (node: any) => { node.previousElementSibling = visibleHero; heroSiblings.push(node); };
+
+  const hiddenHeroSiblings: any[] = [];
+  const hiddenHero = h.makeEl();
+  hiddenHero.setAttribute("data-solnext-home-hero", "");
+  hiddenHero.setAttribute("aria-hidden", "true");
+  hiddenHero.setAttribute("inert", "");
+  hiddenHero.classList = { contains: (c: string) => c === "invisible" };
+  hiddenHero.after = (node: any) => { node.previousElementSibling = hiddenHero; hiddenHeroSiblings.push(node); };
+
+  h.setHomeGuides([]);
+  h.setHomeHeroes([hiddenHero, visibleHero]);
+  h.receive({ type: "state", modelOffer: "plans" });
+
+  // Hidden spacer never receives a note
+  expect(hiddenHeroSiblings).toHaveLength(0);
+  // Hero note MUST be inserted after relativeHost (outside absolute overlay), NEVER inside absOverlay or directly after hero
+  expect(heroSiblings).toHaveLength(0);
+  expect(absOverlaySiblings).toHaveLength(0);
+  expect(relativeHostSiblings).toHaveLength(1);
+  const heroNote = relativeHostSiblings[0];
+  expect(heroNote.dataset.phoneHomeWirelessNote).toBe("hero");
+  expect(heroNote.textContent).toBe(i18n.t(wirelessKey, "ja-JP"));
+  expect(heroNote.textContent).not.toContain("无线调试");
+
+  // modelOffer must be localized in ja-JP, never forced to zh-CN
+  const offerRow = h.created.find((el) => el.isConnected && el.dataset?.phoneModelOffer === "home");
+  expect(offerRow).toBeDefined();
+  expect(offerRow.dataset.offerLabel).toBe(i18n.t(offerKey, "ja-JP"));
+  expect(offerRow.dataset.offerLabel).not.toBe(offerKey);
+
+  // Even if a [data-solnext-home-guide] element is still momentarily present while root.lang is ja-JP,
+  // mountOffers must NOT force zh-CN!
+  const staleGuide = h.makeEl();
+  staleGuide.setAttribute("data-solnext-home-guide", "");
+  staleGuide.parentElement = innerWrap;
+  staleGuide.classList = { contains: () => false };
+  staleGuide.after = () => {};
+  h.setHomeGuides([staleGuide]);
+  h.receive({ type: "state", modelOffer: "plans" });
+  const offerAfter = h.created.find((el) => el.isConnected && el.dataset?.phoneModelOffer === "home");
+  expect(offerAfter.dataset.offerLabel).toBe(i18n.t(offerKey, "ja-JP"));
+
+  // Live zh-CN <-> ja-JP <-> zh-CN atomic React guide/hero swap keeps the exact same 1 note in place with zero duplicates!
+  h.swapHomeHeadings([staleGuide], []);
+  h.triggerLangMutation("zh-CN");
+  expect(relativeHostSiblings).toHaveLength(1);
+  expect(heroNote.isConnected).toBe(true);
+  expect(heroNote.textContent).toBe(wirelessKey);
+
+  h.swapHomeHeadings([], [visibleHero]);
+  h.triggerLangMutation("ja-JP");
+  expect(relativeHostSiblings).toHaveLength(1);
+  expect(heroNote.isConnected).toBe(true);
+  expect(heroNote.textContent).toBe(i18n.t(wirelessKey, "ja-JP"));
+
+  h.swapHomeHeadings([staleGuide], []);
+  h.triggerLangMutation("zh-CN");
+  expect(relativeHostSiblings).toHaveLength(1);
+  expect(heroNote.isConnected).toBe(true);
+  expect(heroNote.textContent).toBe(wirelessKey);
+
+  // Even across a non-atomic unmount -> remount gap, the old note is removed cleanly and exactly 1 connected note remains!
+  h.setHomeGuides([]);
+  expect(relativeHostSiblings.filter((n) => n.isConnected)).toHaveLength(0);
+  h.setHomeHeroes([visibleHero]);
+  h.triggerLangMutation("ja-JP");
+  expect(relativeHostSiblings.filter((n) => n.isConnected)).toHaveLength(1);
+  expect(relativeHostSiblings.filter((n) => n.isConnected)[0].textContent).toBe(i18n.t(wirelessKey, "ja-JP"));
+
+  // Unrelated outer position:absolute layout container (e.g. route wrapper in Codex Home) MUST NEVER be climbed out of!
+  const outerPageSiblings: any[] = [];
+  const outerPage = h.makeEl();
+  outerPage.className = "relative flex-1";
+  outerPage.after = (node: any) => { node.previousElementSibling = outerPage; outerPageSiblings.push(node); };
+
+  const unrelatedAbsWrapper = h.makeEl();
+  unrelatedAbsWrapper.className = "absolute inset-0 overflow-y-auto";
+  unrelatedAbsWrapper.parentElement = outerPage;
+
+  const codexCol = h.makeEl();
+  codexCol.className = "flex w-full flex-col items-center gap-6";
+  codexCol.parentElement = unrelatedAbsWrapper;
+
+  const codexHeroSiblings: any[] = [];
+  const codexHero = h.makeEl();
+  codexHero.className = "heading-xl flex min-h-lh max-w-full min-w-0 items-end justify-center text-center";
+  codexHero.textContent = "何に取り組みましょうか？";
+  codexHero.parentElement = codexCol;
+  codexHero.classList = { contains: () => false };
+  codexHero.after = (node: any) => {
+    node.previousElementSibling = codexHero;
+    node.after = (next: any) => { next.previousElementSibling = node; };
+    codexHeroSiblings.push(node);
+  };
+
+  h.setHomeGuides([]);
+  h.setHomeHeroes([]);
+  h.triggerLangMutation("ja-JP");
+  h.setCodexHomeHeroes([codexHero]);
+  expect(outerPageSiblings).toHaveLength(0);
+  expect(codexHeroSiblings).toHaveLength(1);
+  expect(codexHeroSiblings[0].dataset.phoneHomeWirelessNote).toBe("hero");
+  expect(codexHeroSiblings[0].previousElementSibling).toBe(codexHero);
+  expect(codexHeroSiblings[0].textContent).toBe(i18n.t(wirelessKey, "ja-JP"));
+
+  // Nested Work Home fallback ([data-feature="game-source"] > relativeHost > absOverlay > div.heading-xl)
+  // mounts cleanly outside absOverlay and ignores invisible aria-hidden .heading-xl spacers!
+  const nestedHostSiblings: any[] = [];
+  const nestedHost = h.makeEl();
+  nestedHost.className = "relative w-full min-w-0 text-center select-none";
+  nestedHost.after = (node: any) => {
+    node.previousElementSibling = nestedHost;
+    node.after = (next: any) => { next.previousElementSibling = node; };
+    nestedHostSiblings.push(node);
+  };
+
+  const nestedSpacerSiblings: any[] = [];
+  const nestedSpacer = h.makeEl();
+  nestedSpacer.setAttribute("aria-hidden", "true");
+  nestedSpacer.setAttribute("inert", "");
+  nestedSpacer.className = "heading-xl invisible font-normal whitespace-pre-wrap";
+  nestedSpacer.classList = { contains: (c: string) => c === "invisible" };
+  nestedSpacer.textContent = "何に取り組みましょうか？";
+  nestedSpacer.parentElement = nestedHost;
+  nestedSpacer.after = (node: any) => { nestedSpacerSiblings.push(node); };
+
+  const nestedAbs = h.makeEl();
+  nestedAbs.className = "absolute inset-x-0 bottom-0";
+  nestedAbs.parentElement = nestedHost;
+
+  const nestedHeadingSiblings: any[] = [];
+  const nestedHeading = h.makeEl();
+  nestedHeading.className = "heading-xl font-normal whitespace-pre-wrap text-default browser:min-h-10.5";
+  nestedHeading.classList = { contains: () => false };
+  nestedHeading.textContent = "何に取り組みましょうか？";
+  nestedHeading.parentElement = nestedAbs;
+  nestedHeading.after = (node: any) => { nestedHeadingSiblings.push(node); };
+
+  h.setCodexHomeHeroes([]);
+  h.setWorkHomeHeroes([nestedSpacer, nestedHeading]);
+  expect(nestedSpacerSiblings).toHaveLength(0);
+  expect(nestedHeadingSiblings).toHaveLength(0);
+  expect(nestedHostSiblings).toHaveLength(1);
+  expect(nestedHostSiblings[0].dataset.phoneHomeWirelessNote).toBe("hero");
+  expect(nestedHostSiblings[0].previousElementSibling).toBe(nestedHost);
+  expect(nestedHostSiblings[0].textContent).toBe(i18n.t(wirelessKey, "ja-JP"));
+});
+
+test("phone.js Round-3 regressions: unset root.lang uses en-US without Chinese leak, pending heading text mutations, split-browser toggle, and visibility:hidden game-surface (P2-1, P2-2, P3-3, P3-4)", () => {
+  const i18n = loadFreshI18n();
+  const wirelessKey = "注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。";
+  const offerKey = "DeepSeek V4.1 Flash · 查看额度与优惠";
+  const enWireless = i18n.t(wirelessKey, "en-US");
+  const enOffer = i18n.t(offerKey, "en-US");
+
+  // 1. [P2-1] Unset root.lang ("") MUST normalize to en-US across hero note, bottom note, and model offer,
+  //    NEVER caching Chinese under en-US!
+  const h = createPhoneHarness({ initialLang: "", initialPath: "/" });
+  const feed = h.makeEl();
+  const heroSiblings: any[] = [];
+  const hero = h.makeEl();
+  hero.setAttribute("data-solnext-home-hero", "");
+  hero.classList = { contains: () => false };
+  hero.after = (node: any) => {
+    node.previousElementSibling = hero;
+    node.after = (next: any) => { next.previousElementSibling = node; };
+    heroSiblings.push(node);
+  };
+  h.setHomeFeed(feed);
+  h.setHomeHeroes([hero]);
+  h.receive({ type: "state", modelOffer: "plans" });
+
+  const connectedHeroNotes = () => heroSiblings.filter((n) => n.isConnected && n.dataset.phoneHomeWirelessNote === "hero");
+  const connectedBottomNotes = () => feed.children.filter((n: any) => n.isConnected && n.dataset.phoneWirelessNote === "");
+  const activeOffer = () => h.created.filter((el) => el.isConnected && el.dataset?.phoneModelOffer === "home").at(-1);
+
+  expect(connectedHeroNotes()).toHaveLength(1);
+  expect(connectedHeroNotes()[0].textContent).toBe(enWireless);
+  expect(connectedHeroNotes()[0].textContent).not.toContain("无线调试");
+  expect(connectedBottomNotes()).toHaveLength(1);
+  expect(connectedBottomNotes()[0].textContent).toBe(enWireless);
+  expect(connectedBottomNotes()[0].textContent).not.toContain("无线调试");
+  expect(activeOffer()?.dataset.offerLabel).toBe(enOffer);
+
+  // Transition "" -> "en-US": remains English
+  h.triggerLangMutation("en-US");
+  expect(connectedHeroNotes()[0].textContent).toBe(enWireless);
+  expect(connectedBottomNotes()[0].textContent).toBe(enWireless);
+  expect(activeOffer()?.dataset.offerLabel).toBe(enOffer);
+
+  // Transition "en-US" -> "zh-CN": all 3 become Simplified Chinese
+  h.triggerLangMutation("zh-CN");
+  expect(connectedHeroNotes()[0].textContent).toBe(wirelessKey);
+  expect(connectedBottomNotes()[0].textContent).toBe(wirelessKey);
+  expect(activeOffer()?.dataset.offerLabel).toBe(offerKey);
+
+  // Reset "zh-CN" -> "": all 3 return cleanly to English
+  h.triggerLangMutation("");
+  expect(connectedHeroNotes()[0].textContent).toBe(enWireless);
+  expect(connectedBottomNotes()[0].textContent).toBe(enWireless);
+  expect(activeOffer()?.dataset.offerLabel).toBe(enOffer);
+
+  // 2. [P3-3] Split-browser open/close hides and restores BOTH hero and bottom wireless notes even when modelOffer is empty!
+  h.receive({ type: "state", modelOffer: "" });
+  expect(connectedHeroNotes()).toHaveLength(1);
+  expect(connectedBottomNotes()).toHaveLength(1);
+  h.browserSurface("layout", "split-1", true);
+  expect(connectedHeroNotes()).toHaveLength(0);
+  expect(connectedBottomNotes()).toHaveLength(0);
+  h.browserSurface("close", "split-1");
+  expect(connectedHeroNotes()).toHaveLength(1);
+  expect(connectedBottomNotes()).toHaveLength(1);
+
+  // 3. [P2-2] Pending empty [data-feature="game-source"].heading-xl: text-only childList AND characterData mutations
+  //    mount/remove hero wireless note immediately without needing window.focus!
+  const pendingSiblings: any[] = [];
+  const pendingHero = h.makeEl();
+  pendingHero.className = "heading-xl";
+  pendingHero.classList = { contains: () => false };
+  pendingHero.textContent = "";
+  pendingHero.closest = (s: string) => s.includes('[data-feature="game-source"]') ? pendingHero : null;
+  pendingHero.after = (node: any) => {
+    node.previousElementSibling = pendingHero;
+    node.after = (next: any) => { next.previousElementSibling = node; };
+    pendingSiblings.push(node);
+  };
+  h.setHomeHeroes([]);
+  h.setGameSource(pendingHero);
+  h.setCodexHomeHeroes([pendingHero]);
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(0);
+  expect(h.hasHomeSourceObserver()).toBe(true);
+
+  // Text-only childList populates heading -> hero note mounts immediately
+  pendingHero.textContent = "What should we build?";
+  h.emitRootMutations([{ type: "childList", target: pendingHero, addedNodes: [{ nodeType: 3 }], removedNodes: [] }]);
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(1);
+  expect(pendingSiblings.filter((n) => n.isConnected)[0].textContent).toBe(enWireless);
+
+  // Text-only childList clears heading -> hero note removes immediately
+  pendingHero.textContent = "";
+  h.emitRootMutations([{ type: "childList", target: pendingHero, addedNodes: [], removedNodes: [{ nodeType: 3 }] }]);
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(0);
+
+  // characterData mutation populates heading -> hero note mounts immediately
+  pendingHero.textContent = "What should we work on?";
+  h.emitHomeSourceCharacterData();
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(1);
+
+  // characterData mutation clears heading -> hero note removes immediately
+  pendingHero.textContent = "";
+  h.emitHomeSourceCharacterData();
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(0);
+
+  // 4. [P3-4] CSS-hidden heading (visibility: hidden via [data-feature="game-surface"]) hides hero note and restores on unmount!
+  pendingHero.textContent = "What should we work on?";
+  h.emitHomeSourceCharacterData();
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(1);
+
+  const gameSurfaceNode = { nodeType: 1, matches: (s: string) => s.includes('[data-feature="game-surface"]') };
+  h.setComputedStyle(pendingHero, { visibility: "hidden" });
+  h.emitRootMutations([{ type: "childList", target: h.root, addedNodes: [gameSurfaceNode], removedNodes: [] }]);
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(0);
+
+  h.setComputedStyle(pendingHero, { visibility: "visible" });
+  h.emitRootMutations([{ type: "childList", target: h.root, addedNodes: [], removedNodes: [gameSurfaceNode] }]);
+  expect(pendingSiblings.filter((n) => n.isConnected)).toHaveLength(1);
 });
 
 test("mobile-config.ts coordinates config.toml writes via sibling .config.toml.sollock with stale-lock cleanup (R3-P1-08)", async () => {

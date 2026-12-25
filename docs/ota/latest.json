@@ -1,111 +1,118 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1102",
+  "tag": "v0.3.8-build.1103",
   "versionName": "0.3.8",
-  "versionCode": 1102,
-  "version_code": 1102,
-  "publishedAt": "2026-12-25T11:30:00Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1102",
-  "notes": "codex go · Android ARM64 · Build 1102\n\n• 67 语言原生本地化与系统语言自动跟随：对齐 Codex 原生语言设置完整落地 67 种语言本地化，默认自动跟随手机系统语言并支持设置内实时切换；同步覆盖 67 语言语音控制词与 62 个国际电话区号。\n• 16 家官方与主流服务商直连及官方登录直驱 Skydive：内置 16 家官方与主流模型服务商快捷登录与接入；完成 ChatGPT 官方登录后自动赋能官方原生 Skydive，无需额外重复配置。\n• 单模型 6 项能力自动共用与完整 CC-Switch 模型工作台：仅配置 1 个有效模型时，对话、智能体、视觉、语音、生图与视频自动共用该模型（手动指定优先；新增第 2 个模型后保留空白专项槽位，删回 1 个后自动恢复共用）；全面打磨托管模型服务与外接密钥界面，并补全 CC-Switch 工作台（配置方案、按任务路由、快速切换、克隆、容灾排序、熔断重置、MCP 服务管理、系统提示词预设、本地 SKILL.md 技能管理以及自动脱敏备份与恢复）。\n• 全模型推理强度与无 Wi-Fi 虚拟屏可靠性强化：为所有非工具类模型统一开放上游推理强度档位；修复窄屏与小窗下输入框右侧按钮越界排版；聊天主页居中展示无线调试离线保活小字说明；强化一次配对后关闭 Wi-Fi 场景下的无线调试与虚拟屏自动恢复，并提升复杂商品详情与结构化报价核对稳定性。\n• 10 个历史版本直达增量升级与源码版迁移：支持 Build 1101 / 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 直接增量更新（Build 1101 → 1102 补丁仅 50.3 MiB，节省 91.2% 流量），并继续支持源码自编译版工作区安全归档与正式版平滑迁移。\n\nShips full 67-language native localization matching Codex native language settings with automatic OS system-language follow and live switching (including 67-locale voice commands and 62 international dialing codes). Supports 16 official and mainstream provider sign-ins, with ChatGPT official login automatically powering Official Native Skydive. Enables single-model 6-task shared fallback across Chat, Agent, Vision, Voice, Image, and Video (manual overrides take precedence; adding a 2nd model preserves blank specialist slots and removing back to 1 restores sharing), refines the Model Service and External Keys screens, and delivers the complete CC-Switch Studio (Profiles, By-Task routing, quick swap, clone, failover reorder, circuit-breaker reset, MCP Server Manager, System Prompt Presets, local SKILL.md Skills Manager, and redacted Backup/Restore). Unlocks universal upstream reasoning-effort levels across all non-utility models, fixes composer right-edge layout, centers the Chat Home off-Wi-Fi wireless debugging note, hardens zero-Wi-Fi wireless debugging and virtual-screen auto-recovery after one-time pairing, and deepens structured item/quote lookup reliability. Provides direct incremental updates from Builds 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, and 1085 (50.3 MiB Build 1101 → 1102 delta patch, saving 91.2% bandwidth) alongside universal source-build migration support.",
+  "versionCode": 1103,
+  "version_code": 1103,
+  "publishedAt": "2026-12-25T17:15:00Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1103",
+  "notes": "codex go · Android ARM64 · Build 1103\n\n• 输入框模型名称与推理强度排版修复：修复窄屏与常规手机上模型名称消失、推理强度标签被挤压截断的问题，恢复清晰完整的模型名省略截断与推理强度展示，并精确隔离上下文用量指示器样式避免窄屏冲突。\n• 折叠屏展开/折叠权限控制修复：修复折叠屏展开后「完全访问」权限按钮偏离至中间位置、折叠态权限盾牌图标点击无反应的问题，展开态紧贴左侧 + 按钮、折叠态单点即可弹出权限菜单。\n• 67 语言实时无重载切换与日语等非中文主页修复：为 react-intl 增加按 Provider 隔离的快照同步机制，彻底修复 React 19 隐藏态切换语言后首页标题（如日语仍残留中文）与权限文案卡死在旧语言的问题，同时零额外重渲染、零兄弟 Provider 串扰；完整覆盖全部 67 种语言与未设语言兜底，消除所有中文残留。\n• 聊天主页居中无线调试提示加固：在聊天主页大字下方精准居中展示多语言无线调试离线保活提示（弹出输入法或打开分屏浏览器时自动隐藏，覆盖 Codex Home 与 Work Home 全部形态）。\n• 11 个历史版本直达增量升级与源码版迁移：支持 Build 1102 / 1101 / 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 直接增量更新（Build 1102 → 1103 补丁仅 15.2 MiB，节省 97.4% 流量），并继续支持源码自编译版工作区安全归档与正式版平滑迁移。\n\nFixes composer model name and reasoning-effort layout on narrow and standard phones (restoring clean model truncation, intact effort labels, and isolated context-usage indicator styling). Fixes foldable expanded/folded permission controls so the expanded Full access trigger sits flush next to the left + button and the folded permission shield icon opens the permission menu reliably on tap. Adds per-Provider snapshot synchronization to react-intl to fix React 19 hidden-tree language switching without page reload (eliminating stale Chinese text on Japanese and other non-Chinese home screens with zero extra re-renders or sibling-Provider bleed across all 67 supported locales and unset-locale fallback). Hardens the centered multilingual off-Wi-Fi wireless debugging tip under the Chat Home headline across both Codex Home and Work Home layouts (automatically hiding when the soft keyboard or split browser opens). Provides direct incremental updates from 11 previous builds — 1102, 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, and 1085 (15.2 MiB Build 1102 → 1103 delta patch, saving 97.4% bandwidth) — alongside universal source-build migration support.",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1102",
-  "name": "codex go 0.3.8 · 67 语言原生本地化、官方登录直连 Skydive、CC-Switch 模型工作台与无 Wi-Fi 虚拟屏强化 · Build 1102",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1102",
-  "published_at": "2026-12-25T11:30:00Z",
+  "tag_name": "v0.3.8-build.1103",
+  "name": "codex go 0.3.8 · 输入框模型/推理强度排版、折叠屏权限布局与 67 语言实时无重载切换修复 · Build 1103",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1103",
+  "published_at": "2026-12-25T17:15:00Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1102-arm64.apk",
-      "size": 601413377,
-      "digest": "sha256:2bfd1907540eae9c7125af8cde4d0534550b5e3bdbac2717bc8728bebc4f79f9",
-      "sha256": "2bfd1907540eae9c7125af8cde4d0534550b5e3bdbac2717bc8728bebc4f79f9",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1102-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1103-arm64.apk",
+      "size": 601429761,
+      "digest": "sha256:3bc5ba8f0dcb5145b7e1617707332e7b933e73cbc7b2c05e4f56aca87145b3ca",
+      "sha256": "3bc5ba8f0dcb5145b7e1617707332e7b933e73cbc7b2c05e4f56aca87145b3ca",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1103-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1102-arm64.apk",
-  "arm64SizeBytes": 601413377,
-  "arm64Sha256": "2bfd1907540eae9c7125af8cde4d0534550b5e3bdbac2717bc8728bebc4f79f9",
-  "body": "## codex go 0.3.8 · Build 1102\n\ncodex go · Android ARM64 · Build 1102\n\n• 67 语言原生本地化与系统语言自动跟随：对齐 Codex 原生语言设置完整落地 67 种语言本地化，默认自动跟随手机系统语言并支持设置内实时切换；同步覆盖 67 语言语音控制词与 62 个国际电话区号。\n• 16 家官方与主流服务商直连及官方登录直驱 Skydive：内置 16 家官方与主流模型服务商快捷登录与接入；完成 ChatGPT 官方登录后自动赋能官方原生 Skydive，无需额外重复配置。\n• 单模型 6 项能力自动共用与完整 CC-Switch 模型工作台：仅配置 1 个有效模型时，对话、智能体、视觉、语音、生图与视频自动共用该模型（手动指定优先；新增第 2 个模型后保留空白专项槽位，删回 1 个后自动恢复共用）；全面打磨托管模型服务与外接密钥界面，并补全 CC-Switch 工作台（配置方案、按任务路由、快速切换、克隆、容灾排序、熔断重置、MCP 服务管理、系统提示词预设、本地 SKILL.md 技能管理以及自动脱敏备份与恢复）。\n• 全模型推理强度与无 Wi-Fi 虚拟屏可靠性强化：为所有非工具类模型统一开放上游推理强度档位；修复窄屏与小窗下输入框右侧按钮越界排版；聊天主页居中展示无线调试离线保活小字说明；强化一次配对后关闭 Wi-Fi 场景下的无线调试与虚拟屏自动恢复，并提升复杂商品详情与结构化报价核对稳定性。\n• 10 个历史版本直达增量升级与源码版迁移：支持 Build 1101 / 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 直接增量更新（Build 1101 → 1102 补丁仅 50.3 MiB，节省 91.2% 流量），并继续支持源码自编译版工作区安全归档与正式版平滑迁移。\n\nShips full 67-language native localization matching Codex native language settings with automatic OS system-language follow and live switching (including 67-locale voice commands and 62 international dialing codes). Supports 16 official and mainstream provider sign-ins, with ChatGPT official login automatically powering Official Native Skydive. Enables single-model 6-task shared fallback across Chat, Agent, Vision, Voice, Image, and Video (manual overrides take precedence; adding a 2nd model preserves blank specialist slots and removing back to 1 restores sharing), refines the Model Service and External Keys screens, and delivers the complete CC-Switch Studio (Profiles, By-Task routing, quick swap, clone, failover reorder, circuit-breaker reset, MCP Server Manager, System Prompt Presets, local SKILL.md Skills Manager, and redacted Backup/Restore). Unlocks universal upstream reasoning-effort levels across all non-utility models, fixes composer right-edge layout, centers the Chat Home off-Wi-Fi wireless debugging note, hardens zero-Wi-Fi wireless debugging and virtual-screen auto-recovery after one-time pairing, and deepens structured item/quote lookup reliability. Provides direct incremental updates from Builds 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, and 1085 (50.3 MiB Build 1101 → 1102 delta patch, saving 91.2% bandwidth) alongside universal source-build migration support.\n\n**Availability** Voice, desktop, and device tooling features depend on device capabilities, system permissions, account sign-in, and configured providers. Community publishing uses a separate account. No shared third-party API key is embedded in the client. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1102` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1102-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1102-arm64.apk) · 601,413,377 bytes (573.6 MiB)\n- SHA-256 `2bfd1907540eae9c7125af8cde4d0534550b5e3bdbac2717bc8728bebc4f79f9`\n- Direct incremental updates from Builds 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086 and 1085. The Build 1101 → 1102 patch is 50.3 MiB (saves 91.2% over the full APK). Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download.\n",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1102/Sol-Next-v0.3.8-build.1102-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1103-arm64.apk",
+  "arm64SizeBytes": 601429761,
+  "arm64Sha256": "3bc5ba8f0dcb5145b7e1617707332e7b933e73cbc7b2c05e4f56aca87145b3ca",
+  "body": "## codex go 0.3.8 · Build 1103\n\ncodex go · Android ARM64 · Build 1103\n\n• 输入框模型名称与推理强度排版修复：修复窄屏与常规手机上模型名称消失、推理强度标签被挤压截断的问题，恢复清晰完整的模型名省略截断与推理强度展示，并精确隔离上下文用量指示器样式避免窄屏冲突。\n• 折叠屏展开/折叠权限控制修复：修复折叠屏展开后「完全访问」权限按钮偏离至中间位置、折叠态权限盾牌图标点击无反应的问题，展开态紧贴左侧 + 按钮、折叠态单点即可弹出权限菜单。\n• 67 语言实时无重载切换与日语等非中文主页修复：为 react-intl 增加按 Provider 隔离的快照同步机制，彻底修复 React 19 隐藏态切换语言后首页标题（如日语仍残留中文）与权限文案卡死在旧语言的问题，同时零额外重渲染、零兄弟 Provider 串扰；完整覆盖全部 67 种语言与未设语言兜底，消除所有中文残留。\n• 聊天主页居中无线调试提示加固：在聊天主页大字下方精准居中展示多语言无线调试离线保活提示（弹出输入法或打开分屏浏览器时自动隐藏，覆盖 Codex Home 与 Work Home 全部形态）。\n• 11 个历史版本直达增量升级与源码版迁移：支持 Build 1102 / 1101 / 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 直接增量更新（Build 1102 → 1103 补丁仅 15.2 MiB，节省 97.4% 流量），并继续支持源码自编译版工作区安全归档与正式版平滑迁移。\n\nFixes composer model name and reasoning-effort layout on narrow and standard phones (restoring clean model truncation, intact effort labels, and isolated context-usage indicator styling). Fixes foldable expanded/folded permission controls so the expanded Full access trigger sits flush next to the left + button and the folded permission shield icon opens the permission menu reliably on tap. Adds per-Provider snapshot synchronization to react-intl to fix React 19 hidden-tree language switching without page reload (eliminating stale Chinese text on Japanese and other non-Chinese home screens with zero extra re-renders or sibling-Provider bleed across all 67 supported locales and unset-locale fallback). Hardens the centered multilingual off-Wi-Fi wireless debugging tip under the Chat Home headline across both Codex Home and Work Home layouts (automatically hiding when the soft keyboard or split browser opens). Provides direct incremental updates from 11 previous builds — 1102, 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, and 1085 (15.2 MiB Build 1102 → 1103 delta patch, saving 97.4% bandwidth) — alongside universal source-build migration support.\n\n**Availability** Voice, desktop, and device tooling features depend on device capabilities, system permissions, account sign-in, and configured providers. Community publishing uses a separate account. No shared third-party API key is embedded in the client. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1103` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1103-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1103-arm64.apk) · 601,429,761 bytes (573.6 MiB)\n- SHA-256 `3bc5ba8f0dcb5145b7e1617707332e7b933e73cbc7b2c05e4f56aca87145b3ca`\n- Direct incremental updates from Builds 1102, 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086 and 1085. The Build 1102 → 1103 patch is 15.2 MiB (saves 97.4% over the full APK). Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download.\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1103/Sol-Next-v0.3.8-build.1103-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1102.sidx",
-      "size": 1688908,
-      "sha256": "b36b5994bb7e8555be3b250bc2fa69092c46a81fa2dcd4792fb6220a8f7843ed"
+      "name": "arm64-1103.sidx",
+      "size": 1689268,
+      "sha256": "8b8f6c68a55b69630793eab30364a4d3708fcd6dc9dec4d6dc7ec38f73817d67"
     },
     "from": [
       {
+        "versionCode": 1102,
+        "baseSha256": "2bfd1907540eae9c7125af8cde4d0534550b5e3bdbac2717bc8728bebc4f79f9",
+        "name": "arm64-1102-1103.snd.gz",
+        "size": 15937122,
+        "sha256": "6dca24a9f196695725b0eeb30dbb194182d1e8fb7643cb616368d810a13ec66a"
+      },
+      {
         "versionCode": 1101,
         "baseSha256": "c3722044a9b13486083ddf813d9bb8be24310748f2598fa7cf04b8ea4c6f8543",
-        "name": "arm64-1101-1102.snd.gz",
-        "size": 52792888,
-        "sha256": "88b4e48713e1a332e74de327a0e392845d84335e7ae9f78c6884e3fead45fda6"
+        "name": "arm64-1101-1103.snd.gz",
+        "size": 53146754,
+        "sha256": "45d7b3c9565da35d46312131f8bbe1a8db64d12f4e4cc18f3d607076d685871b"
       },
       {
         "versionCode": 1100,
         "baseSha256": "0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6",
-        "name": "arm64-1100-1102.snd.gz",
-        "size": 52773322,
-        "sha256": "f9ded252a129704ed9c2d4acabb2b6e9407a87c642f5d10de092502b657ced71"
+        "name": "arm64-1100-1103.snd.gz",
+        "size": 53176927,
+        "sha256": "93b9c3feca17658573f77317467e5d2f51b11590ea63ce7f77362f669c395fdc"
       },
       {
         "versionCode": 1099,
         "baseSha256": "0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951",
-        "name": "arm64-1099-1102.snd.gz",
-        "size": 58296009,
-        "sha256": "cfbc7249aa9405b025026eee1cfbe27c362f914ba81f9cf4f6f976ca4c0577cd"
+        "name": "arm64-1099-1103.snd.gz",
+        "size": 58439151,
+        "sha256": "e7a0e3e40671ff615a51b33eb7f8a5c90ecc167472cfb64fd922a198681f8f73"
       },
       {
         "versionCode": 1098,
         "baseSha256": "f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
-        "name": "arm64-1098-1102.snd.gz",
-        "size": 188494732,
-        "sha256": "344ecee34e82bb20c10436f2e2c05390bdbd4a7e72e5fb31c1d4b58561daedac"
+        "name": "arm64-1098-1103.snd.gz",
+        "size": 188636599,
+        "sha256": "a9e09adb0eda81b0f34d1d9f8b6224d2997872b3266c58f7dfeaa441719a5cb1"
       },
       {
         "versionCode": 1097,
         "baseSha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-        "name": "arm64-1097-1102.snd.gz",
-        "size": 188589627,
-        "sha256": "1f72688663ef1ef2369d08fd6355ec0bd678a053869dee54e8c6feada40e6d48"
+        "name": "arm64-1097-1103.snd.gz",
+        "size": 188697604,
+        "sha256": "44570affd969770beaf85aa4a24998e3953d5445ab9ac4ff3ebd322be2ea7730"
       },
       {
         "versionCode": 1096,
         "baseSha256": "593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
-        "name": "arm64-1096-1102.snd.gz",
-        "size": 188575874,
-        "sha256": "7cc9f9360c6f5415fb8fc180a05f374bcf198a0ca8090a2bc1246f421615f036"
+        "name": "arm64-1096-1103.snd.gz",
+        "size": 188690142,
+        "sha256": "d0ac979ad0ea89c750a3707cd65fc95fc7f55233739148b5fe584cd2fce8e95b"
       },
       {
         "versionCode": 1094,
         "baseSha256": "8b8d8cc119dcec5f0bc904d4bcc177a0091e8bd79317753437ac03c1a85225cf",
-        "name": "arm64-1094-1102.snd.gz",
-        "size": 188885838,
-        "sha256": "6a394a2cc100475c0b6229f6580a69fe087511935e5202aadfd9efd949b37f4e"
+        "name": "arm64-1094-1103.snd.gz",
+        "size": 188988975,
+        "sha256": "7697a3ed94e9764515899d7efa45dbe58aef35b95b658d6f168464ffbae9014f"
       },
       {
         "versionCode": 1093,
         "baseSha256": "8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19",
-        "name": "arm64-1093-1102.snd.gz",
-        "size": 394971519,
-        "sha256": "5ee63deded07eb6120cf4ec06ec96bb3475a82780be220366aa6e96187c55787"
+        "name": "arm64-1093-1103.snd.gz",
+        "size": 395017671,
+        "sha256": "6281cf4de71398002ff70e5b4ee5896245b878d85790b6e03c0cb0826520ef89"
       },
       {
         "versionCode": 1086,
         "baseSha256": "dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0",
-        "name": "arm64-1086-1102.snd.gz",
-        "size": 400587651,
-        "sha256": "d7194456ef337a635b3ec8a6c017ef02c4b1f92ed8c9947eb64769ad7af33cb0"
+        "name": "arm64-1086-1103.snd.gz",
+        "size": 400645060,
+        "sha256": "04d852037f4b5b33a8b0840064123448be8c78a5062ad4a222602ef4a0561937"
       },
       {
         "versionCode": 1085,
         "baseSha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
-        "name": "arm64-1085-1102.snd.gz",
-        "size": 407225215,
-        "sha256": "d46e15e17c403b5d934824abd46996d55f41c96e346c656523ddff9c9badadf9"
+        "name": "arm64-1085-1103.snd.gz",
+        "size": 407243454,
+        "sha256": "085a98c02bfc425b8a4e1a6e3f86097dc8d3d2839f29b0af6e8fab35864df7c8"
       }
     ]
   },

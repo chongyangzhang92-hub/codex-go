@@ -150,8 +150,8 @@ html[data-phone-client][data-theme="dark"] {
 #codex-phone-send[data-pending]::before {content:"";width:18px;height:18px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:codexPhoneSpin .8s linear infinite}
 @keyframes codexPhoneSpin {to {transform:rotate(360deg)}}
 @media (max-width: 768px) {
-  /* Protect trailing voice + send buttons in BOTH normal chat mode and task mode,
-     including narrow 360-390px phones, OPPO ColorOS floating windows (小窗), and split-screen panes. */
+  /* Protect leading + reasoning + trailing controls in BOTH normal chat mode and task mode,
+     including narrow 320-412px phones, unfolded 520-768px foldables, OPPO ColorOS floating windows (小窗), and split-screen panes. */
   [data-phone-client] [data-codex-composer-root],
   [data-phone-client] [data-codex-composer-root] :has(> [data-composer-leading-controls] + [data-composer-trailing-controls]),
   [data-phone-client] [data-codex-composer-root] :has(> [data-composer-leading-controls]):has(> [data-composer-trailing-controls]) {
@@ -159,19 +159,28 @@ html[data-phone-client][data-theme="dark"] {
     max-width: 100% !important;
     box-sizing: border-box !important;
   }
-  [data-phone-client] [data-codex-composer-root] :has(> [data-composer-leading-controls] + [data-composer-trailing-controls]),
-  [data-phone-client] [data-codex-composer-root] :has(> [data-composer-leading-controls]):has(> [data-composer-trailing-controls]) {
+  [data-phone-client] [data-codex-composer-root] :has(> [data-composer-leading-controls] + [data-composer-trailing-controls]):not(:has(> [class*="FooterInput"])),
+  [data-phone-client] [data-codex-composer-root] :has(> [data-composer-leading-controls]):has(> [data-composer-trailing-controls]):not(:has(> [class*="FooterInput"])) {
     display: flex !important;
     flex-wrap: nowrap !important;
     align-items: center !important;
+    gap: 2px !important;
     overflow-x: hidden !important;
   }
-  [data-phone-client] [data-composer-leading-controls] {
+  /* Never break display: contents on Codex Desktop fitted toolbar wrappers. */
+  [data-phone-client] [data-composer-leading-controls].contents,
+  [data-phone-client] [data-composer-leading-controls].contents > div.contents,
+  [data-phone-client] [data-composer-trailing-controls].contents,
+  [data-phone-client] [data-composer-trailing-controls].contents > div.contents {
+    display: contents !important;
+  }
+  /* Non-fitted layout fallback when leading/trailing controls are real containers. */
+  [data-phone-client] [data-composer-leading-controls]:not(.contents) {
     flex: 1 1 0% !important;
     min-width: 0 !important;
     overflow: hidden !important;
   }
-  [data-phone-client] [data-composer-leading-controls] > div {
+  [data-phone-client] [data-composer-leading-controls]:not(.contents) > div:not(.contents) {
     display: flex !important;
     flex-wrap: nowrap !important;
     align-items: center !important;
@@ -181,18 +190,36 @@ html[data-phone-client][data-theme="dark"] {
     max-width: 100% !important;
     overflow: hidden !important;
   }
-  [data-phone-client] [data-composer-leading-controls] > div > :has(> [data-composer-navigation-target="add-context"]),
-  [data-phone-client] [data-composer-leading-controls] > div > :has(> [data-composer-navigation-target="permissions"]) {
+  [data-phone-client] [data-composer-trailing-controls]:not(.contents),
+  [data-phone-client] [data-composer-trailing-controls]:not(.contents) > div:not(.contents) {
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+  }
+  [data-phone-client] [data-composer-trailing-controls]:not(.contents) {
+    margin-inline-start: 4px !important;
+  }
+  /* Add-context (+) and Permissions (shield / 完全访问): override grow-2 so permissions
+     stays unclipped (>=34px) on folded phones and sits cleanly beside + on unfolded foldables. */
+  [data-phone-client] [data-composer-leading-controls] :has(> [data-composer-navigation-target="add-context"]):not(.contents):not(:has([data-composer-navigation-target="permissions"])) {
     flex: 0 0 auto !important;
     width: auto !important;
-    min-width: 0 !important;
+    min-width: 34px !important;
     margin: 0 !important;
+    overflow: visible !important;
   }
-  [data-phone-client] [data-composer-leading-controls] > div > :has(> [data-composer-navigation-target="reasoning"]) {
-    flex: 0 1 auto !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    overflow: hidden !important;
+  [data-phone-client] [data-composer-leading-controls].contents div:has([data-composer-navigation-target="permissions"]):not(.contents),
+  [data-phone-client] [data-composer-leading-controls] > div > div:has([data-composer-navigation-target="permissions"]):not(.contents),
+  [data-phone-client] [data-composer-leading-controls] :has(> [data-composer-navigation-target="permissions"]):not(.contents):not(:has([data-composer-navigation-target="add-context"])) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 34px !important;
+    max-width: max-content !important;
+    margin: 0 !important;
+    overflow: visible !important;
   }
   [data-phone-client] [data-composer-navigation-target="add-context"],
   [data-phone-client] [data-composer-navigation-target="permissions"] {
@@ -202,49 +229,118 @@ html[data-phone-client][data-theme="dark"] {
     width: auto !important;
     max-width: 100% !important;
     margin: 0 !important;
-    padding-inline: 4px !important;
+    padding-inline: 5px !important;
     box-sizing: border-box !important;
   }
-  [data-phone-client] [data-composer-navigation-target="reasoning"] {
-    display: inline-flex !important;
-    align-items: center !important;
+  /* Model + Reasoning picker: fill remaining slot, hide the invisible sizer so
+     @container/composer-control never collapses <1px, truncate only the model name,
+     and leave effort label blur-mask / CSS Grid 1/1 layers untouched. */
+  [data-phone-client] [data-composer-leading-controls] :has(> [data-composer-navigation-target="reasoning"]):not(.contents):not(:has([data-composer-navigation-target="add-context"])) {
     flex: 0 1 auto !important;
     min-width: 0 !important;
     max-width: 100% !important;
     overflow: hidden !important;
+  }
+  [data-phone-client] [data-composer-trailing-controls] span:has(> [class~="@container/composer-control"] [data-composer-navigation-target="reasoning"]):not(.contents) {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+  [data-phone-client] [data-composer-trailing-controls] span:has(> [class~="@container/composer-control"] [data-composer-navigation-target="reasoning"]):not(.contents) > span[aria-hidden="true"].invisible {
+    display: none !important;
+  }
+  [data-phone-client] [class~="@container/composer-control"]:has([data-composer-navigation-target="reasoning"]) {
+    flex: 1 1 0% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 36px !important;
+  }
+  [data-phone-client] [class~="@container/composer-control"]:has([data-composer-navigation-target="reasoning"]) > span {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  [data-phone-client] [data-composer-navigation-target="reasoning"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex: 0 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    overflow: hidden !important;
     margin: 0 !important;
-    padding-inline: 4px !important;
+    padding-inline: 6px !important;
     gap: 3px !important;
     box-sizing: border-box !important;
   }
   [data-phone-client] [data-composer-navigation-target="reasoning"] > svg {
     flex: 0 0 auto !important;
   }
-  [data-phone-client] [data-composer-navigation-target="reasoning"] span {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  [data-phone-client] [data-composer-navigation-target="reasoning"] > span:has([class*="ModelPickerTriggerContent"]):not(.contents) {
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
   }
-  [data-phone-client] [data-composer-navigation-target="reasoning"] > span:first-of-type {
-    flex: 0 1 auto;
-    min-width: 0;
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ComposerDropdownLabelText"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ComposerDropdownLabelValue"] {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
   }
-  [data-phone-client] [data-composer-navigation-target="reasoning"] > span:not(:first-of-type) {
-    flex: 0 0 auto;
-    max-width: 45%;
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ComposerDropdownLabelValueContent"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerContent"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerLabel"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
   }
-  [data-phone-client] [data-composer-trailing-controls],
-  [data-phone-client] [data-composer-trailing-controls] > div {
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerModelGroup"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerModelLabel"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerModelText"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerPlaceholder"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [data-model-selection-label] {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="ModelPickerTriggerEffortLabel"],
+  [data-phone-client] [data-composer-navigation-target="reasoning"] [class*="FittedEffortLabel"] {
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+  /* Trailing FooterActions (Skydive + Voice + Send/Stop). */
+  [data-phone-client] [data-composer-trailing-controls] [class*="FooterActions"] {
     flex: 0 0 auto !important;
     flex-shrink: 0 !important;
     display: inline-flex !important;
     align-items: center !important;
     gap: 4px !important;
+    margin-inline-start: 4px !important;
     min-width: 0 !important;
   }
-  [data-phone-client] [data-composer-trailing-controls] {
-    margin-inline-start: 4px !important;
+  [data-phone-client] [data-composer-trailing-controls].contents:not(:has([data-composer-navigation-target="reasoning"]:not([hidden]):not([hidden] *))) [class*="FooterActions"] {
+    margin-inline-start: auto !important;
+  }
+  [data-phone-client] [data-composer-trailing-controls] [class*="FooterActions"] > div:not(:empty) {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin-inline-start: 0 !important;
   }
   [data-phone-client] #codex-phone-voice,
   [data-phone-client] #codex-chat-voice {
@@ -254,7 +350,7 @@ html[data-phone-client][data-theme="dark"] {
     height: 34px !important;
     margin-inline-end: 0 !important;
   }
-  [data-phone-client] [data-composer-trailing-controls] button:not(#codex-phone-voice):not(#codex-chat-voice):not(#codex-phone-send) {
+  [data-phone-client] [data-composer-trailing-controls] button:not(#codex-phone-voice):not(#codex-chat-voice):not(#codex-phone-send):not([data-composer-navigation-target="reasoning"]) {
     min-width: 36px !important;
     min-height: 36px !important;
     width: 36px;
@@ -268,16 +364,23 @@ html[data-phone-client][data-theme="dark"] {
     height: 38px !important;
     flex-shrink: 0 !important;
   }
-  [data-phone-client][data-codex-task] [data-composer-leading-controls] > div {
+  [data-phone-client][data-codex-task] [data-composer-leading-controls]:not(.contents) > div:not(.contents) {
     gap: 2px !important;
     align-items: center !important;
   }
-  /* The renderer switches this control between a hand icon and a full label.
+  /* The renderer switches this control between a hand/shield icon and a full label.
      Keep the icon's compact touch target and let the label use its intrinsic width. */
   [data-phone-client][data-codex-task] [data-composer-navigation-target="permissions"] {
     width: max-content !important;
     min-width: 34px !important;
-    padding-inline: 4px !important;
+    padding-inline: 5px !important;
+  }
+}
+@media (min-width: 431px) and (max-width: 560px) {
+  /* Keep task-mode toggle compact enough on 431-560px narrow panes / large phones
+     so the model+effort picker retains comfortable space even when permissions expands. */
+  [data-phone-client][data-codex-task] #codex-phone-toggle {
+    max-width: 100px !important;
   }
 }
 @media (max-width: 430px) {

@@ -221,7 +221,7 @@
     const before=browserSurfaces.size;
     if(action==="layout" && visible)browserSurfaces.add(id);
     else browserSurfaces.delete(id);
-    if(!!before!==!!browserSurfaces.size)modelOffer?schedule():measureSoon();
+    if(!!before!==!!browserSurfaces.size)schedule();
   }
   function toast(label) {
     let el=document.getElementById("codex-phone-notice");
@@ -911,6 +911,9 @@
   const homeGroup='[class~="group/home-composer-layout"] ';
   const homeGuide=homeGroup+'[data-solnext-home-guide]';
   const visibleHomeGuideSelector='[data-solnext-home-guide]:not([aria-hidden="true"]):not([inert])';
+  const visibleHomeHeroSelector='[data-solnext-home-hero]:not([aria-hidden="true"]):not([inert])';
+  const visibleCodexHomeHeroSelector='[class~="group/home-composer-layout"] [data-feature="game-source"].heading-xl:not([aria-hidden="true"]):not([inert]):not(.invisible)';
+  const visibleWorkHomeHeroSelector='[data-feature="game-source"] .heading-xl:not([aria-hidden="true"]):not([inert]):not(.invisible)';
   const homeIcon=homeGroup+'[data-testid="home-icon"][aria-hidden="true"]';
   const homeFeedComposer="[data-home-feed-composer]";
   let modelOffer="", offerDismissed=false;
@@ -918,6 +921,19 @@
   let homeCommunityBar=null;
   let homeWirelessNote=null;
   let homeHeroWirelessNote=null;
+  let watchedHomeSource=null;
+  const homeHeadingTextObserver=new MutationObserver(()=>{
+    if(port && location.pathname==="/" && !active && !preview && !busy && !taskRunning)schedule();
+  });
+  function followHomeHeadingSource() {
+    const next=(port && location.pathname==="/" && !active && !preview && !busy && !taskRunning && !browserSurfaces.size)
+      ? (document.querySelector?.('[data-feature="game-source"]') || null)
+      : null;
+    if(watchedHomeSource===next)return;
+    homeHeadingTextObserver.disconnect();
+    watchedHomeSource=next;
+    if(next)homeHeadingTextObserver.observe(next,{subtree:true,childList:true,characterData:true});
+  }
   function removeHomeCommunity() {
     homeCommunityBar?.remove();
     homeCommunityBar=null;
@@ -932,14 +948,36 @@
     return localLabel("注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。", lang);
   }
   function findVisibleHomeGuide() {
-    const candidates=document.querySelectorAll?.(visibleHomeGuideSelector);
-    if(!candidates)return null;
-    for(const el of candidates){
-      if(visible(el) && el.getAttribute?.("aria-hidden")!=="true" && !el.hasAttribute?.("inert") && !el.classList?.contains?.("invisible")){
-        return el;
+    for(const selector of [visibleHomeGuideSelector,visibleHomeHeroSelector,visibleCodexHomeHeroSelector,visibleWorkHomeHeroSelector]){
+      const candidates=document.querySelectorAll?.(selector);
+      if(!candidates)continue;
+      for(const el of candidates){
+        if(visible(el) && el.getAttribute?.("aria-hidden")!=="true" && !el.hasAttribute?.("inert") && !el.classList?.contains?.("invisible")){
+          let hiddenVis=false;
+          try{ hiddenVis=getComputedStyle(el)?.visibility==="hidden"; }catch{}
+          if(hiddenVis)continue;
+          if((selector===visibleCodexHomeHeroSelector || selector===visibleWorkHomeHeroSelector) && !el.textContent?.trim())continue;
+          return el;
+        }
       }
     }
     return null;
+  }
+  function isAbsolutePositioned(el) {
+    if(!el || el.nodeType!==1)return false;
+    const cls=typeof el.className==="string"?el.className:(el.getAttribute?.("class")||"");
+    if(/\babsolute\b/.test(cls))return true;
+    try{
+      return getComputedStyle(el)?.position==="absolute";
+    }catch{}
+    return false;
+  }
+  function isHeadlineOverlay(el, host) {
+    if(!isAbsolutePositioned(el))return false;
+    const cls=typeof el.className==="string"?el.className:(el.getAttribute?.("class")||"");
+    if(/\binset-x-0\b/.test(cls) && /\bbottom-0\b/.test(cls))return true;
+    if(host?.querySelector?.('h1[aria-hidden="true"],[data-solnext-home-guide][aria-hidden="true"],[data-solnext-home-hero][aria-hidden="true"]'))return true;
+    return false;
   }
   function isHorizontalFlexRow(el) {
     if(!el || el.nodeType!==1)return false;
@@ -954,6 +992,17 @@
     return false;
   }
   function heroNoteAnchor(guide) {
+    let cur=guide?.parentElement;
+    for(let depth=0; depth<4 && cur && cur!==document.body && cur!==root; depth++){
+      const host=cur.parentElement;
+      if(isHeadlineOverlay(cur, host)){
+        if(host && host.isConnected && host!==document.body && host!==root && typeof host.after==="function"){
+          return host;
+        }
+        break;
+      }
+      cur=host;
+    }
     const parent=guide?.parentElement;
     if(parent && parent.isConnected && parent!==document.body && parent!==root &&
         typeof parent.after==="function" && isHorizontalFlexRow(parent)){
@@ -967,6 +1016,7 @@
     return guide;
   }
   function syncHomeHeroWirelessNote() {
+    followHomeHeadingSource();
     if(!port || location.pathname!=="/" || active || preview || busy || taskRunning || browserSurfaces.size){
       removeHomeHeroWirelessNote();
       return;
@@ -977,9 +1027,8 @@
       return;
     }
     const anchor=heroNoteAnchor(guide);
-    const rawLang=root.lang||"zh-CN";
     const langTag=activeLocaleTag();
-    const text=wirelessNoteText(rawLang);
+    const text=wirelessNoteText(langTag);
     if(homeHeroWirelessNote?.isConnected && homeHeroWirelessNote.previousElementSibling===anchor){
       if(homeHeroWirelessNote.dataset.wirelessNoteLang!==langTag || homeHeroWirelessNote.textContent!==text){
         homeHeroWirelessNote.dataset.wirelessNoteLang=langTag;
@@ -1002,21 +1051,23 @@
     }
     const host=document.querySelector(homeFeedComposer);
     if(!host?.isConnected){removeHomeCommunity();return}
-    const rawLang=root.lang||"zh-CN";
     const langTag=activeLocaleTag();
+    const noteText=wirelessNoteText(langTag);
     if(homeCommunityBar?.isConnected && homeCommunityBar.parentElement===host &&
         homeCommunityBar.dataset.homeCommunityLang===langTag &&
-        homeWirelessNote?.isConnected && homeWirelessNote.parentElement===host)return;
+        homeWirelessNote?.isConnected && homeWirelessNote.parentElement===host &&
+        homeWirelessNote.dataset.wirelessNoteLang===langTag &&
+        homeWirelessNote.textContent===noteText)return;
     removeHomeCommunity();
     const client=port;
     const bar=document.createElement("div");
     bar.dataset.phoneHomeCommunity="";
     bar.dataset.homeCommunityLang=langTag;
     bar.setAttribute("role","group");
-    bar.setAttribute("aria-label",localLabel("社区与开源支持"));
+    bar.setAttribute("aria-label",localLabel("社区与开源支持",langTag));
     const ready=()=>client===port && bar===homeCommunityBar && bar.isConnected &&
       location.pathname==="/" && !active && !preview && !busy && !taskRunning && !browserSurfaces.size && !overlay();
-    const joinLabel=localLabel("加入交流群");
+    const joinLabel=localLabel("加入交流群",langTag);
     const joinBtn=button("community",joinLabel,()=>{
       if(!ready())return;
       post({type:"open",page:"community"});
@@ -1025,7 +1076,7 @@
     const joinText=document.createElement("span");
     joinText.textContent=joinLabel;
     joinBtn.append(joinText);
-    const starLabel=localLabel("给作者点个 Star");
+    const starLabel=localLabel("给作者点个 Star",langTag);
     const starBtn=button("star",starLabel,()=>{
       if(!ready())return;
       post({type:"open",page:"star"});
@@ -1039,7 +1090,7 @@
     const note=document.createElement("p");
     note.dataset.phoneWirelessNote="";
     note.dataset.wirelessNoteLang=langTag;
-    note.textContent=wirelessNoteText(rawLang);
+    note.textContent=noteText;
     homeWirelessNote=note;
     host.append(bar,note);
   }
@@ -1089,7 +1140,11 @@
     }
     const home=location.pathname==="/";
     const guide=home&&(findVisibleHomeGuide()||document.querySelector(homeGuide));
-    const langForOffer=guide?"zh-CN":(root.lang||"zh-CN");
+    const langTag=activeLocaleTag();
+    const isZhCn=guide?.hasAttribute?.("data-solnext-home-guide") &&
+      /^zh(?:[-_]|$)/i.test(langTag) &&
+      !/^zh[-_](?:Hant|TW|HK|MO)(?:[-_]|$)/i.test(langTag);
+    const langForOffer=isZhCn?"zh-CN":langTag;
     const noteAnchor=guide?heroNoteAnchor(guide):null;
     const homeAnchor=(noteAnchor && homeHeroWirelessNote?.isConnected && homeHeroWirelessNote.previousElementSibling===noteAnchor)
       ? homeHeroWirelessNote
@@ -1673,6 +1728,8 @@
     removeOffer("sidebar");
     removeHomeCommunity();
     removeHomeHeroWirelessNote();
+    homeHeadingTextObserver.disconnect();
+    watchedHomeSource=null;
     modelOffer="";
     offerDismissed=false;
     lastReportedPrefKey="";
@@ -1988,7 +2045,8 @@
     return false;
   };
   const attachmentNodes="[data-composer-attachments],[data-composer-attachment-pill],[data-inline-selection-pill]";
-  const controls=[composerSelector,editorSelector,"[data-composer-leading-controls]","[data-composer-trailing-controls]",contextSection,titlebar,"#app-shell-sidebar","[data-app-action-sidebar-scroll]","[data-sidebar-destination]","[data-phone-shortcuts]","[data-solnext-home-guide]",'[data-testid="home-icon"]',"[data-phone-model-offer]",homeFeedComposer,"[data-phone-home-community]","[data-phone-wireless-note]","[data-phone-home-wireless-note]",profileMenu,menuKey].join(",");
+  const controls=[composerSelector,editorSelector,"[data-composer-leading-controls]","[data-composer-trailing-controls]",contextSection,titlebar,"#app-shell-sidebar","[data-app-action-sidebar-scroll]","[data-sidebar-destination]","[data-phone-shortcuts]","[data-solnext-home-guide]","[data-solnext-home-hero]",'[data-feature="game-source"]','[data-feature="game-source"] .heading-xl','[data-feature="game-surface"]','[data-testid="home-icon"]',"[data-phone-model-offer]",homeFeedComposer,"[data-phone-home-community]","[data-phone-wireless-note]","[data-phone-home-wireless-note]",profileMenu,menuKey].join(",");
+  const homeHeadingTarget='[data-solnext-home-guide],[data-solnext-home-hero],[data-feature="game-source"]';
   const watched=[controls,blockers].join(",");
   const streamedText="[data-markdown-animated],[data-markdown-copy-content],pre,code";
   const transcript='[data-thread-user-message-navigation-content],[data-markdown-text-style="assistant-message"]';
@@ -2004,9 +2062,15 @@
       (!added.length || added.length===1&&added[0].nodeType===3) &&
       (!removed.length || removed.length===1&&removed[0].nodeType===3);
   }
+  function isHomeHeadingMutation(change){
+    if(!port || location.pathname!=="/" || active || preview || busy || taskRunning)return false;
+    const t=change.target;
+    const el=t?.nodeType===3?t.parentElement:t;
+    return !!(el && typeof el.closest==="function" && el.closest(homeHeadingTarget));
+  }
   new MutationObserver(changes=>{
     if(pendingSystemLocale?.posted)maybeApplyPendingSystemLocale();
-    if(changes.every(textOnly))return;
+    if(changes.every(c=>textOnly(c)&&!isHomeHeadingMutation(c)))return;
     // One ID lookup on entry. Once mounted, only the settings workspace is watched.
     if(port && !settingsQueued && !settingsHost?.isConnected &&
        (settingsHost || document.getElementById?.("settings-search")))queueSettings();
@@ -2029,7 +2093,10 @@
     // In ordinary chat the transcript contains no phone controls.
     const ignored=needsLayers?streamedText:chatContent;
     for(const change of changes){
-      if(textOnly(change))continue;
+      if(textOnly(change)){
+        if(isHomeHeadingMutation(change)){schedule();return}
+        continue;
+      }
       if(change.type==="attributes"){
         if(layerAttributes.includes(change.attributeName)){
           if(!needsLayers)continue;

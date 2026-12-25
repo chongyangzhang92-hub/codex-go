@@ -1,3 +1,19 @@
+## v0.3.8 (Build 1103) — 2026-12-25
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1103)
+
+- **输入框模型名称与推理强度排版修复**：修复窄屏与常规手机上模型名称消失、推理强度标签被挤压截断的问题，恢复清晰完整的模型名省略截断与推理强度展示，并精确隔离上下文用量指示器样式避免窄屏冲突。
+- **折叠屏展开/折叠权限控制修复**：修复折叠屏展开后「完全访问」权限按钮偏离至中间位置、折叠态权限盾牌图标点击无反应的问题，展开态紧贴左侧 `+` 按钮、折叠态单点即可弹出权限菜单。
+- **67 语言实时无重载切换与日语等非中文主页修复**：为 `react-intl` 增加按 Provider 隔离的快照同步机制，彻底修复 React 19 隐藏态切换语言后首页标题（如日语仍残留中文）与权限文案卡死在旧语言的问题，同时零额外重渲染、零兄弟 Provider 串扰；完整覆盖全部 67 种语言与未设语言兜底，消除所有中文残留。
+- **聊天主页居中无线调试提示加固**：在聊天主页大字下方精准居中展示多语言无线调试离线保活提示（弹出输入法或打开分屏浏览器时自动隐藏，覆盖 Codex Home 与 Work Home 全部形态）。
+- **11 个历史版本直达增量升级与源码版迁移**：支持 Build 1102 → 1103 仅 15.2 MiB 超小增量补丁（节省 97.4% 流量），同时覆盖 1101 / 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 共 11 个历史版本直升，并继续支持源码自编译版工作区安全归档与正式版平滑迁移。
+
+- **Composer Model Name & Reasoning-Effort Layout Fix**: Restores clean model-name truncation and intact reasoning-effort labels on narrow and standard phones while isolating context-usage indicator styles from narrow-screen composer conflicts.
+- **Foldable Expanded/Folded Permission Controls Fix**: Keeps the expanded Full access permission button flush beside the left `+` button and ensures the folded permission shield icon reliably opens the permission menu on tap.
+- **67-Language Live Reloadless Switching & Non-Chinese Home Screen Fix**: Adds per-Provider snapshot synchronization to `react-intl` so React 19 hidden-tree language switches update home headlines (such as Japanese no longer keeping stale Chinese text) and permission copy live without page reloads, with zero extra re-renders or sibling-Provider bleed across all 67 locales and unset-locale fallback.
+- **Centered Chat Home Wireless Debugging Tip Hardening**: Displays the centered multilingual off-Wi-Fi wireless debugging tip directly beneath the Chat Home headline across both Codex Home and Work Home views, automatically hiding when the soft keyboard or split browser opens.
+- **11-Build Direct Incremental Deltas & Source Migration**: Ships a 15.2 MiB Build 1102 → 1103 delta patch (saving 97.4%) alongside direct deltas covering Builds 1102, 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, and 1085, plus universal source-build migration support.
+
 ## v0.3.8 (Build 1102) — 2026-12-25
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1102)

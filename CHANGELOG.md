@@ -5,14 +5,12 @@
 - **非 Root 全自动无线调试配对与权限极简化**：非 Root 场景自动导航定位「无线调试」并点击「使用配对码配对设备」、自动识别 6 位配对码完成配对；弹出系统安全允许窗时自动避让悬浮窗，用户轻点一次「允许」即自动收尾；无线配对全流程不引导 Root。
 - **无线调试离线使用提示**：在权限设置页与聊天主页新增一行小字提示（「注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。」）。
 - **扩展多种注册与登录方式**：新增自定义用户名 + 密码注册登录、一键免输入通行码极速账号（含一次性恢复通行码备份卡片与通行码登录）、邮箱验证码重置密码，并优化 GitHub Token 快捷创建入口。
-- **全球中英文云端联网搜索与干净 Markdown 网页抓取**：默认接入登录鉴权的云端高速搜索与网页正文读取通道（客户端零内嵌第三方 Key，未登录或离线无缝回退本地搜索），并保留多引擎自定义扩展。
 - **实时查价虚拟屏快切**：新增虚拟屏已装应用列表查询与缺省类目建议；面对机票/酒店/电商等动态查价网页限制时自动 1 次即切换虚拟屏原生 App，避免长时间反复抓取网页。
 - **增量更新通道**：支持 Build 1100 → 1101 仅 32.9 MiB 超小增量补丁（节省 94.2% 流量），同时覆盖 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 历史版本直升。
 
 - **Non-Root Auto Wireless Debugging Pairing**: Bounded Settings auto-navigation, automatic 6-digit pairing code recognition, overlay yield for system consent dialogs, and zero root guidance during wireless setup.
 - **Off-Wi-Fi Wireless Debugging Note**: Concise one-line note on Permissions Settings and Chat Home clarifying that Wireless Debugging remains active after turning Wi-Fi off once paired.
 - **Expanded Registration & Sign-In**: Custom username + password, one-tap passcode quick-start & recovery login, email OTP password reset, and quick GitHub token creation.
-- **Global Bilingual Cloud Search & Clean Markdown Fetch**: Authenticated cloud search and Markdown page fetching out of the box (zero embedded third-party keys, seamless offline fallback) plus configurable BYOK providers.
 - **Fast Virtual-Screen Native App Pivot**: Adds fast installed-app discovery and 1-strike pivot to native apps on virtual screens for dynamic travel/shopping pricing.
 - **Incremental Delta Updates**: Ships a 32.9 MiB Build 1100 → 1101 patch (saving 94.2%) alongside direct deltas from Builds 1099 through 1085.
 

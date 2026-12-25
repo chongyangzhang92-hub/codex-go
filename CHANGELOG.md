@@ -1,3 +1,19 @@
+## v0.3.8 (Build 1102) — 2026-12-25
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1102)
+
+- **67 语言原生本地化与系统语言自动跟随**：对齐 Codex 原生语言设置完整落地 67 种语言本地化，默认自动跟随手机系统语言并支持设置内实时切换；同步覆盖 67 语言语音控制词与 62 个国际电话区号。
+- **16 家官方与主流服务商直连及官方登录直驱 Skydive**：内置 16 家官方与主流模型服务商快捷登录与接入；完成 ChatGPT 官方登录后自动赋能官方原生 Skydive，无需额外重复配置。
+- **单模型 6 项能力自动共用与完整 CC-Switch 模型工作台**：仅配置 1 个有效模型时，对话、智能体、视觉、语音、生图与视频自动共用该模型（手动指定优先；新增第 2 个模型后保留空白专项槽位，删回 1 个后自动恢复共用）；全面打磨托管模型服务与外接密钥界面，并补全 CC-Switch 工作台（配置方案、按任务路由、快速切换、克隆、容灾排序、熔断重置、MCP 服务管理、系统提示词预设、本地 `SKILL.md` 技能管理以及自动脱敏备份与恢复）。
+- **全模型推理强度与无 Wi-Fi 虚拟屏可靠性强化**：为所有非工具类模型统一开放上游推理强度档位；修复窄屏与小窗下输入框右侧按钮越界排版；聊天主页居中展示无线调试离线保活小字说明；强化一次配对后关闭 Wi-Fi 场景下的无线调试与虚拟屏自动恢复，并提升复杂商品详情与结构化报价核对稳定性。
+- **增量更新通道与源码版迁移**：支持 Build 1101 → 1102 仅 50.3 MiB 超小增量补丁（节省 91.2% 流量），同时覆盖 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 共 10 个历史版本直升，并支持源码自编译版安全归档与正式版迁移。
+
+- **67-Language Native Localization & System-Language Follow**: Aligns with Codex native language settings across 67 locales with automatic OS system-language follow and live switching, plus 67-locale voice commands and 62 international dialing codes.
+- **16 Official & Mainstream Providers + Official Native Skydive**: Supports 16 official and mainstream provider logins, with ChatGPT official sign-in automatically powering Official Native Skydive.
+- **Single-Model 6-Task Fallback & Complete CC-Switch Studio**: Automatically shares a single configured model across Chat, Agent, Vision, Voice, Image, and Video (manual overrides win; adding a 2nd model keeps specialist slots blank; removing back to 1 restores sharing), refines Model Service & External Keys UI, and delivers full CC-Switch Studio (Profiles, By-Task routing, quick swap, clone, failover reorder, circuit-breaker reset, MCP Server Manager, System Prompt Presets, local `SKILL.md` Skills Manager, and redacted Backup/Restore).
+- **Universal Reasoning Effort & Off-Wi-Fi Virtual-Screen Hardening**: Unlocks upstream reasoning-effort levels across all non-utility models, fixes composer right-edge layout, centers the Chat Home off-Wi-Fi wireless debugging note, hardens zero-Wi-Fi wireless debugging & virtual-screen auto-recovery after one-time pairing, and deepens structured item/quote lookup reliability.
+- **Incremental Delta Updates & Source Migration**: Ships a 50.3 MiB Build 1101 → 1102 patch (saving 91.2%) alongside direct deltas covering Builds 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, 1085, plus universal source-build migration support.
+
 ## v0.3.8 (Build 1101) — 2026-12-25
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1101)

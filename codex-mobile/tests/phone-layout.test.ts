@@ -1089,3 +1089,112 @@ test("voice tap protects drafts, opens the current chat once, and can always end
   expect(events().at(-1)).toEqual({type:"chat-voice-end"});
   expect(f.editor.innerText).toBe("new draft");
 });
+
+test("mobile composer footer fits leading and trailing controls in both chat and task modes across 320-412px viewports with translations and RTL (R3-P2-08)",()=>{
+  const phoneCss=readFileSync(new URL("../android/phone.css",import.meta.url),"utf8");
+  const mobileCss=readFileSync(new URL("../android/mobile.css",import.meta.url),"utf8");
+  const i18n=require(new URL("../android/i18n.js",import.meta.url).pathname);
+
+  // mobile.css must not bloat composer footer controls to 44px horizontal min-width.
+  const mobileBlock44=mobileCss.match(/#app-shell-sidebar\s+\[data-sidebar-primary-navigation\]\s+button[\s\S]*?\{[^}]*\}/)?.[0]??"";
+  expect(mobileBlock44).toContain("min-width: 44px");
+  expect(mobileBlock44).not.toContain('data-composer-navigation-target="permissions"');
+  expect(mobileBlock44).not.toContain('data-composer-navigation-target="reasoning"');
+  expect(mobileBlock44).not.toContain('data-composer-navigation-target="add-context"');
+  expect(mobileBlock44).not.toContain("data-composer-trailing-controls");
+
+  // phone.css must drop the overflowing viewport-minus-constant calc() formulas and use true flex shrinking.
+  expect(phoneCss).not.toContain("calc(100vw - 216px)");
+  expect(phoneCss).not.toContain("calc(100vw - 280px)");
+  expect(phoneCss).not.toContain("calc(100vw - 196px)");
+  expect(phoneCss).not.toContain("calc(100vw - 252px)");
+
+  const media768=phoneCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/)?.[1]??"";
+  const media430=phoneCss.match(/@media\s*\(max-width:\s*430px\)\s*\{([\s\S]*?)\n\}/)?.[1]??"";
+  const media365=phoneCss.match(/@media\s*\(max-width:\s*365px\)\s*\{([\s\S]*?)\n\}/)?.[1]??"";
+  expect(media768.length).toBeGreaterThan(200);
+  expect(media430.length).toBeGreaterThan(120);
+  expect(media365.length).toBeGreaterThan(80);
+
+  // Leading controls shrink via flex: 1 1 0%; add-context and permissions stay fixed & margin-free so shield never overlaps model text.
+  expect(media768).toMatch(/\[data-composer-leading-controls\]\s*\{[^}]*flex:\s*1\s+1\s+0%\s*!important[^}]*min-width:\s*0\s*!important[^}]*overflow:\s*hidden\s*!important/s);
+  expect(media768).toMatch(/\[data-composer-navigation-target="add-context"\],\s*\[data-phone-client\]\s*\[data-composer-navigation-target="permissions"\]\s*\{[^}]*flex:\s*0\s+0\s+auto\s*!important[^}]*min-width:\s*34px\s*!important[^}]*margin:\s*0\s*!important/s);
+  expect(media768).toMatch(/\[data-composer-navigation-target="reasoning"\]\s*\{[^}]*flex:\s*0\s+1\s+auto\s*!important[^}]*min-width:\s*0\s*!important[^}]*max-width:\s*100%\s*!important[^}]*overflow:\s*hidden\s*!important/s);
+  expect(media768).toMatch(/\[data-composer-trailing-controls\]\s*\{[^}]*margin-inline-start:\s*4px\s*!important/s);
+
+  // R3-P2-08: On <= 430px in task mode, #codex-phone-toggle collapses to a 34px compact icon-only pill
+  // (hiding <span>, preserving <svg> and aria-label) so German/Russian/French/Tamil labels never overflow!
+  expect(media430).toMatch(/\[data-phone-client\]\[data-codex-task\]\s+#codex-phone-toggle\s*\{[^}]*width:\s*34px\s*!important[^}]*min-width:\s*34px\s*!important/s);
+  expect(media430).toMatch(/\[data-phone-client\]\[data-codex-task\]\s+#codex-phone-toggle\s*>\s*span\s*\{[^}]*display:\s*none\s*!important/s);
+  expect(media430).toMatch(/\[data-phone-client\]\[data-codex-task\]\s+#codex-phone-toggle\s*>\s*svg\s*\{[^}]*display:\s*block\s*!important/s);
+  expect(media365).not.toMatch(/#codex-phone-toggle\s+svg\s*\{[^}]*display:\s*none/s);
+
+  // RTL safety: use logical inline properties on toggle & indicators instead of physical left/right.
+  expect(phoneCss).toContain("inset-inline-end:1px");
+  expect(phoneCss).toContain("inset-inline-end:5px");
+  expect(phoneCss).toContain("padding-inline:7px 10px");
+  expect(media768).toContain("margin-inline-start: 4px !important");
+
+  // Verify exact horizontal pixel budgets across 320px, 360px, 390px, and 412px (card padding 48px)
+  // for BOTH chat mode AND task mode, including all actual task controls & translated/RTL labels.
+  const parsePx=(block:string,selectorRe:RegExp,prop:string)=>{
+    const m=block.match(selectorRe)?.[0]??"";
+    const p=m.match(new RegExp(`${prop}:\\s*(\\d+)px`));
+    expect(p,`${prop} in ${selectorRe}`).not.toBeNull();
+    return Number(p![1]);
+  };
+  const iconLeadW=parsePx(media768,/\[data-composer-navigation-target="permissions"\]\s*\{[^}]*\}/,"min-width");
+  const leadGap=parsePx(media768,/\[data-composer-leading-controls\]\s*>\s*div\s*\{[^}]*\}/,"gap");
+  const trailGap=parsePx(media768,/\[data-composer-trailing-controls\]\s*>\s*div\s*\{[^}]*\}/,"gap");
+  const trailStart=parsePx(media768,/\[data-composer-trailing-controls\]\s*\{[^}]*\}/,"margin-inline-start");
+  const voice768=parsePx(media768,/#codex-chat-voice\s*\{[^}]*\}/,"width");
+  const voice365=parsePx(media365,/#codex-chat-voice\s*\{[^}]*\}/,"width");
+  const chatSendW=parsePx(media768,/button:not\(#codex-phone-voice\):not\(#codex-chat-voice\)[^\{]*\{[^}]*\}/,"min-width");
+  const taskSend768=parsePx(media768,/#codex-phone-send\s*\{[^}]*\}/,"width");
+  const taskSend365=parsePx(media365,/#codex-phone-send\s*\{[^}]*\}/,"width");
+  const toggleCompactW=parsePx(media430,/\[data-phone-client\]\[data-codex-task\]\s+#codex-phone-toggle\s*\{[^}]*\}/,"width");
+  expect(toggleCompactW).toBe(34);
+
+  // Translated long labels & RTL locales (German, Russian, French, Tamil, Arabic, Hebrew):
+  // toggle width remains strictly 34px at <=430px because <span> is display:none while aria-label stays populated!
+  const testLocales=["de-DE","ru-RU","fr-FR","ta-IN","ar","he"];
+  for(const locale of testLocales){
+    const translatedToggle=i18n.t("虚拟屏",locale);
+    const translatedAria=i18n.t("虚拟屏任务",locale);
+    expect(translatedToggle.length).toBeGreaterThan(0);
+    expect(translatedAria.length).toBeGreaterThan(0);
+  }
+
+  for(const viewport of [320,360,390,412]){
+    const innerCard=viewport-48;
+    const voiceW=viewport<=365?voice365:voice768;
+
+    // 1. Chat mode: add-context + permissions + shrinkable reasoning | phone-voice + chat-voice + native send
+    const chatTrailing=trailStart+voiceW+trailGap+voiceW+trailGap+chatSendW;
+    const chatFixedLeading=iconLeadW+leadGap+iconLeadW+leadGap;
+    const chatRemainingForReasoning=innerCard-chatTrailing-chatFixedLeading;
+    expect(chatFixedLeading+chatTrailing).toBeLessThan(innerCard);
+    expect(chatRemainingForReasoning).toBeGreaterThanOrEqual(viewport<=320?80:120);
+
+    // 2. Task mode: add-context + permissions + compact 34px #codex-phone-toggle + shrinkable reasoning
+    //    | phone-voice + chat-voice + #codex-phone-send (38px / 36px)
+    const taskSendW=viewport<=365?taskSend365:taskSend768;
+    const taskTrailing=trailStart+voiceW+trailGap+voiceW+trailGap+taskSendW;
+    const taskFixedLeading=iconLeadW+leadGap+iconLeadW+leadGap+toggleCompactW+leadGap;
+    const taskRemainingForReasoning=innerCard-taskTrailing-taskFixedLeading;
+    expect(taskFixedLeading+taskTrailing).toBeLessThan(innerCard);
+    expect(taskRemainingForReasoning).toBeGreaterThanOrEqual(viewport<=320?50:90);
+  }
+
+  // Verify phone.js keeps localized aria-label & title intact on #codex-phone-toggle across translated & RTL locales.
+  const f=fixture();
+  f.window.__codexMobileI18n=i18n;
+  const toggleBtn=f.created.find((el:any)=>el.id==="codex-phone-toggle");
+  expect(toggleBtn).toBeDefined();
+  for(const locale of testLocales){
+    f.document.documentElement.lang=locale;
+    f.state({task:true});
+    expect(toggleBtn.getAttribute("aria-label")).toBe(i18n.t("虚拟屏任务",locale));
+    expect(toggleBtn.title).toBe(i18n.t("虚拟屏任务",locale));
+  }
+});

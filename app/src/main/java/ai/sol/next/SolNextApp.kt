@@ -148,7 +148,13 @@ class SolNextApp : Application() {
     }
 
     val searchEngine: ai.sol.next.superapp.SolSearchEngine by lazy {
-        ai.sol.next.superapp.SolSearchEngine(this)
+        ai.sol.next.superapp.SolSearchEngine(
+            context = this,
+            cloudBaseUrlProvider = {
+                ai.sol.next.auth.SolAccountAuthManager.DEFAULT_AUTH_BASE_URL.removeSuffix("/v1/auth")
+            },
+            cloudSessionTokenProvider = { accountAuth.sessionToken() },
+        )
     }
 
     val mobileSandbox: ai.sol.next.superapp.SolMobileSandbox by lazy {
@@ -991,6 +997,42 @@ class SolNextApp : Application() {
         ai.sol.next.core.frontier.SolDeepResearchEngine(
             mesh = mesh,
             braveApiKeyProvider = { SolModelCredentials.braveApiKey() },
+            primarySearchProvider = { query, maxResults ->
+                val active = runCatching { searchEngine.activeProvider() }.getOrNull()
+                val canUseEngine = searchEngine.isCloudSearchAvailable() || (
+                    active != null && active.kind != "builtin" &&
+                        (active.apiKey.isNotBlank() || (active.kind == "searxng" && active.endpointUrl.isNotBlank()))
+                    )
+                if (!canUseEngine) {
+                    emptyList()
+                } else {
+                    val resp = runCatching { searchEngine.search(query, maxResults = maxResults) }.getOrNull()
+                    if (resp != null && resp.ok && resp.hits.isNotEmpty()) {
+                        resp.hits.mapIndexed { idx, hit ->
+                            ai.sol.next.core.frontier.SolDeepResearchEngine.WebSource(
+                                index = idx + 1,
+                                title = hit.title,
+                                url = hit.url,
+                                snippet = hit.snippet,
+                            )
+                        }
+                    } else {
+                        emptyList()
+                    }
+                }
+            },
+            primaryFetchProvider = { targetUrl ->
+                val resp = runCatching { searchEngine.fetchMarkdown(targetUrl) }.getOrNull()
+                if (resp != null && resp.ok && resp.content.isNotBlank()) {
+                    if (resp.title.isNotBlank() && !resp.content.startsWith("#")) {
+                        "# ${resp.title}\n\n${resp.content}"
+                    } else {
+                        resp.content
+                    }
+                } else {
+                    null
+                }
+            },
         )
     }
 

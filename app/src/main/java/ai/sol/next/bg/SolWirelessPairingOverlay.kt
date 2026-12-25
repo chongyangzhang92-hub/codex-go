@@ -59,9 +59,33 @@ internal class SolWirelessPairingOverlay(
     @Volatile
     private var inputFocusedFlag: Boolean = false
 
-    fun isVisible(): Boolean = attachedFlag && activeGeneration != 0L
+    @Volatile
+    private var temporarilyHiddenFlag: Boolean = false
 
-    fun isInputFocused(): Boolean = attachedFlag && inputFocusedFlag && activeGeneration != 0L
+    fun isVisible(): Boolean = attachedFlag && !temporarilyHiddenFlag && activeGeneration != 0L
+
+    fun isInputFocused(): Boolean = attachedFlag && !temporarilyHiddenFlag && inputFocusedFlag && activeGeneration != 0L
+
+    /**
+     * Temporarily hides or restores the overlay without terminating the active pairing ticket.
+     * Enforces [generation] == [activeGeneration] on both caller and Main thread so a delayed
+     * callback from an older session can never alter a replacement pairing session.
+     */
+    fun setTemporarilyHidden(generation: Long, hidden: Boolean) {
+        if (generation == 0L || generation != activeGeneration) return
+        if (temporarilyHiddenFlag == hidden) return
+        temporarilyHiddenFlag = hidden
+        main.post {
+            if (generation != activeGeneration) return@post
+            val view = root ?: return@post
+            if (hidden) {
+                setFocusableOverlay(false)
+                view.visibility = View.GONE
+            } else {
+                view.visibility = View.VISIBLE
+            }
+        }
+    }
 
     private var root: LinearLayout? = null
     private var lp: WindowManager.LayoutParams? = null
@@ -90,9 +114,11 @@ internal class SolWirelessPairingOverlay(
         if (!Settings.canDrawOverlays(app)) return
         activeGeneration = generation
         currentPort = port
+        temporarilyHiddenFlag = false
         main.post {
             if (activeGeneration != generation) return@post
             if (root != null) {
+                root?.visibility = View.VISIBLE
                 updateUi(initialStatus, port, busy = false)
                 return@post
             }
@@ -116,6 +142,7 @@ internal class SolWirelessPairingOverlay(
     fun dismiss() {
         activeGeneration = 0L
         currentPort = null
+        temporarilyHiddenFlag = false
         busyGuardJob?.cancel()
         busyGuardJob = null
         main.post { detachOverlay() }
@@ -454,6 +481,7 @@ internal class SolWirelessPairingOverlay(
     private fun detachOverlay() {
         attachedFlag = false
         inputFocusedFlag = false
+        temporarilyHiddenFlag = false
         val view = root ?: return
         root = null
         lp = null

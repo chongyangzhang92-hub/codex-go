@@ -565,9 +565,12 @@ test("chat home shows quiet community and GitHub Star pills only on idle home ro
   const f=fixture();
   const feed=f.homeFeedComposer("zh-CN");
   const bar=()=>feed.children.filter((n:any)=>n.dataset.phoneHomeCommunity==="");
+  const note=()=>feed.children.filter((n:any)=>n.dataset.phoneWirelessNote==="");
   const tap=(el:any,isTrusted=true)=>el.emit("click",{isTrusted,preventDefault(){},stopPropagation(){}});
   const opened=()=>f.messages.filter(m=>m.type==="open").map(m=>m.page);
   expect(bar()).toHaveLength(1);
+  expect(note()).toHaveLength(1);
+  expect(note()[0].textContent).toBe("注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。");
   expect(bar()[0].children.map((b:any)=>b.dataset.homeCommunityAction)).toEqual(["community","star"]);
   expect(bar()[0].children.map((b:any)=>b.children[0].textContent)).toEqual(["加入交流群","给作者点个 Star"]);
   // Untrusted clicks are ignored.
@@ -577,21 +580,27 @@ test("chat home shows quiet community and GitHub Star pills only on idle home ro
   tap(bar()[0].children[0]);
   tap(bar()[0].children[1]);
   expect(opened()).toEqual(["community","star"]);
-  // English locale renders English pills.
+  // English locale renders English pills and note.
   const enFeed=f.homeFeedComposer("en-US");
   const enBar=enFeed.children.filter((n:any)=>n.dataset.phoneHomeCommunity==="");
+  const enNote=enFeed.children.filter((n:any)=>n.dataset.phoneWirelessNote==="");
   expect(enBar).toHaveLength(1);
+  expect(enNote).toHaveLength(1);
+  expect(enNote[0].textContent).toBe("Note: After pairing Wireless debugging, it stays connected even if you turn off Wi-Fi.");
   expect(enBar[0].children.map((b:any)=>b.children[0].textContent)).toEqual(["Join community","Star on GitHub"]);
   // Hides automatically on active tasks, previews, running states, browser panels, and thread routes.
   for(const state of [{task:true},{preview:true},{running:true}]){
     f.state(state);
     expect(enFeed.children.filter((n:any)=>n.dataset.phoneHomeCommunity==="")).toHaveLength(0);
+    expect(enFeed.children.filter((n:any)=>n.dataset.phoneWirelessNote==="")).toHaveLength(0);
   }
   f.state({});
   expect(enFeed.children.filter((n:any)=>n.dataset.phoneHomeCommunity==="")).toHaveLength(1);
+  expect(enFeed.children.filter((n:any)=>n.dataset.phoneWirelessNote==="")).toHaveLength(1);
   f.location.pathname="/thread/abc123";
   f.window.emit("popstate");f.flush();
   expect(enFeed.children.filter((n:any)=>n.dataset.phoneHomeCommunity==="")).toHaveLength(0);
+  expect(enFeed.children.filter((n:any)=>n.dataset.phoneWirelessNote==="")).toHaveLength(0);
 });
 
 test("a preview alone never turns a chat draft into a task",()=>{

@@ -200,6 +200,10 @@ class SolWirelessAdb(
     private val monitorRetryPending = AtomicBoolean(false)
     private val connectionSerial = AtomicLong()
     @Volatile private var pairingResultUntilMs = 0L
+    @Volatile private var shouldAutoReturnToApp = false
+    @Volatile private var lastSecurityYieldNoticeMs = 0L
+    @Volatile private var masterSwitchAutoToggleArmedAtMs = 0L
+    @Volatile private var masterSwitchAutoToggleTicket = 0L
     private val returnedFromSettings = AtomicBoolean(false)
     private val recovery = WirelessRecovery(
         scope = scope,
@@ -552,7 +556,12 @@ class SolWirelessAdb(
         if (!canStartNewPairing()) return null
         recovery.invalidate()
         pairingResultUntilMs = 0L
+        shouldAutoReturnToApp = true
+        lastSecurityYieldNoticeMs = 0L
         val generation = watchGeneration.incrementAndGet()
+        val armedAgeMs = SystemClock.elapsedRealtime() - masterSwitchAutoToggleArmedAtMs
+        masterSwitchAutoToggleTicket = if (masterSwitchAutoToggleArmedAtMs > 0L && armedAgeMs in 0L..15_000L) generation else 0L
+        masterSwitchAutoToggleArmedAtMs = 0L
         refreshEnvironmentStatus()
         triedAutoCodes.clear()
         cachedLivePairingPort = null
@@ -589,9 +598,14 @@ class SolWirelessAdb(
                 pairingText(Message.WAITING)
             },
         )
+        val a11yReady = ai.sol.next.os.SolOsAccessibilityService.instance != null
         pairingOverlay.show(
             generation = generation,
-            initialStatus = "请打开系统「使用配对码配对设备」，点下方自动识别或直接输入 6 位码",
+            initialStatus = if (a11yReady) {
+                "全自动配对已启动：正在自动定位「无线调试」并识别配对码（若弹出系统允许窗请点一次「允许」）"
+            } else {
+                "请点系统「使用配对码配对设备」，点下方自动识别或直接输入 6 位码"
+            },
             port = null,
         )
 
@@ -725,9 +739,78 @@ class SolWirelessAdb(
         pendingAutoHost = null
         pendingAutoCodeAtMs = 0L
         pairingResultUntilMs = 0L
+        masterSwitchAutoToggleTicket = 0L
+        masterSwitchAutoToggleArmedAtMs = 0L
+        if (!connecting) shouldAutoReturnToApp = false
         _state.update { it.copy(busy = connecting, autoWatching = false, discoveredPairingPort = null) }
         pairingOverlay.dismiss()
         if (!connecting) cancelPairingNotification()
+    }
+
+    /**
+     * Explicit user opt-in from the "开启无线调试并配对" button: allows the bounded
+     * Settings navigator to toggle Android's Wireless Debugging master switch ON for this
+     * single pairing session only (expires after 15s if pairing never starts).
+     */
+    @Synchronized
+    fun armMasterSwitchAutoToggleOnce() {
+        masterSwitchAutoToggleArmedAtMs = SystemClock.elapsedRealtime()
+    }
+
+    internal fun isMasterSwitchAutoToggleAuthorized(generation: Long): Boolean =
+        generation != 0L && generation == masterSwitchAutoToggleTicket && isWatching(generation)
+
+    internal fun setPairingOverlayTemporarilyHidden(generation: Long, hidden: Boolean) {
+        pairingOverlay.setTemporarilyHidden(generation, hidden)
+    }
+
+    internal fun updatePairingOverlayHint(generation: Long, message: String) {
+        if (!isWatching(generation) || pairingInFlight.get()) return
+        pairingOverlay.update(generation, message, cachedLivePairingPort, busy = false)
+    }
+
+    internal fun notifySecurityDialogYield(generation: Long) {
+        if (!isWatching(generation) || pairingInFlight.get()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSecurityYieldNoticeMs < 4_000L) return
+        lastSecurityYieldNoticeMs = now
+        val hint = "系统安全确认窗已弹出，请轻点一次「允许」，随后将全自动完成配对。"
+        postPairingNotification(NotifyMode.WAITING, cachedLivePairingPort, hint, generation)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                android.widget.Toast.makeText(app, hint, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /**
+     * Explicit user-initiated action (NEVER called silently in the background):
+     * when the device already granted `WRITE_SECURE_SETTINGS` during initial setup and is on Wi-Fi,
+     * toggles Android's Wireless Debugging switch ON directly and immediately reconnects the helper.
+     * Returns `true` if the switch turned on (or helper connected), `false` if blocked by OEM policy.
+     */
+    suspend fun enableWirelessAndReconnectByUserAction(autoConnect: Boolean = true): Boolean = withContext(Dispatchers.IO) {
+        if (!isWifiConnected() || !SolPermissionBootstrap.hasWriteSecureSettingsPermission(app)) {
+            return@withContext false
+        }
+        val wrote = runCatching {
+            Settings.Global.putInt(app.contentResolver, WIRELESS_SETTING, 1)
+        }.getOrDefault(false)
+        if (!wrote) return@withContext false
+        var enabledNow = false
+        repeat(10) {
+            if (wirelessSetting() == true) {
+                enabledNow = true
+                return@repeat
+            }
+            delay(250L)
+        }
+        refreshEnvironmentStatus()
+        if (!enabledNow) return@withContext false
+        if (autoConnect && _state.value.paired && !hub.connected.value) {
+            connectAndLaunchHelper(silent = false)
+        }
+        true
     }
 
     internal enum class PairingScanOutcome {
@@ -1311,9 +1394,32 @@ class SolWirelessAdb(
     @Synchronized
     private fun markReady(generation: Long): Boolean {
         if (generation != watchGeneration.get() || !hub.connected.value) return false
+        val autoReturn = shouldAutoReturnToApp
+        shouldAutoReturnToApp = false
         if (_state.value.autoWatching) endWatch(connecting = false)
         _state.update { it.withHelperStatus(true, Build.VERSION.SDK_INT, ::pairingText) }
         notifyPairingOutcome(Message.DONE)
+        if (autoReturn) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching {
+                    val intent = Intent(app, SolCanvasActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                        )
+                    }
+                    app.startActivity(intent)
+                }
+                runCatching {
+                    android.widget.Toast.makeText(
+                        app,
+                        "✓ 无线调试已自动配对并配齐权限！关闭 Wi-Fi 也可一直保持连接使用",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
         return true
     }
 

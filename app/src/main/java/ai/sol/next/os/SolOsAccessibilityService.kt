@@ -73,6 +73,7 @@ class SolOsAccessibilityService : AccessibilityService() {
     private val groundedHandlesByDisplay = ConcurrentHashMap<Int, Map<Int, LiveElementHandle>>()
     private val groundedSnapshotSeq = AtomicLong(0L)
     private val pairingEvents = AccessibilityPairingEvents()
+    private val wirelessPairingNavigator = WirelessAutoPairingNavigator()
     private val imeRefreshInFlight = AtomicBoolean(false)
     private val lastDefaultDisplayTypingUptimeMs = AtomicLong(0L)
     private val lastAnyDisplay0TypingUptimeMs = AtomicLong(0L)
@@ -163,6 +164,7 @@ class SolOsAccessibilityService : AccessibilityService() {
         groundedHandlesByDisplay.clear()
         cachedHashByDisplay.clear()
         pairingEvents.clear()
+        wirelessPairingNavigator.reset()
         resetWindowTracking()
         binding.bind(this)
         refreshInstalledImePackages(force = true)
@@ -515,12 +517,239 @@ class SolOsAccessibilityService : AccessibilityService() {
             // A notification can be the last event even while Settings still has focus.
             // Use it only to wake the reader. Trust the live phone window, never the event.
             val (window, root) = focusedSettingsRoot() ?: return@submit
-            val texts = collectWindowTexts(root, window, 260, ::current)
-            if (texts.isEmpty() || !current()) return@submit
-            // A dialog can lose focus while we are traversing the tree over Binder.
-            val (latest, latestRoot) = focusedSettingsRoot() ?: return@submit
-            safeRecycleNode(latestRoot)
-            if (window == latest && current()) app.wirelessAdb.onSettingsWindowTexts(ticket, texts)
+            val snapshot = collectPairingSnapshot(root, window, 260, ::current)
+            try {
+                if (snapshot.texts.isEmpty() || !current()) return@submit
+                // A dialog can lose focus while we are traversing the tree over Binder.
+                val (latest, latestRoot) = focusedSettingsRoot() ?: return@submit
+                safeRecycleNode(latestRoot)
+                if (window != latest || !current()) return@submit
+
+                // 1. Always try reading a 6-digit pairing dialog FIRST (zero clicks!).
+                if (app.wirelessAdb.onSettingsWindowTexts(ticket, snapshot.texts)) {
+                    app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                    return@submit
+                }
+
+                // 2. Otherwise run the strictly bounded user-initiated auto-navigator inside Settings.
+                when (val decision = wirelessPairingNavigator.decide(
+                    ticket = ticket,
+                    nodes = snapshot.navNodes,
+                    allowToggleMasterSwitch = app.wirelessAdb.isMasterSwitchAutoToggleAuthorized(ticket),
+                )) {
+                    WirelessAutoPairingNavigator.Decision.ReadPairingCode -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                        app.wirelessAdb.onSettingsWindowTexts(ticket, snapshot.texts)
+                    }
+                    WirelessAutoPairingNavigator.Decision.YieldForSecurityDialog -> {
+                        // NEVER auto-click system network consent ("Allow wireless debugging on this network?").
+                        // Temporarily hide our floating overlay so it can NEVER obscure the system dialog!
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, true)
+                        app.wirelessAdb.notifySecurityDialogYield(ticket)
+                    }
+                    is WirelessAutoPairingNavigator.Decision.ClickPairWithCode -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                        if (current() && clickActionNode(snapshot.liveNodes[decision.nodeId], window, allowSwitch = false)) {
+                            app.wirelessAdb.updatePairingOverlayHint(ticket, "正在自动打开「使用配对码配对设备」…")
+                        }
+                    }
+                    is WirelessAutoPairingNavigator.Decision.ClickWirelessSwitch -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                        if (current() && clickActionNode(snapshot.liveNodes[decision.nodeId], window, allowSwitch = true)) {
+                            app.wirelessAdb.updatePairingOverlayHint(ticket, "正在自动开启「无线调试」开关…")
+                        }
+                    }
+                    is WirelessAutoPairingNavigator.Decision.ClickWirelessEntry -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                        if (current() && clickActionNode(snapshot.liveNodes[decision.nodeId], window, allowSwitch = false)) {
+                            app.wirelessAdb.updatePairingOverlayHint(ticket, "正在自动进入「无线调试」…")
+                        }
+                    }
+                    is WirelessAutoPairingNavigator.Decision.ScrollDevOptions -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                        val target = snapshot.liveNodes[decision.nodeId]
+                        if (target != null && target.isScrollable && current()) {
+                            app.wirelessAdb.updatePairingOverlayHint(ticket, "正在自动查找「无线调试」…")
+                            runCatching { target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }
+                        }
+                    }
+                    is WirelessAutoPairingNavigator.Decision.RetryAfter -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                        val waitMs = decision.delayMs.coerceIn(100L, 1_600L)
+                        app.appScope.launch(Dispatchers.IO) {
+                            kotlinx.coroutines.delay(waitMs)
+                            if (current()) queuePairingRead(app)
+                        }
+                    }
+                    WirelessAutoPairingNavigator.Decision.None -> {
+                        app.wirelessAdb.setPairingOverlayTemporarilyHidden(ticket, false)
+                    }
+                }
+            } finally {
+                snapshot.recycleAll(::safeRecycleNode)
+            }
+        }
+    }
+
+    private class PairingTreeSnapshot(
+        val texts: List<String>,
+        val navNodes: List<WirelessAutoPairingNavigator.NavNode>,
+        val liveNodes: Map<Int, AccessibilityNodeInfo>,
+        private val allVisited: List<AccessibilityNodeInfo>,
+    ) {
+        fun recycleAll(recycler: (AccessibilityNodeInfo?) -> Unit) {
+            val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<AccessibilityNodeInfo, Boolean>())
+            for (n in allVisited) {
+                if (seen.add(n)) recycler(n)
+            }
+        }
+    }
+
+    private fun collectPairingSnapshot(
+        root: AccessibilityNodeInfo,
+        window: PairingWindow,
+        maxNodes: Int,
+        current: () -> Boolean,
+    ): PairingTreeSnapshot {
+        val texts = mutableListOf<String>()
+        val navNodes = mutableListOf<WirelessAutoPairingNavigator.NavNode>()
+        val liveNodes = HashMap<Int, AccessibilityNodeInfo>(64)
+        val allVisited = ArrayList<AccessibilityNodeInfo>(64)
+        data class Entry(
+            val node: AccessibilityNodeInfo,
+            val clickableAncestor: Boolean,
+            val clickableAncestorEnabled: Boolean,
+        )
+        val queue = ArrayDeque<Entry>()
+        queue.add(Entry(root, root.isClickable, root.isEnabled))
+        var nextId = 1
+        var seen = 0
+        try {
+            while (queue.isNotEmpty() && seen < maxNodes) {
+                if (!current()) {
+                    while (queue.isNotEmpty()) allVisited += queue.removeFirst().node
+                    return PairingTreeSnapshot(emptyList(), emptyList(), emptyMap(), allVisited)
+                }
+                val entry = queue.removeFirst()
+                val n = entry.node
+                allVisited += n
+                seen++
+                if (n.windowId != window.id || n.packageName?.toString() != window.pkg || n.isPassword) continue
+                val accepted = window.accepts(n.windowId, n.packageName, n.isVisibleToUser, n.isPassword)
+                val txt = if (accepted && !n.isEditable) n.text?.toString()?.trim().orEmpty() else ""
+                val desc = if (accepted && !n.isEditable) n.contentDescription?.toString()?.trim().orEmpty() else ""
+                if (txt.isNotEmpty()) texts.add(txt)
+                if (desc.isNotEmpty() && desc != txt) texts.add(desc)
+
+                val nodeClickable = n.isClickable
+                val hasClickable = nodeClickable || entry.clickableAncestor
+                val clickableEnabled = if (nodeClickable) n.isEnabled else entry.clickableAncestorEnabled
+                val cls = n.className?.toString().orEmpty()
+                val interesting = txt.isNotEmpty() || desc.isNotEmpty() || n.isCheckable || n.isScrollable ||
+                    cls.endsWith("Switch") || cls.endsWith("SwitchCompat") || cls.endsWith("MaterialSwitch")
+                if (accepted && interesting) {
+                    val id = nextId++
+                    liveNodes[id] = n
+                    val rowLabel = if (n.isCheckable || cls.endsWith("Switch") || cls.endsWith("SwitchCompat") || cls.endsWith("MaterialSwitch")) {
+                        extractSwitchRowContextLabel(n, window)
+                    } else ""
+                    navNodes += WirelessAutoPairingNavigator.NavNode(
+                        id = id,
+                        text = txt,
+                        contentDescription = desc,
+                        className = cls,
+                        clickable = nodeClickable,
+                        checkable = n.isCheckable,
+                        checked = n.isChecked,
+                        enabled = n.isEnabled,
+                        scrollable = n.isScrollable,
+                        visible = n.isVisibleToUser,
+                        hasClickableAncestor = hasClickable,
+                        clickableAncestorEnabled = clickableEnabled,
+                        rowContextLabel = rowLabel,
+                    )
+                }
+
+                val remaining = maxNodes - seen - queue.size
+                for (i in 0 until minOf(remaining, n.childCount)) {
+                    if (!current()) break
+                    n.getChild(i)?.let { child ->
+                        queue.addLast(
+                            Entry(
+                                node = child,
+                                clickableAncestor = hasClickable,
+                                clickableAncestorEnabled = clickableEnabled,
+                            ),
+                        )
+                    }
+                }
+            }
+            while (queue.isNotEmpty()) allVisited += queue.removeFirst().node
+        } catch (_: Throwable) {
+            while (queue.isNotEmpty()) allVisited += queue.removeFirst().node
+        }
+        return PairingTreeSnapshot(texts, navNodes, liveNodes, allVisited)
+    }
+
+    private fun extractSwitchRowContextLabel(
+        switchNode: AccessibilityNodeInfo,
+        window: PairingWindow,
+    ): String {
+        val parents = ArrayList<AccessibilityNodeInfo>(3)
+        val children = ArrayList<AccessibilityNodeInfo>(8)
+        try {
+            var p = runCatching { switchNode.parent }.getOrNull()
+            for (depth in 0 until 2) {
+                val cur = p ?: break
+                parents += cur
+                if (cur.windowId == window.id && cur.packageName?.toString() == window.pkg) {
+                    val sb = StringBuilder()
+                    for (i in 0 until minOf(cur.childCount, 6)) {
+                        val c = runCatching { cur.getChild(i) }.getOrNull() ?: continue
+                        children += c
+                        val t = c.text?.toString()?.trim().orEmpty()
+                        if (t.isNotEmpty()) sb.append(t).append(' ')
+                        val d = c.contentDescription?.toString()?.trim().orEmpty()
+                        if (d.isNotEmpty() && d != t) sb.append(d).append(' ')
+                    }
+                    val found = sb.toString().trim()
+                    if (found.isNotEmpty()) return found
+                }
+                p = runCatching { cur.parent }.getOrNull()
+            }
+            return ""
+        } finally {
+            children.forEach(::safeRecycleNode)
+            parents.forEach(::safeRecycleNode)
+        }
+    }
+
+    private fun clickActionNode(
+        start: AccessibilityNodeInfo?,
+        window: PairingWindow,
+        allowSwitch: Boolean,
+    ): Boolean {
+        if (start == null) return false
+        var cursor: AccessibilityNodeInfo? = start
+        val allocatedParents = ArrayList<AccessibilityNodeInfo>(6)
+        try {
+            repeat(6) {
+                val node = cursor ?: return false
+                if (node.windowId != window.id || node.packageName?.toString() != window.pkg || !node.isVisibleToUser) {
+                    return false
+                }
+                val cls = node.className?.toString().orEmpty()
+                val isSwitch = node.isCheckable || cls.endsWith("Switch") || cls.endsWith("SwitchCompat") || cls.endsWith("MaterialSwitch")
+                if (node.isClickable && node.isEnabled && (allowSwitch || !isSwitch)) {
+                    return runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+                }
+                val parent = runCatching { node.parent }.getOrNull() ?: return false
+                allocatedParents += parent
+                cursor = parent
+            }
+            return false
+        } finally {
+            allocatedParents.forEach(::safeRecycleNode)
         }
     }
 
@@ -680,6 +909,7 @@ class SolOsAccessibilityService : AccessibilityService() {
 
     private fun teardownOverlaysAndCaches() {
         pairingEvents.clear()
+        wirelessPairingNavigator.reset()
         activeImeBinding = null
         dismissTransientEndPill()
         runCatching { ai.sol.next.skydive.SolOfficialSkydiveService.active?.end("无障碍服务已断开") }

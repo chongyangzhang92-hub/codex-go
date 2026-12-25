@@ -203,15 +203,19 @@ class SkydiveVirtualCore(
         allowImage: Boolean,
         confirmSensitive: (suspend (title: String, detail: String) -> Boolean)?,
     ): ToolResult {
+        val op = args.str("op").lowercase(Locale.ROOT)
+        if (op.isEmpty()) {
+            return ToolResult(false, "Missing required parameter: op")
+        }
+        if (op == "list_apps") {
+            val query = args.str("query").ifEmpty { args.str("app") }.ifEmpty { args.str("text") }
+            return listInstalledAppsResult(query)
+        }
         if (!app.bgHelper.connected.value) {
             return ToolResult(
                 ok = false,
                 text = "虚拟屏助手未连接。请先打开「后台虚拟屏 / 权限与连接」完成无线调试连接后再操作手机应用。",
             )
-        }
-        val op = args.str("op").lowercase(Locale.ROOT)
-        if (op.isEmpty()) {
-            return ToolResult(false, "Missing required parameter: op")
         }
         val screenParam = args.str("screen")
         val bound = app.vscreenPool.ensureSkydiveSlot(screenParam)
@@ -385,7 +389,11 @@ class SkydiveVirtualCore(
                 val query = args.str("app").ifEmpty { args.str("package") }.ifEmpty { args.str("target") }
                 if (query.isEmpty()) return ToolResult(false, "open_app requires 'app' (app name or package name).")
                 val resolved = resolveAppPackage(query)
-                    ?: return ToolResult(false, "未找到已安装应用「$query」。请确认应用名称或包名。")
+                    ?: run {
+                        val suggestions = formatInstalledAppSuggestions(query)
+                        val suffix = if (suggestions.isNotEmpty()) "\n$suggestions" else " 可先调用 op='list_apps' 查看本机已安装应用。"
+                        return ToolResult(false, "未找到已安装应用「$query」。$suffix")
+                    }
                 val (pkg, appLabel) = resolved
                 executeOpenApp(slotId, vd, pkg, appLabel, attachPostScreen, allowImage, expectSpec)
             }
@@ -1023,7 +1031,7 @@ class SkydiveVirtualCore(
                 ToolResult(true, "Annotated virtual screen #$displayId ($style) '$label'")
             }
 
-            else -> ToolResult(false, "Unsupported skydive op '$op'. Supported: open_app, open_url, read_screen, zoom, tap, double_tap, long_press, type_text, scroll, swipe, path_drag, pinch, press, wait_for, find, collect, screenshot, annotate_screen, do_steps.")
+            else -> ToolResult(false, "Unsupported skydive op '$op'. Supported: list_apps, open_app, open_url, read_screen, zoom, tap, double_tap, long_press, type_text, scroll, swipe, path_drag, pinch, press, wait_for, find, collect, screenshot, annotate_screen, do_steps.")
         }
     }
 
@@ -2317,6 +2325,34 @@ class SkydiveVirtualCore(
         return fresh
     }
 
+    private fun listInstalledAppsResult(query: String): ToolResult {
+        val index = loadLaunchableAppIndex(force = false)
+        val matched = filterInstalledApps(index, query)
+        val helperState = if (app.bgHelper.connected.value) "connected" else "disconnected"
+        return ToolResult(
+            ok = true,
+            text = buildString {
+                if (query.isBlank()) {
+                    appendLine("Installed launchable apps (showing ${matched.size} of ${index.size}, vscreen_helper=$helperState):")
+                } else {
+                    appendLine("Installed apps matching '$query' (${matched.size} found, vscreen_helper=$helperState):")
+                }
+                if (matched.isEmpty()) {
+                    appendLine("(none matched '$query'; try a shorter keyword or omit query to list installed apps, or use op='open_url' in the real mobile browser)")
+                } else {
+                    matched.forEach { (pkg, label) -> appendLine("- $label ($pkg)") }
+                }
+            }.trim(),
+        )
+    }
+
+    private fun formatInstalledAppSuggestions(query: String): String {
+        val index = loadLaunchableAppIndex(force = false)
+        val hints = filterInstalledApps(index, query, limit = 8)
+        if (hints.isEmpty()) return ""
+        return "本机已安装的相关应用：" + hints.joinToString("、") { (pkg, label) -> "$label ($pkg)" }
+    }
+
     private fun resolveAppPackage(query: String): Pair<String, String>? {
         val clean = query.trim()
         if (clean.isEmpty()) return null
@@ -2851,7 +2887,20 @@ class SkydiveVirtualCore(
             "百度" to "com.baidu.searchbox",
             "夸克" to "com.quark.browser",
             "京东" to "com.jingdong.app.mall",
+            "携程旅行" to "ctrip.android.view",
             "携程" to "ctrip.android.view",
+            "飞猪旅行" to "com.taobao.trip",
+            "飞猪" to "com.taobao.trip",
+            "去哪儿旅行" to "com.Qunar",
+            "去哪儿" to "com.Qunar",
+            "同程旅行" to "com.tongcheng.android",
+            "同程" to "com.tongcheng.android",
+            "航旅纵横" to "com.umetrip.android.msky.app",
+            "飞常准" to "com.feeyo.vz.pro.dom",
+            "铁路12306" to "com.MobileTicket",
+            "智行火车票" to "com.yipiao",
+            "智行" to "com.yipiao",
+            "番茄作家助手" to "com.dragon.read.oversea.writer",
             "飞书" to "com.ss.android.lark",
             "钉钉" to "com.alibaba.android.rimet",
             "知乎" to "com.zhihu.android",
@@ -2920,15 +2969,77 @@ class SkydiveVirtualCore(
             return candidate.takeIf { it.length >= 2 }
         }
 
+        internal fun filterInstalledApps(
+            index: List<Pair<String, String>>,
+            query: String,
+            limit: Int = 30,
+        ): List<Pair<String, String>> {
+            val q = query.trim().lowercase(Locale.ROOT)
+            if (q.isEmpty()) return index.take(limit)
+            val categoryKeywords = when {
+                TRAVEL_QUERY_REGEX.containsMatchIn(q) -> TRAVEL_APP_KEYWORDS
+                SHOPPING_QUERY_REGEX.containsMatchIn(q) -> SHOPPING_APP_KEYWORDS
+                FOOD_QUERY_REGEX.containsMatchIn(q) -> FOOD_APP_KEYWORDS
+                BROWSER_QUERY_REGEX.containsMatchIn(q) -> BROWSER_APP_KEYWORDS
+                else -> emptyList()
+            }
+            val direct = index.filter { (pkg, label) ->
+                label.lowercase(Locale.ROOT).contains(q) || pkg.lowercase(Locale.ROOT).contains(q)
+            }
+            if (categoryKeywords.isEmpty()) return direct.take(limit)
+            val seen = LinkedHashSet<String>()
+            val out = ArrayList<Pair<String, String>>(limit)
+            for (item in direct) {
+                if (seen.add(item.first)) out += item
+                if (out.size >= limit) return out
+            }
+            for (item in index) {
+                if (item.first in seen) continue
+                val lowLabel = item.second.lowercase(Locale.ROOT)
+                val lowPkg = item.first.lowercase(Locale.ROOT)
+                if (categoryKeywords.any { kw -> lowLabel.contains(kw) || lowPkg.contains(kw) }) {
+                    seen.add(item.first)
+                    out += item
+                    if (out.size >= limit) break
+                }
+            }
+            return out
+        }
+
+        private val TRAVEL_QUERY_REGEX = Regex("(?:机票|航班|飞机|火车|高铁|动车|酒店|出行|机酒|旅游|携程|去哪儿|飞猪|同程|航旅|12306|flight|ticket|hotel|travel|train)", RegexOption.IGNORE_CASE)
+        private val TRAVEL_APP_KEYWORDS = listOf(
+            "ctrip", "携程", "qunar", "去哪儿", "taobao.trip", "fliggy", "飞猪",
+            "tongcheng", "同程", "umetrip", "航旅", "mobileticket", "12306",
+            "feeyo", "飞常准", "yipiao", "智行", "meituan", "美团", "alipay", "支付宝",
+            "amap", "高德", "trip.com", "booking", "expedia", "skyscanner", "tencent.mm", "微信",
+        )
+        private val SHOPPING_QUERY_REGEX = Regex("(?:购物|比价|商品|价格|多少钱|淘宝|京东|拼多多|闲鱼|得物|电商|shop|price|buy)", RegexOption.IGNORE_CASE)
+        private val SHOPPING_APP_KEYWORDS = listOf(
+            "taobao", "淘宝", "jingdong", "京东", "pinduoduo", "拼多多", "idlefish", "闲鱼",
+            "meituan", "美团", "xhs", "小红书", "aweme", "抖音", "tmall", "天猫", "shizhuang", "得物", "amazon",
+        )
+        private val FOOD_QUERY_REGEX = Regex("(?:外卖|点餐|奶茶|咖啡|餐厅|美食|饿了么|美团|food|delivery)", RegexOption.IGNORE_CASE)
+        private val FOOD_APP_KEYWORDS = listOf(
+            "meituan", "美团", "ele", "饿了么", "dianping", "大众点评", "jingdong", "京东", "taobao", "淘宝",
+        )
+        private val BROWSER_QUERY_REGEX = Regex("(?:浏览器|网页|browser|chrome|edge|quark|uc)", RegexOption.IGNORE_CASE)
+        private val BROWSER_APP_KEYWORDS = listOf(
+            "chrome", "edge", "firefox", "quark", "夸克", "ucmobile", "browser", "浏览器", "via", "sbrowser",
+        )
+
         fun mcpSchema() = kotlinx.serialization.json.buildJsonObject {
             put("op", kotlinx.serialization.json.buildJsonObject {
                 put("type", JsonPrimitive("string"))
                 put("enum", JsonArray(listOf(
-                    "open_app", "open_url", "read_screen", "zoom", "tap", "double_tap", "long_press",
+                    "list_apps", "open_app", "open_url", "read_screen", "zoom", "tap", "double_tap", "long_press",
                     "type_text", "scroll", "swipe", "path_drag", "pinch", "press", "wait_for",
                     "find", "collect", "screenshot", "annotate_screen", "do_steps",
                 ).map(::JsonPrimitive)))
                 put("description", JsonPrimitive("Skydive + NOCA virtual-screen action"))
+            })
+            put("query", kotlinx.serialization.json.buildJsonObject {
+                put("type", JsonPrimitive("string"))
+                put("description", JsonPrimitive("Optional keyword or category (e.g. '机票', 'travel', '购物', '外卖', 'browser') for op='list_apps'"))
             })
             put("screen", kotlinx.serialization.json.buildJsonObject {
                 put("type", JsonPrimitive("string"))

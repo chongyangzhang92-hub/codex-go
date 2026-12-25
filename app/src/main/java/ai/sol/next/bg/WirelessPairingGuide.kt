@@ -65,6 +65,11 @@ internal object WirelessPairingGuide {
             "Wi-Fi 已中斷，本機助手繼續保持在線，虛擬螢幕不受影響。",
             "Wi-Fi is off, and the local helper stays online. Virtual screens remain active.",
         ),
+        OFF_WIFI_NOTE(
+            "注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。",
+            "注意：無線偵錯配對後關閉 Wi-Fi 也可使用，無線偵錯一直保持連線狀態。",
+            "Note: After pairing Wireless debugging, it stays connected even if you turn off Wi-Fi.",
+        ),
         OPEN_WIFI("连接 Wi-Fi", "連上 Wi-Fi", "Wi-Fi settings"),
         OPEN_WIRELESS("开启无线调试", "開啟無線偵錯", "Wireless settings"),
         PAIR_NEEDS_WIFI(

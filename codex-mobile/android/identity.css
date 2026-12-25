@@ -165,11 +165,27 @@
 }
 [data-codex-ime] [data-phone-home-community],
 [data-codex-drawer-open] [data-phone-home-community],
-[data-codex-right-open] [data-phone-home-community] {
+[data-codex-right-open] [data-phone-home-community],
+[data-codex-ime] [data-phone-wireless-note],
+[data-codex-drawer-open] [data-phone-wireless-note],
+[data-codex-right-open] [data-phone-wireless-note] {
   display: none;
 }
+[data-phone-client] [data-phone-wireless-note] {
+  margin: 8px auto 0;
+  padding: 0 16px;
+  max-width: min(100%, calc(100vw - 24px));
+  text-align: center;
+  color: var(--phone-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+  opacity: 0.85;
+  pointer-events: none;
+  user-select: none;
+}
 @media (max-height: 500px) {
-  [data-phone-client] [data-phone-home-community] { display: none; }
+  [data-phone-client] [data-phone-home-community],
+  [data-phone-client] [data-phone-wireless-note] { display: none; }
 }
 
 #app-shell-sidebar [data-solnext-title] {

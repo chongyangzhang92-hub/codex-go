@@ -531,6 +531,14 @@ fun SolCanvasRoot(
             )
         }
     }
+    val pendingPasscode by app.auth.pendingPasscodeBackup.collectAsState()
+    if (!pendingPasscode.isNullOrBlank()) {
+        ai.sol.next.canvas.orbit.SolPasscodeBackupDialog(
+            app = app,
+            codeToSave = pendingPasscode!!,
+            isDark = isThemeDark,
+        )
+    }
 }
 
 @Composable

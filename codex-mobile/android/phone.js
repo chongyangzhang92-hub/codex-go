@@ -521,9 +521,17 @@
   let modelOffer="", offerDismissed=false;
   const offerRows={home:null,sidebar:null};
   let homeCommunityBar=null;
+  let homeWirelessNote=null;
   function removeHomeCommunity() {
     homeCommunityBar?.remove();
     homeCommunityBar=null;
+    homeWirelessNote?.remove();
+    homeWirelessNote=null;
+  }
+  function wirelessNoteText(lang) {
+    if(/^zh[-_](?:Hant|TW|HK|MO)(?:[-_]|$)/i.test(lang))return "注意：無線偵錯配對後關閉 Wi-Fi 也可使用，無線偵錯一直保持連線狀態。";
+    if(/^zh(?:[-_]|$)/i.test(lang))return "注意：无线调试配对后关闭 Wi-Fi 也可使用，无线调试一直保持连接状态。";
+    return "Note: After pairing Wireless debugging, it stays connected even if you turn off Wi-Fi.";
   }
   function mountHomeCommunity() {
     if(!port || location.pathname!=="/" || active || preview || busy || taskRunning || browserSurfaces.size){
@@ -532,10 +540,12 @@
     }
     const host=document.querySelector(homeFeedComposer);
     if(!host?.isConnected){removeHomeCommunity();return}
-    const english=!/^zh(?:[-_]|$)/i.test(root.lang||"zh");
-    const langTag=english?"en":"zh";
+    const rawLang=root.lang||"zh";
+    const english=!/^zh(?:[-_]|$)/i.test(rawLang);
+    const langTag=english?"en":(/^zh[-_](?:Hant|TW|HK|MO)(?:[-_]|$)/i.test(rawLang)?"zh-TW":"zh");
     if(homeCommunityBar?.isConnected && homeCommunityBar.parentElement===host &&
-        homeCommunityBar.dataset.homeCommunityLang===langTag)return;
+        homeCommunityBar.dataset.homeCommunityLang===langTag &&
+        homeWirelessNote?.isConnected && homeWirelessNote.parentElement===host)return;
     removeHomeCommunity();
     const client=port;
     const bar=document.createElement("div");
@@ -565,7 +575,12 @@
     starBtn.append(starText);
     bar.append(joinBtn,starBtn);
     homeCommunityBar=bar;
-    host.append(bar);
+    const note=document.createElement("p");
+    note.dataset.phoneWirelessNote="";
+    note.dataset.wirelessNoteLang=langTag;
+    note.textContent=wirelessNoteText(rawLang);
+    homeWirelessNote=note;
+    host.append(bar,note);
   }
   function removeOffer(slot) {
     offerRows[slot]?.remove();
@@ -1367,7 +1382,7 @@
     return false;
   };
   const attachmentNodes="[data-composer-attachments],[data-composer-attachment-pill],[data-inline-selection-pill]";
-  const controls=[composerSelector,editorSelector,"[data-composer-leading-controls]","[data-composer-trailing-controls]",contextSection,titlebar,"#app-shell-sidebar","[data-app-action-sidebar-scroll]","[data-sidebar-destination]","[data-phone-shortcuts]","[data-solnext-home-guide]",'[data-testid="home-icon"]',"[data-phone-model-offer]",homeFeedComposer,"[data-phone-home-community]",profileMenu,menuKey].join(",");
+  const controls=[composerSelector,editorSelector,"[data-composer-leading-controls]","[data-composer-trailing-controls]",contextSection,titlebar,"#app-shell-sidebar","[data-app-action-sidebar-scroll]","[data-sidebar-destination]","[data-phone-shortcuts]","[data-solnext-home-guide]",'[data-testid="home-icon"]',"[data-phone-model-offer]",homeFeedComposer,"[data-phone-home-community]","[data-phone-wireless-note]",profileMenu,menuKey].join(",");
   const watched=[controls,blockers].join(",");
   const streamedText="[data-markdown-animated],[data-markdown-copy-content],pre,code";
   const transcript='[data-thread-user-message-navigation-content],[data-markdown-text-style="assistant-message"]';

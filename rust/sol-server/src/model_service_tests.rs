@@ -288,9 +288,15 @@ async fn with_mode(since: i64, manual: bool) -> Fixture {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap(),
+        search_http_client: reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap(),
         boot_id: Arc::new("local-contract".into()),
         relay_notifiers: Arc::new(crate::relay::RelayNotifierMap::new()),
         password_hash_sem: Arc::new(tokio::sync::Semaphore::new(1)),
+        search_proxy_sem: Arc::new(tokio::sync::Semaphore::new(4)),
     };
     Fixture {
         app: build_router(state.clone()),

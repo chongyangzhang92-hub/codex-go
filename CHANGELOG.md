@@ -1,3 +1,17 @@
+## v0.3.8 (Build 1104) — 2026-12-26
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104)
+
+- **修复 Build 1103 升级循环与运行时版本识别加固**：根除 Build 1103 因构建缓存残留旧版本号常量导致的反复检测更新循环；OTA 更新器（检查、缓存恢复、补丁重建）与版本展示界面改为优先读取系统 `PackageManager` 真实安装版本号（仅在无法读取时回退至 `BuildConfig.VERSION_CODE`），彻底杜绝同版本重复触发升级。
+- **Gradle 编译缓存防陈旧机制与发布 DEX 字节码闸门**：在 `app/build.gradle.kts` 中为 Kotlin / Java 编译任务绑定完整 `BuildConfig` 指纹并在版本号或配置变更时自动清空输出与增量编译缓存执行干净重编译；在 `scripts/solnext-release-check.mjs` 中新增自动化 DEX 字节码闸门，强制核验 `BuildConfig`、后台助手、Shizuku 桥接、OTA 更新器与更新界面的版本号字节码与 APK 清单完全一致。
+- **完整保留 Build 1103 全部界面与多语言修复**：保留窄屏与常规手机输入框模型名称/推理强度排版、折叠屏展开/折叠权限控制布局与点击响应、67 语言按 Provider 隔离的实时无重载切换（消除日语等非中文主页残留中文），以及聊天主页居中无线调试离线保活提示。
+- **12 个历史版本直达增量升级与源码版迁移**：支持 Build 1103 → 1104 补丁 34.2 MiB（节省 94.0% 流量，分块索引 `.sidx` 自动恢复仅约 36.6 MiB 节省 93.6%）、Build 1102 → 1104 补丁 39.1 MiB（节省 93.2% 流量），同时覆盖 1101 / 1100 / 1099 / 1098 / 1097 / 1096 / 1094 / 1093 / 1086 / 1085 共 12 个历史版本直升，并继续支持源码自编译版工作区安全归档与正式版平滑迁移。
+
+- **Build 1103 OTA Update-Loop Hotfix & Runtime Version Resolution**: Resolves the Build 1103 update loop caused by stale inlined `BuildConfig.VERSION_CODE` constants from incremental compilation cache. The OTA updater and version UI now read the running package's true `PackageManager` `longVersionCode` first (falling back to `BuildConfig.VERSION_CODE` only if unavailable), preventing repeated self-update loops by design.
+- **Gradle BuildConfig Cache Guard & Automated DEX Bytecode Release Gate**: Binds full `BuildConfig` fingerprints onto Kotlin/Java compile tasks in `app/build.gradle.kts` and clears compile outputs and incremental caches whenever version or `BuildConfig` fields change; adds an automated `dexdump` bytecode gate in `scripts/solnext-release-check.mjs` verifying `BuildConfig`, background helper, Shizuku bridge, OTA manager, and update UI bytecode against the APK manifest.
+- **Preserves All Build 1103 UI & Localization Fixes**: Retains composer model-name and reasoning-effort layout fixes, foldable expanded/folded permission controls, per-Provider reloadless 67-language switching across all locales, and the centered Chat Home off-Wi-Fi wireless debugging tip.
+- **12-Build Direct Incremental Deltas & Source Migration**: Ships a 34.2 MiB Build 1103 → 1104 delta (saving 94.0%; ~36.6 MiB via chunk-index auto-rescue saving 93.6%) and a 39.1 MiB Build 1102 → 1104 delta (saving 93.2%), covering all 12 historical builds from 1103 through 1085 plus universal source-build migration support.
+
 ## v0.3.8 (Build 1103) — 2026-12-25
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1103)

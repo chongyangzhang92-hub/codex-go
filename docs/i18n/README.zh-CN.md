@@ -20,7 +20,7 @@
 *在手机上运行 Codex CLI，切换到桌面布局查看项目，或通过 Skydive 共享屏幕。*
 
 <p>
-  <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://img.shields.io/badge/⚡_高速下载_Android_版-Build_1103_(ARM64)-111827?style=for-the-badge" alt="高速下载 Android 版 Build 1103"></a>
+  <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://img.shields.io/badge/⚡_高速下载_Android_版-Build_1104_(ARM64)-111827?style=for-the-badge" alt="高速下载 Android 版 Build 1104"></a>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/badge/★_点个_Star_支持开源-GitHub-f59e0b?style=for-the-badge" alt="点个 Star 支持开源"></a>
   <a href="https://solnext.app/demo.html"><img src="https://img.shields.io/badge/▶_5.7秒真机一镜到底-DeepSeek实拍-2563eb?style=for-the-badge" alt="5.7秒真机一镜到底"></a>
   <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><img src="https://img.shields.io/badge/💬_加入官方_X_交流群-@sqr5u4-0f172a?style=for-the-badge" alt="加入官方 X 交流群"></a>
@@ -28,13 +28,13 @@
 
 <p>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a>
-  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/最新版本-v0.3.8_Build_1103-16a34a?style=flat-square" alt="最新版本"></a>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/最新版本-v0.3.8_Build_1104-16a34a?style=flat-square" alt="最新版本"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/许可证-Apache--2.0-2563eb?style=flat-square" alt="Apache-2.0"></a>
   <img src="https://img.shields.io/badge/Android_10--17-免Root_·_无电脑-0d9488?style=flat-square" alt="Android 10-17 免Root">
   <a href="#release"><img src="https://img.shields.io/badge/iOS_(.ipa)_与_鸿蒙版-同步提供-64748b?style=flat-square" alt="iOS 与鸿蒙版"></a>
 </p>
 
-<sub>普惠大众 · Android 版 Build 1103 源码已公开 · QQ 交流群 <b>1121142613</b> · <a href="#release">iOS / 鸿蒙安装指南</a>（注：iOS 和鸿蒙版本暂不支持虚拟屏任务） · <a href="https://solnext.app/media/codex-go-press.pdf">八语媒体资料</a></sub>
+<sub>普惠大众 · Android 版 Build 1104 源码已公开 · QQ 交流群 <b>1121142613</b> · <a href="#release">iOS / 鸿蒙安装指南</a>（注：iOS 和鸿蒙版本暂不支持虚拟屏任务） · <a href="https://solnext.app/media/codex-go-press.pdf">八语媒体资料</a></sub>
 
 </div>
 
@@ -50,14 +50,14 @@
     </td>
     <td>
       这段往期录像展示了使用 DeepSeek V4.1 Flash（1214）语音打开抖音的过程。抖音在悬浮虚拟屏中打开，主屏仍显示对话和键盘。<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1103（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1103">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
+      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1104（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
     </td>
   </tr>
 </table>
 
-### Android 版 Build 1103
+### Android 版 Build 1104
 
-- **Build 1103 专项修复**：修复窄屏与常规手机输入框模型名称与推理强度排版、修复折叠屏展开/折叠权限控制布局与点击响应、为 `react-intl` 增加按 Provider 隔离的快照同步实现 67 语言实时无重载切换（消除日语等非中文主页残留中文），并加固聊天主页大字下方居中无线调试离线保活提示。
+- **Build 1104 专项修复**：修复 Build 1103 因构建缓存残留旧版本号常量导致的反复检测更新循环，OTA 更新器与界面改为优先读取系统 `PackageManager` 真实安装版本号并加入编译缓存防陈旧机制与发布 DEX 字节码闸门；完整保留 Build 1103 输入框模型/推理强度排版、折叠屏展开/折叠权限控制、67 语言实时无重载切换与聊天主页居中无线调试离线保活提示，并支持 12 个历史版本（Build 1103–1085）直达增量升级。
 - 在普通对话中，点输入框旁的「Codex 实时语音」即可开口说话。首次使用时，按安卓系统提示允许使用麦克风即可继续。再点一次即可结束语音对话。需要共享屏幕时，点「Skydive 实时看屏」。
 - 「系统工具」升级为真机实操级「Root 助手」：支持硬件/Bootloader/GKI KMI 探测、应用内直装 Magisk/KernelSU/APatch、免电脑解析 `payload.bin`/Pixel/三星 `.tar.md5` (`.lz4`) 提取启动镜像、USB-OTG 手机直刷 Fastboot、导出含校验的电脑一键刷机与救砖脚本及 Root 授权验证。
 - 「命令面板」升级为内置 Codex CLI 终端命令行：打开即进入交互式终端，支持直接多轮对话、`!命令` 以及 `/sh` 完整 Bash PTY。
@@ -182,15 +182,15 @@
 
 <p>输入 /assist 使用 17 项个人助理工具，输入 /circle 选中要查的区域。执行中可以补充要求，查看用量与缓存命中。多个独立任务是否分屏由你决定，兼容设备最多支持四屏。</p>
 
-## 下载 · v0.3.8 · ARM64 Build 1103
+## 下载 · v0.3.8 · ARM64 Build 1104
 
-[ARM64 · 1103](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1103/Sol-Next-v0.3.8-build.1103-arm64.apk) · [Universal · ARM64 + x86_64 · 旧版 1059 · 779.7 MiB · 仅手动更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1104](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk) · [Universal · ARM64 + x86_64 · 旧版 1059 · 779.7 MiB · 仅手动更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>已有正式版请直接覆盖安装。部分功能取决于系统权限、服务账号、语言包和模型配置。</p>
 
-Android 10+ · ARM64 APK 1103 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1104 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1103) · [实测与限制](../guides/v036-verification.md) · [社区](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104) · [实测与限制](../guides/v036-verification.md) · [社区](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>旧版演示档案</summary>

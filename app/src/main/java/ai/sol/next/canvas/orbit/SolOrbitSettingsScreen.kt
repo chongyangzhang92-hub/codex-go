@@ -4143,7 +4143,7 @@ private fun OrbitSettingsAppearanceSheet(
                                     otaState.hasAvailableUpdate && otaState.info != null ->
                                         "${solTr("发现新版本", "New version available")} v${otaState.info!!.latestVersion}"
                                     otaState.checking -> solTr("正在检查最新版本…", "Checking for updates…")
-                                    else -> "${solTr("当前版本", "Current version")} v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                    else -> "${solTr("当前版本", "Current version")} v${BuildConfig.VERSION_NAME} (Build ${app.otaManager.resolveInstalledVersionCode()})"
                                 },
                                 style = SolType.Micro.copy(fontSize = 12.sp),
                                 color = palette.ink3,

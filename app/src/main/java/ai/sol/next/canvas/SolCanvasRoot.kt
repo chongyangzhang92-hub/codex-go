@@ -3758,6 +3758,7 @@ private fun SolCanvasWorkspaceRoot(
                     onDismiss = { app.otaManager.dismissPopupForCurrentUpdate() },
                     onStartOrInstall = { scope.launch { app.otaManager.downloadAndInstallNow(otaHostContext) } },
                     isSourceBuild = app.otaManager.isSourceBuild,
+                    currentVersionCode = app.otaManager.resolveInstalledVersionCode(),
                 )
             }
 

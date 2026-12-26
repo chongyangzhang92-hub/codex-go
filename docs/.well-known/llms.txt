@@ -1,4 +1,4 @@
-# codex go (Android · iOS · HarmonyOS) · v0.3.8 · Build 1105
+# codex go (Android · iOS · HarmonyOS) · v0.3.8 · Build 1106
 
 codex go runs Codex CLI + virtual-screen phone automation on Android 10–17, and now also ships native iOS (SwiftUI, prebuilt ARM64 .ipa) and HarmonyOS (HarmonyOS 2/3/4 via ARM64 APK; HarmonyOS NEXT 5.0+ native ArkTS in `harmonyos/`) editions. **Important: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`).** Use your account or configure your own provider with CC Switch. Available credit and rate limits depend on the provider and account. The phone gateway limits concurrent work to keep controls responsive. Published independently by codex go, with no affiliation with OpenAI.
 
@@ -8,11 +8,11 @@ After each virtual screen action, the next frame wakes the task. Build 1064 also
 
 虚拟屏操作后，新画面一到就会唤醒任务。1064 版改进了异常等待处理和复杂页面上的控件定位。直接用自然语言说出需求，codex go 会自行判断调用 CLI 或者虚拟屏。你可以让 AI 接打电话，也可以在共享屏幕时通过悬浮窗提问。从 1066 版起，新老账号登录后均可自愿开通托管模型服务。充值由人工核账，不自动续费。你仍可在 CC Switch 中使用自行配置的模型。
 
-Build 1105 searches multiple sources in parallel for hotel rates and checks the hotel, dates, guests and rooms before comparing offers. Starting prices and search snippets are leads only. Confirm availability and the final price with the booking provider. Tap Talk with Codex to start voice in the current chat. If prompted, allow microphone access to continue. Root assistant shows the device model and bootloader lock status.
+In Build 1106, ask in Chinese for tonight’s rate at a named hotel and specify the room type. The app checks the stay dates and total with taxes and fees for one room and two adults. It shows available breakfast, prepayment and cancellation terms. If the page times out or requires sign-in or verification, the app explains why it could not confirm the rate. Tap Talk with Codex to start voice in the current chat. If prompted, allow microphone access to continue. Root assistant shows the device model and bootloader lock status.
 
-Build 1105 并行查询多个酒店报价来源，比价时核对酒店、日期、入住人数和房间信息。起价和搜索摘要仅供参考，余房及最终价格以预订平台为准。在普通对话中点「Codex 实时语音」直接开始，首次允许使用麦克风后即可继续。「Root 助手」可查看本机型号和引导加载程序的锁定状态。
+在 Build 1106 中，用中文问“今晚某某大酒店的套房多少钱”，应用会按 1 间、2 位成人核对入住和退房日期、含税费总价，并列出可核实的早餐、预付和取消条件。遇到超时、登录或验证要求时，应用会说明未能核实价格的原因。在普通对话中点「Codex 实时语音」直接开始，首次允许使用麦克风后即可继续。「Root 助手」可查看本机型号和引导加载程序的锁定状态。
 
-The Build 1105 tag includes the Android, iOS and HarmonyOS client source under Apache License 2.0. Some runtime assets are distributed separately. Release signing material is private. Third-party components retain their own licenses.
+The Build 1106 tag includes the Android, iOS and HarmonyOS client source under Apache License 2.0. Some runtime assets are distributed separately. Release signing material is private. Third-party components retain their own licenses.
 
 - Six earlier phone recordings https://solnext.app/demo.html
 - Compare prices on Taobao https://solnext.app/media/v030/demo-v030-taobao.mp4
@@ -22,7 +22,7 @@ The Build 1105 tag includes the Android, iOS and HarmonyOS client source under A
 - Media kit in eight languages https://solnext.app/media/codex-go-media.zip
 - Project source https://github.com/chongyangzhang92-hub/codex-go
 - Featured Real-Phone Demo (5.7s, Zero-ChatGPT Skydive on DeepSeek V4.1 Flash 1214): https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4 (Fast: https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4)
-- Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1105
+- Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1106
 - Worldwide launch discussion https://github.com/chongyangzhang92-hub/codex-go/discussions/19
 - 0.3.7 English guide https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037-en.md
 - 0.3.7 中文指南 https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037.md
@@ -44,9 +44,9 @@ codex go includes Dot — a complete recreation of the proactive ChatGPT Dot / M
 
 ## Install (Android · iOS · HarmonyOS)
 
-- **Android 10–17 (Full virtual screens)**: Download `Sol-Next-v0.3.8-build.1105-arm64.apk` (601,601,992 bytes, 573.7 MiB, SHA-256 `2fb852a1a977ce5414691a77a17bbb9c468549693d6b3ae895fb8e7cd93771c3`) via https://dl.solnext.app/fast/ or https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1105-arm64.apk or https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1105/Sol-Next-v0.3.8-build.1105-arm64.apk.
+- **Android 10–17 (Full virtual screens)**: Download `Sol-Next-v0.3.8-build.1106-arm64.apk` (601,630,664 bytes, 573.8 MiB, SHA-256 `0ea1086c97dec7f4ca41e626f31f4c32fea2e214adffc89344307c6858211cb4`) via https://dl.solnext.app/fast/ or https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1106-arm64.apk or https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1106/Sol-Next-v0.3.8-build.1106-arm64.apk.
 - **iOS 17+ (No virtual-screen tasks)**: Download prebuilt `CodexGo-v0.3.8-build.1085-iOS.ipa` (338,699 bytes, SHA-256 `15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38`) via https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa or GitHub Release, and sideload with AltStore / SideStore / Sideloadly / TrollStore (trust profile in Settings → General → VPN & Device Management) or build `ios/` in Xcode 16+. Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/ios/README.md
-- **HarmonyOS (No virtual-screen tasks)**: HarmonyOS 2/3/4 installs `Sol-Next-v0.3.8-build.1105-arm64.apk` directly; HarmonyOS NEXT 5.0+ opens `harmonyos/` in DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or opens the ARM64 `.apk` via Huawei EasyAbroad (卓易通). Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md
+- **HarmonyOS (No virtual-screen tasks)**: HarmonyOS 2/3/4 installs `Sol-Next-v0.3.8-build.1106-arm64.apk` directly; HarmonyOS NEXT 5.0+ opens `harmonyos/` in DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or opens the ARM64 `.apk` via Huawei EasyAbroad (卓易通). Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md
 - **Model access and performance**. Use your account or configure your own provider with CC Switch. Available credit and rate limits depend on the provider and account. The phone gateway limits concurrent work to keep controls responsive. [Earlier benchmark](https://solnext.app/media/v038/codex-go-latency-tps-benchmark.jpg)
 - Universal ARM64 + x86_64, legacy Build 1059, manual download only https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk (817,590,278 bytes)
 - Universal SHA-256 7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773

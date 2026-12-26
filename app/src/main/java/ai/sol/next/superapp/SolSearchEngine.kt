@@ -40,7 +40,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -576,7 +575,14 @@ class SolSearchEngine private constructor(
         else -> emptyList()
     }
 
-    private suspend fun executeCancellable(client: OkHttpClient, req: Request): Response =
+    // Keep the call cancellable until the body has arrived. Resuming at the headers leaves
+    // the caller blocked in a socket read even after the coroutine's deadline.
+    private suspend fun executeCancellable(
+        client: OkHttpClient,
+        req: Request,
+        maxBytes: Long = MAX_PROVIDER_BYTES,
+        directPage: Boolean = false,
+    ): Response =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(req)
             cont.invokeOnCancellation { runCatching { call.cancel() } }
@@ -587,11 +593,18 @@ class SolSearchEngine private constructor(
                     }
 
                     override fun onResponse(call: Call, response: Response) {
-                        if (cont.isActive) {
-                            cont.resume(response) { _, _, _ -> runCatching { response.close() } }
-                        } else {
-                            runCatching { response.close() }
+                        val buffered = try {
+                            response.use { live ->
+                                if (!cont.isActive) return
+                                val read = live.isSuccessful && (!directPage || supportsDirectContent(live))
+                                // Keep metadata for redirects/errors without downloading their bodies.
+                                live.newBuilder().body(live.peekBody(if (read) maxBytes else 0L)).build()
+                            }
+                        } catch (e: Exception) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                            return
                         }
+                        cont.resume(buffered) { _, value, _ -> value.close() }
                     }
                 },
             )
@@ -742,7 +755,9 @@ class SolSearchEngine private constructor(
             var nextRedirect: String? = null
             var directSuccess: FetchResponse? = null
             try {
-                val response = withTimeoutOrNull(remainingMs) { executeCancellable(directFetchHttp, req) }
+                val response = withTimeoutOrNull(remainingMs) {
+                    executeCancellable(directFetchHttp, req, MAX_DIRECT_FETCH_BYTES, directPage = true)
+                }
                 if (response == null) {
                     timedOut = true
                     break
@@ -770,16 +785,11 @@ class SolSearchEngine private constructor(
                         return@use
                     }
                     val ct = resp.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
-                    if (ct.isNotBlank() &&
-                        !ct.contains("text/") &&
-                        !ct.contains("html") &&
-                        !ct.contains("xml") &&
-                        !ct.contains("json")
-                    ) {
+                    if (!supportsDirectContent(resp)) {
                         directError = "不支持直接解析的内容类型: $ct"
                         return@use
                     }
-                    val rawBody = readBoundedText(resp, MAX_DIRECT_FETCH_BYTES)
+                    val rawBody = resp.body?.string().orEmpty()
                     val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
                     val isPlainOrData = ct.contains("text/plain") || ct.contains("application/json") || ct.contains("text/markdown")
                     if (isHumanVerificationPage(rawBody)) {
@@ -917,11 +927,12 @@ class SolSearchEngine private constructor(
         val hotel = isHotelPriceQuery(query)
         // Keep the full stay query on the other engines. A short discovery query also finds
         // property pages where prices and dates are supplied only after selecting a room.
+        val property = if (hotel && allowedEngines == null) HotelRateLookup.property(query) else null
         val discovery = if (hotel && allowedEngines == null) {
             val location = focusedHotelSearchTerms(query)
             when {
                 location.isBlank() -> encoded
-                isCjk -> URLEncoder.encode("$location 酒店", "UTF-8")
+                isCjk -> URLEncoder.encode(property ?: "$location 酒店", "UTF-8")
                 else -> URLEncoder.encode("$location hotel", "UTF-8")
             }
         } else encoded
@@ -934,7 +945,7 @@ class SolSearchEngine private constructor(
             listOf(
                 EngineQuery("Bing RSS", "https://cn.bing.com/search?q=$encoded&format=rss", ::parseBingRss),
                 EngineQuery("Bing HTML", "https://cn.bing.com/search?q=$encoded&setlang=zh-CN", ::parseBingHtml),
-                EngineQuery("Sogou", "https://m.sogou.com/web/searchList.jsp?keyword=$encoded", ::parseSogouMobileHtml),
+                EngineQuery("Sogou", "https://m.sogou.com/web/searchList.jsp?keyword=${if (property == null) encoded else discovery}", ::parseSogouMobileHtml),
                 EngineQuery("Baidu", "https://m.baidu.com/s?word=$encoded", ::parseBaiduMobileHtml),
                 EngineQuery("DuckDuckGo", "https://html.duckduckgo.com/html/?q=$discovery", ::parseDuckDuckGoHtml),
             )
@@ -971,9 +982,9 @@ class SolSearchEngine private constructor(
                         .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
                         .get()
                         .build()
-                    executeCancellable(shortSearchClient, req).use { resp ->
+                    executeCancellable(shortSearchClient, req, MAX_DIRECT_FETCH_BYTES).use { resp ->
                         if (resp.isSuccessful) {
-                            val html = readBoundedText(resp, MAX_DIRECT_FETCH_BYTES)
+                            val html = resp.body?.string().orEmpty()
                             if (SEARCH_HUMAN_VERIFICATION_REGEX.containsMatchIn(html)) {
                                 blockedUntil[host] = System.nanoTime() + SEARCH_REFUSAL_COOLDOWN_NANOS
                                 blocked.add(engine.id)
@@ -1242,7 +1253,8 @@ class SolSearchEngine private constructor(
         private const val MIN_HOTEL_CANDIDATES = 3
         private val SEARCH_BLOCK_RESPONSE_REGEX = Regex("\\bHTTP\\s*(?:403|429)\\b", RegexOption.IGNORE_CASE)
         private const val MAX_LIVE_PRICE_REMOTE_SOURCES = 3
-        private const val MAX_DIRECT_FETCH_BYTES = 512 * 1024
+        private const val MAX_DIRECT_FETCH_BYTES = 512L * 1024
+        private const val MAX_PROVIDER_BYTES = 8L * 1024 * 1024
         private const val MAX_FETCH_REDIRECTS = 3
         internal const val JS_SHELL_MIN_READABLE_CHARS = 250
         private val LIVE_PRICE_QUERY_REGEX = Regex(
@@ -1254,7 +1266,7 @@ class SolSearchEngine private constructor(
             RegexOption.IGNORE_CASE,
         )
         private val SEARCH_HUMAN_VERIFICATION_REGEX = Regex(
-            "(?:captcha|verify you are human|checking your browser|access denied|too many requests|安全验证|人机验证|滑动验证|访问受限|请求过于频繁)",
+            "(?:captcha|verify you are human|confirm this search was made by a human|checking your browser|access denied|too many requests|安全验证|人机验证|滑动验证|访问受限|请求过于频繁)",
             RegexOption.IGNORE_CASE,
         )
 
@@ -1348,7 +1360,8 @@ class SolSearchEngine private constructor(
 
         internal fun isLivePriceQuery(query: String): Boolean = isHotelPriceQuery(query) || LIVE_PRICE_QUERY_REGEX.containsMatchIn(query)
 
-        internal fun isHotelPriceQuery(query: String): Boolean = HOTEL_PRICE_QUERY_REGEX.containsMatchIn(query)
+        internal fun isHotelPriceQuery(query: String): Boolean =
+            HOTEL_PRICE_QUERY_REGEX.containsMatchIn(query) || "度假村" in query
 
         private fun hotelCandidateLimit(limit: Int) = (limit * 3).coerceIn(12, MAX_HOTEL_SEARCH_CANDIDATES)
 
@@ -1356,7 +1369,7 @@ class SolSearchEngine private constructor(
             """(?<!\d)(?:\d{4}[-/.年])?\d{1,2}[-/.月]\d{1,2}日?(?!\d)|""" +
                 """(?<!\d)\d+\s*(?:位成人|位大人|位|人|成人|间客房|间房|间|晚|guests?|adults?|rooms?|nights?)|""" +
                 """\b(?:hotels?|accommodations?|lodging|room rates?|prices?|booking|rates?|tonight|today|tomorrow|near|in|for|the|check[ -]?(?:in|out)|and|with|find|please|compare|from)\b|""" +
-                "帮我|请帮忙|搜一下|查一下|查查|查找|入住|退房|离店|今晚|今天|今日|明日|明天|后天|实时|最新|房价|价格|多少钱|报价|预订|订房|房型|" +
+                "帮我|请帮忙|搜一下|查一下|查查|查找|入住|退房|离店|今天晚上|今天夜里|今晚|今天|今日|明日|明天|后天|实时|最新|房价|价格|多少钱|报价|预订|订房|房型|" +
                 "酒店|宾馆|旅馆|民宿|客栈|住宿|含税|含早餐|含早|大床房|双床房|取消政策|免费取消|附近|周边|推荐|比较|对比|比价|查询|搜索|多来源|携程|飞猪|同程|美团|去哪儿|" +
                 "ホテル|宿泊|料金|価格|호텔|숙박|요금|가격|hôtel|hébergement|tarif|precio|preço|preis|فندق|سعر",
             RegexOption.IGNORE_CASE,
@@ -1395,12 +1408,12 @@ class SolSearchEngine private constructor(
                 if (NON_BOOKING_HOSTS.any { host == it || host.endsWith(".$it") }) return@mapNotNull null
                 val ota = OTA_HOSTS.firstOrNull { host == it || host.endsWith(".$it") }
                 val content = "${hit.title}\n${hit.snippet}"
-                val normalized = content.lowercase(Locale.ROOT)
+                val normalized = HotelRateLookup.simplified(content.lowercase(Locale.ROOT), host)
                 if (!HOTEL_RESULT_TERMS.containsMatchIn(content) &&
                     !(ota != null && HOTEL_URL_TERMS.containsMatchIn(hit.url))) return@mapNotNull null
                 val matched = patterns.count { it.containsMatchIn(normalized) }
                 if (matched < minOf(2, patterns.size)) return@mapNotNull null
-                val title = hit.title.lowercase(Locale.ROOT)
+                val title = HotelRateLookup.simplified(hit.title.lowercase(Locale.ROOT), host)
                 val titleMatches = patterns.count { it.containsMatchIn(title) }
                 val source = hit.source.ifBlank { "Sol Built-in" }
                 val evidence = hit.hotelEvidence ?: HotelQuoteEvidence.extract(content, source, hotelName = hit.title)
@@ -1621,8 +1634,32 @@ class SolSearchEngine private constructor(
             return hits
         }
 
+        // Current mobile cards use relative redirect links and nested "result" classes.
+        // Read only the title link and its own description, never a neighbouring card.
+        private val sogouCard = Regex("""<div\b[^>]*\breact_card_root="1"[^>]*>""", RegexOption.IGNORE_CASE)
+        private val sogouLink = Regex("""<a\b[^>]*\bhref="([^"]+)"[^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
         internal fun parseSogouMobileHtml(html: String, limit: Int): List<SearchHit> {
             val hits = mutableListOf<SearchHit>()
+            val cards = sogouCard.findAll(html).map { it.range }.toList()
+            for ((i, card) in cards.withIndex()) {
+                if (hits.size >= limit) break
+                val end = minOf(cards.getOrNull(i + 1)?.first ?: html.length, card.last + 16_000)
+                val links = sogouLink.findAll(html.substring(card.last + 1, end)).iterator()
+                if (!links.hasNext()) continue
+                val anchor = links.next()
+                if (!anchor.groupValues[2].contains("<h3", true)) continue
+                val href = unescapeHtml(anchor.groupValues[1])
+                val url = extractQueryTargetUrl(href, "url") ?: continue
+                val title = stripHtml(anchor.groupValues[2].replace(Regex("</?em>"), ""))
+                if (title.isBlank()) continue
+                val snippet = if (links.hasNext()) links.next().let {
+                    if (extractQueryTargetUrl(unescapeHtml(it.groupValues[1]), "url") == url)
+                        stripHtml(it.groupValues[2]).take(MAX_SNIPPET_CHARS) else ""
+                } else ""
+                hits += SearchHit(title, url, snippet, "搜狗")
+            }
+            if (hits.isNotEmpty()) return hits
             SOGOU_BLOCK_REGEX.findAll(html).take(limit * 2).forEach { m ->
                 if (hits.size >= limit) return@forEach
                 val block = m.groupValues[1].take(4_000)
@@ -1712,21 +1749,10 @@ class SolSearchEngine private constructor(
             return out
         }
 
-        private fun readBoundedText(resp: Response, maxBytes: Int): String {
-            val body = resp.body ?: return ""
-            val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-            val out = ByteArrayOutputStream()
-            body.byteStream().use { input ->
-                val buf = ByteArray(8192)
-                var remaining = maxBytes
-                while (remaining > 0) {
-                    val n = input.read(buf, 0, minOf(buf.size, remaining))
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    remaining -= n
-                }
-            }
-            return out.toString(charset.name())
+        private fun supportsDirectContent(resp: Response): Boolean {
+            val ct = resp.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
+            return ct.isBlank() || ct.contains("text/") || ct.contains("html") ||
+                ct.contains("xml") || ct.contains("json")
         }
 
         private fun buildSsrfSafeDirectClient(base: OkHttpClient): OkHttpClient {

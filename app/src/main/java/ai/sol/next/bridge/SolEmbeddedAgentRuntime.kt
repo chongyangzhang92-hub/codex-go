@@ -6,6 +6,7 @@
 package ai.sol.next.bridge
 
 import ai.sol.next.SolNextApp
+import ai.sol.next.superapp.HotelRateLookup
 import ai.sol.next.bg.canReceiveTask
 import ai.sol.next.core.hyper.SolBuilderModelSelector
 import ai.sol.next.core.hyper.SolBrowserSafetyGuard
@@ -190,6 +191,32 @@ class SolEmbeddedAgentRuntime(
         }
     }
 
+    /** An HTTP reconnect for the same turn can reuse the completed price lookup.
+     * This cache is owned by one authenticated Web session, never by the application. */
+    internal class HotelReplies {
+        private val entries = LinkedHashMap<Pair<String, String>, kotlinx.coroutines.CompletableDeferred<String>>()
+
+        suspend fun get(turnId: String?, text: String, run: suspend () -> String): String {
+            if (turnId.isNullOrBlank()) return run()
+            val key = turnId to text
+            val mine = kotlinx.coroutines.CompletableDeferred<String>()
+            val pending = synchronized(entries) {
+                entries[key] ?: mine.also {
+                    if (entries.size >= 16) entries.remove(entries.keys.first())
+                    entries[key] = it
+                }
+            }
+            if (pending !== mine) return pending.await()
+            try {
+                return run().also { mine.complete(it) }
+            } catch (failure: Throwable) {
+                synchronized(entries) { entries.remove(key, mine) }
+                mine.completeExceptionally(failure)
+                throw failure
+            }
+        }
+    }
+
     private data class ActiveTurnContext(
         val screenRequest: ScreenRequest,
         val initialSearchAlreadyDone: Boolean = false,
@@ -218,6 +245,7 @@ class SolEmbeddedAgentRuntime(
         ),
         val activeCalls: MutableSet<okhttp3.Call> = ConcurrentHashMap.newKeySet(),
         val activeJobs: MutableSet<Job> = ConcurrentHashMap.newKeySet(),
+        val hotelReplies: HotelReplies = HotelReplies(),
     ) {
         @Volatile var lastRequestedSlug: String? = null
         fun beginWebLookupTurn(
@@ -1232,7 +1260,7 @@ class SolEmbeddedAgentRuntime(
                             ai.sol.next.core.frontier.SolWebLookupBudget.Claim.DUPLICATE ->
                                 return@runBlocking false to "本轮已检索过相同关键词。请复用已有结果，转向尚未检查的独立来源，或说明无法核实的部分。"
                             ai.sol.next.core.frontier.SolWebLookupBudget.Claim.LIMIT_REACHED ->
-                                return@runBlocking false to "本轮联网搜索次数已达上限。请汇总现有结果和未核实项，不要继续搜索。"
+                                return@runBlocking false to "本轮搜索已结束。这是单次任务的次数限制，与账号余额无关。直接回答已有结果和未核实项，不要再调用工具或发送等待提示。"
                             ai.sol.next.core.frontier.SolWebLookupBudget.Claim.TIME_LIMIT_REACHED ->
                                 return@runBlocking false to "本轮联网查询总时限已到。请整理已验证来源和未核实项目。"
                         }
@@ -1258,7 +1286,7 @@ class SolEmbeddedAgentRuntime(
                             ai.sol.next.core.frontier.SolWebLookupBudget.Claim.DUPLICATE ->
                                 return@runBlocking false to "本轮已读取过该网页。请复用已有正文，继续整理结果。"
                             ai.sol.next.core.frontier.SolWebLookupBudget.Claim.LIMIT_REACHED ->
-                                return@runBlocking false to "本轮网页读取次数已达上限。请整理已有来源并明确无法核实的内容。"
+                                return@runBlocking false to "本轮网页读取已结束。这是单次任务的次数限制，与账号余额无关。直接回答已有结果和未核实项，不要再调用工具或发送等待提示。"
                             ai.sol.next.core.frontier.SolWebLookupBudget.Claim.TIME_LIMIT_REACHED ->
                                 return@runBlocking false to "本轮联网查询总时限已到。请整理已验证来源和未核实项目。"
                         }
@@ -1537,6 +1565,35 @@ class SolEmbeddedAgentRuntime(
             return
         }
 
+        // A plain hotel lookup is completed locally, without starting a model/tool loop.
+        // Keep the same session and model checks on both sides of the asynchronous lookup.
+        fun answeredHotelQuery(stillSelected: () -> Boolean): Boolean {
+            if (webOwner == null || !turn.allowBridge) return false
+            val question = singleHotelQuestion(parsedReq) ?: return false
+            fun valid() = activeTurn.get() === turn && ownsAccount() && stillSelected()
+            val answer = try {
+                runBlocking(Dispatchers.IO) {
+                    val job = checkNotNull(coroutineContext[Job])
+                    turn.activeJobs.add(job)
+                    try {
+                        if (!valid()) return@runBlocking null
+                        turn.hotelReplies.get(codexTurnId, question) {
+                            checkNotNull(HotelRateLookup.answer(question, app.searchEngine, app.hyperBrowser))
+                        }
+                    } finally {
+                        turn.activeJobs.remove(job)
+                    }
+                }
+            } catch (_: CancellationException) { null }
+            if (answer == null || !valid()) {
+                writeSimpleResponse(out, 409, "Conflict", "application/json",
+                    """{"error":{"type":"turn_ended","message":"查价已停止。"}}""".toByteArray())
+            } else {
+                writeSseResponse(out, buildResponsesSse(answer, emptyList(), 0, 0))
+            }
+            return true
+        }
+
         // Account billing is an explicit route. Never replay a managed request on a BYOK route.
         if (ManagedChatRoute.isManaged(selected)) {
             val consent = turn.managed ?: app.activeManagedModel()
@@ -1546,6 +1603,8 @@ class SolEmbeddedAgentRuntime(
                 return
             }
             val account = app.auth.account.value
+            if (answeredHotelQuery { account != null && app.auth.account.value === account &&
+                    app.activeManagedModel() === consent }) return
             val delivery = ManagedResponsesStream.Delivery {
                 account != null && app.auth.account.value === account &&
                     app.managedModelChoice.value === consent && activeTurn.get() === turn
@@ -1590,6 +1649,11 @@ class SolEmbeddedAgentRuntime(
             return
         }
 
+        if (answeredHotelQuery {
+                val current = if (chosenConfig != null && !chosenConfig.isPrimary)
+                    workbench.resolveConfiguredChatRoute(chosenConfig.routeKey) else workbench.resolveActiveChatCliRoute()
+                current != null && current.routeSnapshot == route && current.candidate.profileId == selected.candidate.profileId
+            }) return
         val radioLease = ai.sol.next.os.SolMobileNetworkTurbo.acquire(app)
         val trackedCalls = java.util.Collections.synchronizedList(ArrayList<okhttp3.Call>(2))
         try {
@@ -3551,6 +3615,31 @@ class SolEmbeddedAgentRuntime(
     }
 
     companion object {
+        internal fun singleHotelQuestion(request: JsonObject): String? {
+            // Never replace a tool continuation, an image/file question or a structured response.
+            if ((request["stream"] as? JsonPrimitive)?.booleanOrNull != true ||
+                request["text"]?.let { (it as? JsonObject)?.get("format") } != null ||
+                (request["tool_choice"] as? JsonPrimitive)?.contentOrNull?.let { it != "auto" } == true ||
+                request["tool_choice"] is JsonObject) return null
+            val question = when (val input = request["input"]) {
+                is JsonPrimitive -> input.takeIf { it.isString }?.content
+                is JsonArray -> {
+                    val last = input.lastOrNull() as? JsonObject ?: return null
+                    if (last["role"] != JsonPrimitive("user") || ("type" in last && last["type"] != JsonPrimitive("message"))) return null
+                    when (val content = last["content"]) {
+                        is JsonPrimitive -> content.takeIf { it.isString }?.content
+                        is JsonArray -> {
+                            val part = content.singleOrNull() as? JsonObject ?: return null
+                            if (part["type"] != JsonPrimitive("input_text")) return null
+                            (part["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        }
+                        else -> null
+                    }
+                }
+                else -> null
+            }
+            return question?.trim()?.takeIf { HotelRateLookup.property(it) != null }
+        }
         const val BINARY_NAME = "libsol_agent_rt.so"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         // Only constant protocol fragments are process-wide. User content, account state and

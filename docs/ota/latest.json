@@ -1,132 +1,139 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.8-build.1105",
+  "tag": "v0.3.8-build.1106",
   "versionName": "0.3.8",
-  "versionCode": 1105,
-  "version_code": 1105,
-  "publishedAt": "2026-12-26T10:54:31Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1105",
-  "notes": "codex go · Android ARM64 · Build 1105\n\n• 酒店比价会并行查询多个来源，限制慢请求的等待时间，并减少重复搜索。\n• 按酒店、入住和离店日期、人数及房间信息核对报价，区分起价、每晚价格与总价。修复相邻酒店的房价被误归入目标酒店的问题。搜索摘要仅供参考，最终价格与余房以预订平台为准。\n• 支持 13 个历史版本直接增量升级。1104 → 1105 补丁约 38.1 MiB，比完整安装包节省 93.4% 流量。\n\nHotel searches now check several sources in parallel, limit wait times and avoid duplicate queries. Rate checks distinguish starting prices, nightly rates and totals and match them to the hotel, dates, guests and rooms. This fixes a case where a nearby hotel's price could appear under the selected hotel. Confirm availability and final prices with the booking provider.",
+  "versionCode": 1106,
+  "version_code": 1106,
+  "publishedAt": "2026-12-26T12:07:35Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1106",
+  "notes": "codex go · Android ARM64 · Build 1106\n\n• 中文询问今晚一家酒店的指定房型时，默认按 1 间、2 位成人住 1 晚，核对公开房型页上的含税总价和各套餐的早餐、预付、取消条件。余房和最终价格以预订平台为准。\n• 修复网页已连接但正文迟迟未返回时的等待问题。遇到登录、验证或超时时说明原因，并明确搜索次数限制仅针对本次任务。\n• 支持 14 个历史版本直接增量升级。1105 → 1106 补丁约 34.3 MiB，比完整安装包节省 94.0% 流量。\n\nFor a Chinese query about one hotel and room type tonight, check the total with taxes and fees for one room and two adults, plus available breakfast, prepayment and cancellation terms. Slow page reads can be cancelled. The app explains sign-in, verification and per-task search limits. Confirm rates and availability with the provider.",
   "mirrors": [],
-  "tag_name": "v0.3.8-build.1105",
-  "name": "codex go 0.3.8 · 多源酒店搜索与房价核对 · Build 1105",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1105",
-  "published_at": "2026-12-26T10:54:31Z",
+  "tag_name": "v0.3.8-build.1106",
+  "name": "codex go 0.3.8 · 今晚房型含税价与搜索超时修复 · Build 1106",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1106",
+  "published_at": "2026-12-26T12:07:35Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.8-build.1105-arm64.apk",
-      "size": 601601992,
-      "digest": "sha256:2fb852a1a977ce5414691a77a17bbb9c468549693d6b3ae895fb8e7cd93771c3",
-      "sha256": "2fb852a1a977ce5414691a77a17bbb9c468549693d6b3ae895fb8e7cd93771c3",
-      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1105-arm64.apk",
+      "name": "Sol-Next-v0.3.8-build.1106-arm64.apk",
+      "size": 601630664,
+      "digest": "sha256:0ea1086c97dec7f4ca41e626f31f4c32fea2e214adffc89344307c6858211cb4",
+      "sha256": "0ea1086c97dec7f4ca41e626f31f4c32fea2e214adffc89344307c6858211cb4",
+      "browser_download_url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1106-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1105-arm64.apk",
-  "arm64SizeBytes": 601601992,
-  "arm64Sha256": "2fb852a1a977ce5414691a77a17bbb9c468549693d6b3ae895fb8e7cd93771c3",
-  "body": "## codex go 0.3.8 · Build 1105\n\ncodex go · Android ARM64 · Build 1105\n\n• 酒店比价会并行查询多个来源，限制慢请求的等待时间，并减少重复搜索。\n• 按酒店、入住和离店日期、人数及房间信息核对报价，区分起价、每晚价格与总价。修复相邻酒店的房价被误归入目标酒店的问题。搜索摘要仅供参考，最终价格与余房以预订平台为准。\n• 支持 13 个历史版本直接增量升级。1104 → 1105 补丁约 38.1 MiB，比完整安装包节省 93.4% 流量。\n\nHotel searches now check several sources in parallel, limit wait times and avoid duplicate queries. Rate checks distinguish starting prices, nightly rates and totals and match them to the hotel, dates, guests and rooms. This fixes a case where a nearby hotel's price could appear under the selected hotel. Confirm availability and final prices with the booking provider.\n\n**Availability** Voice, desktop, and device tooling features depend on device capabilities, system permissions, account sign-in, and configured providers. Community publishing uses a separate account. No shared third-party API key is embedded in the client. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1105` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1105-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1105-arm64.apk) · 601,601,992 bytes (573.7 MiB)\n- SHA-256 `2fb852a1a977ce5414691a77a17bbb9c468549693d6b3ae895fb8e7cd93771c3`\n- Direct updates from Builds 1104, 1103, 1102, 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, 1085. The patch from Build 1104 is 38.1 MiB and saves 93.4% compared with the full APK. Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download.\n",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1105/Sol-Next-v0.3.8-build.1105-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1106-arm64.apk",
+  "arm64SizeBytes": 601630664,
+  "arm64Sha256": "0ea1086c97dec7f4ca41e626f31f4c32fea2e214adffc89344307c6858211cb4",
+  "body": "## codex go 0.3.8 · Build 1106\n\ncodex go · Android ARM64 · Build 1106\n\n• 中文询问今晚一家酒店的指定房型时，默认按 1 间、2 位成人住 1 晚，核对公开房型页上的含税总价和各套餐的早餐、预付、取消条件。余房和最终价格以预订平台为准。\n• 修复网页已连接但正文迟迟未返回时的等待问题。遇到登录、验证或超时时说明原因，并明确搜索次数限制仅针对本次任务。\n• 支持 14 个历史版本直接增量升级。1105 → 1106 补丁约 34.3 MiB，比完整安装包节省 94.0% 流量。\n\nFor a Chinese query about one hotel and room type tonight, check the total with taxes and fees for one room and two adults, plus available breakfast, prepayment and cancellation terms. Slow page reads can be cancelled. The app explains sign-in, verification and per-task search limits. Confirm rates and availability with the provider.\n\n**Availability** Voice, desktop, and device tooling features depend on device capabilities, system permissions, account sign-in, and configured providers. Community publishing uses a separate account. No shared third-party API key is embedded in the client. This project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1106` · Android 10+\n\n- [Sol-Next-v0.3.8-build.1106-arm64.apk](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1106-arm64.apk) · 601,630,664 bytes (573.8 MiB)\n- SHA-256 `0ea1086c97dec7f4ca41e626f31f4c32fea2e214adffc89344307c6858211cb4`\n- Direct updates from Builds 1105, 1104, 1103, 1102, 1101, 1100, 1099, 1098, 1097, 1096, 1094, 1093, 1086, 1085. The patch from Build 1105 is 34.3 MiB and saves 94.0% compared with the full APK. Android may ask for installation confirmation.\n- iOS remains on Build 1085. Universal Build 1059 is a manual download.\n",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1106/Sol-Next-v0.3.8-build.1106-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1105.sidx",
-      "size": 1688468,
-      "sha256": "e3223c90d678018bbd087f53215ee35ef9704fe5eaa8ab9607ed6c7fa5459d47"
+      "name": "arm64-1106.sidx",
+      "size": 1689348,
+      "sha256": "603f124bdd1cb767a9f4bf1cd47efaba92adbb98292020805bd07c5f5d649f2b"
     },
     "from": [
       {
+        "versionCode": 1105,
+        "baseSha256": "2fb852a1a977ce5414691a77a17bbb9c468549693d6b3ae895fb8e7cd93771c3",
+        "name": "arm64-1105-1106.snd.gz",
+        "size": 35990500,
+        "sha256": "632d6c732ed0f55af3f2fb632b5e52ec9514a3488770997d048bf3ef9af1469c"
+      },
+      {
         "versionCode": 1104,
         "baseSha256": "d1caa5eacd3c45da5064579319ee880f82dfa4ec399b37e02ae5ba29ab3a8276",
-        "name": "arm64-1104-1105.snd.gz",
-        "size": 39919319,
-        "sha256": "7211e610f2172466f043717803c95b758f5fdae2239861fd6d17220635d43b44"
+        "name": "arm64-1104-1106.snd.gz",
+        "size": 40724153,
+        "sha256": "6876b4ddcd647f4d06f517ebe9eea008b1a91ae134056b512844ba76d4de00dc"
       },
       {
         "versionCode": 1103,
         "baseSha256": "3bc5ba8f0dcb5145b7e1617707332e7b933e73cbc7b2c05e4f56aca87145b3ca",
-        "name": "arm64-1103-1105.snd.gz",
-        "size": 40662814,
-        "sha256": "a8cf62f97ccf73b7d2b58a40261e7127b255fe22ef5027d05d552d4f501de19b"
+        "name": "arm64-1103-1106.snd.gz",
+        "size": 40658884,
+        "sha256": "72da2b4c60724ece014111bdc2db6070c8f75086c7fd9f51b59c0c61d3f064d7"
       },
       {
         "versionCode": 1102,
         "baseSha256": "2bfd1907540eae9c7125af8cde4d0534550b5e3bdbac2717bc8728bebc4f79f9",
-        "name": "arm64-1102-1105.snd.gz",
-        "size": 45876212,
-        "sha256": "553e25d84843e3315a37e2c5d8d1a77f2608eec8b7d930f333450d84f317676b"
+        "name": "arm64-1102-1106.snd.gz",
+        "size": 45859000,
+        "sha256": "4ac2f7e94160ca2933a0506641368134b06696260c93b33f054fcdbd6851d3a5"
       },
       {
         "versionCode": 1101,
         "baseSha256": "c3722044a9b13486083ddf813d9bb8be24310748f2598fa7cf04b8ea4c6f8543",
-        "name": "arm64-1101-1105.snd.gz",
-        "size": 54042941,
-        "sha256": "841b80d6f3706b531cf735f3f150e5ebad57e748cd10ea3d4752b13494b2b97b"
+        "name": "arm64-1101-1106.snd.gz",
+        "size": 53918853,
+        "sha256": "eb65aaf30595fa0939313ea70f14d9aa2b36472cea54d8546eb21ad638017471"
       },
       {
         "versionCode": 1100,
         "baseSha256": "0dcfdaf3b876f268c9704fc33536eafa6a62c3326d54427be4247de0c94f8fd6",
-        "name": "arm64-1100-1105.snd.gz",
-        "size": 54241149,
-        "sha256": "073f211308e4ea33200011ecb395dbb37f39cb73f4dd0c310ce40ad378d13cf5"
+        "name": "arm64-1100-1106.snd.gz",
+        "size": 54271215,
+        "sha256": "390cd7b8ea35cbee822205aef7821541cd80a6fe44ceefe46a89a7c392c3ab54"
       },
       {
         "versionCode": 1099,
         "baseSha256": "0651e3c2f29ab48256e5d88cb968922c7e8639d7ea09728807987b50709f8951",
-        "name": "arm64-1099-1105.snd.gz",
-        "size": 58768132,
-        "sha256": "1dcbf5ab21fe646c224f2362b883a2de84ff7b38e978c7cf12396fa9180645c7"
+        "name": "arm64-1099-1106.snd.gz",
+        "size": 58822374,
+        "sha256": "d2a8f4edcdcc2cd68be22e1a09f5f7d835279305d72279325cb30c541ecc022f"
       },
       {
         "versionCode": 1098,
         "baseSha256": "f421d4696f93e9e8b6316729c5a2605e369ae8cb3678dfe54e75cc093e24da0e",
-        "name": "arm64-1098-1105.snd.gz",
-        "size": 188722560,
-        "sha256": "de2532896f85720468737e3f91ea253cda261b4312ccabf62a3376cc33360823"
+        "name": "arm64-1098-1106.snd.gz",
+        "size": 188920146,
+        "sha256": "461f8114156a180112d43503a202f343b9ad4883d2ea67ce4fe16690e6c84f52"
       },
       {
         "versionCode": 1097,
         "baseSha256": "86a0424b78de8e667e5d98d4afa35cd661998aedfeae74c5f280b824a94913a8",
-        "name": "arm64-1097-1105.snd.gz",
-        "size": 188776621,
-        "sha256": "01d5f2109fc0e0f30db02792c22f36f6706ad8ad5ed288711b13495f906203c9"
+        "name": "arm64-1097-1106.snd.gz",
+        "size": 188819580,
+        "sha256": "f97c833282f6629f692cbe83686b385cefc331c408bb06e40d69b1ddb7f4f2e8"
       },
       {
         "versionCode": 1096,
         "baseSha256": "593bb395e267024aa9f09d0efe63b1c23a9787221090fba9f2cad0e55c8012e7",
-        "name": "arm64-1096-1105.snd.gz",
-        "size": 188773682,
-        "sha256": "03bc079c5f461a28ca7723834b2091e494bba8a8f7bafcfda964f6c03147a6e2"
+        "name": "arm64-1096-1106.snd.gz",
+        "size": 188802740,
+        "sha256": "ec68ac2dd9d4bf7bfcef2b5c28c44267eb405532bb219a9488e07361c0ac6d5c"
       },
       {
         "versionCode": 1094,
         "baseSha256": "8b8d8cc119dcec5f0bc904d4bcc177a0091e8bd79317753437ac03c1a85225cf",
-        "name": "arm64-1094-1105.snd.gz",
-        "size": 188972169,
-        "sha256": "b9f6fa58012986193753cbd511972e0d70453a413fc4bd1b7f39ff3aca36cef4"
+        "name": "arm64-1094-1106.snd.gz",
+        "size": 189123120,
+        "sha256": "7ca6f203ff54467e874c14c3b45e6ef5ffaca0a050431d87050ced77cabecf50"
       },
       {
         "versionCode": 1093,
         "baseSha256": "8e386b0fcf402d748f135cef7c577fb38fdfd46b1f318c4ac248d336c46f7e19",
-        "name": "arm64-1093-1105.snd.gz",
-        "size": 395033159,
-        "sha256": "281ce69fcce57043be72093ee07ce15d248d4e346a2914fca45503ab0882f222"
+        "name": "arm64-1093-1106.snd.gz",
+        "size": 395164018,
+        "sha256": "b7b1a875445ed2007017475b228820ef8f0e646105192a1b752e6dbeff4f970c"
       },
       {
         "versionCode": 1086,
         "baseSha256": "dcc4efdf777103b2e90f9a1ab7c48890efbfd51687d4085b91e5bdd74ee5e3d0",
-        "name": "arm64-1086-1105.snd.gz",
-        "size": 400647822,
-        "sha256": "50657d9d33f94349df46f84aae67fdb63f2eda15d4abda88238b84f820bee3fe"
+        "name": "arm64-1086-1106.snd.gz",
+        "size": 400835616,
+        "sha256": "9fc2ef9ea7ee77b8b67ef744dcab1d95cc442b7a001293c62676527fdc4a158a"
       },
       {
         "versionCode": 1085,
         "baseSha256": "39e315c5c355317868d0a76e24238a6bc317ca2a98146f47df3f02ee5290d660",
-        "name": "arm64-1085-1105.snd.gz",
-        "size": 407225361,
-        "sha256": "526dfbf25fc404689353aa46258de68c5de5987c9a7d366174f4e91248bb8a98"
+        "name": "arm64-1085-1106.snd.gz",
+        "size": 407397793,
+        "sha256": "7541bf6e2bb52de717e11553c7b22379c9fe59a491f0c66aabad8040ac752bb1"
       }
     ]
   },

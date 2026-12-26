@@ -44,11 +44,11 @@ These recordings show earlier builds. Start with the [28-second Taobao price com
 
 <a name="release"></a>
 
-## Download · v0.3.8 · ARM64 Build 1105
+## Download · v0.3.8 · ARM64 Build 1106
 
-For virtual screens, use Android 10–17. Install over your existing official app to keep your data. Build 1105 searches multiple sources in parallel for hotel rates and checks the hotel, dates, guests and rooms before comparing offers. Starting prices and search snippets are leads only. Confirm availability and the final price with the booking provider. [Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1105)
+For virtual screens, use Android 10–17. Install over your existing official app to keep your data. In Build 1106, ask in Chinese for tonight’s rate at a named hotel and specify the room type. The app checks the stay dates and total with taxes and fees for one room and two adults. It shows available breakfast, prepayment and cancellation terms. If the page times out or requires sign-in or verification, the app explains why it could not confirm the rate. [Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1106)
 
-- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1105-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1105/Sol-Next-v0.3.8-build.1105-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
+- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1106-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1106/Sol-Next-v0.3.8-build.1106-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
 - [Legacy universal APK](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) for ARM64 and x86_64, Build 1059, manual updates only.
 - [iOS and HarmonyOS installation](../../README.md#platforms) · [All download options](../../README.md#release)
 

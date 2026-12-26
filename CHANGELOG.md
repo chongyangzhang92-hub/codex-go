@@ -1,3 +1,15 @@
+## v0.3.8 (Build 1106) — 2026-12-26
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1106)
+
+- **今晚房价** 用中文指定一家酒店和一种房型，默认按 1 间、2 位成人住 1 晚核对。能从公开房型页核实报价时，分别显示各套餐的含税费总价，以及页面列出的标价、早餐、预付和取消条件。
+- **等待与提示** 修复收到响应头后仍可能长时间等待读取网页正文的问题。页面超时、要求登录或验证时会说明原因。搜索和网页读取达到单次任务上限时，提示会说明该限制与账户余额无关。
+- **增量升级** 支持从 14 个 ARM64 构建直接更新，包括 Build 1105。
+
+- **Tonight’s rates** Ask in Chinese about one hotel and room type. The app checks the dates and total for one night, one room and two adults. For each verified offer it shows the total with taxes and fees, plus the displayed rate, breakfast, prepayment and cancellation terms when available.
+- **Wait times and limits** Slow page downloads can be cancelled after the headers arrive. The app explains when a page times out or requires sign-in or verification. Search and page-read limits now refer explicitly to the current task and are separate from your account balance.
+- **Incremental updates** are available from 14 ARM64 builds, including Build 1105.
+
 ## v0.3.8 (Build 1105) — 2026-12-26
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1105)

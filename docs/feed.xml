@@ -3,9 +3,21 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-25T21:45:00Z</updated>
+  <updated>2026-12-26T10:51:42Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1105 · Parallel hotel search and stay-specific rate checks · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1105" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1105-arm64.apk" length="601601992" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1105/Sol-Next-v0.3.8-build.1105-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-26:v0.3.8-build.1105</id>
+    <updated>2026-12-26T10:51:42Z</updated>
+    <summary>Build 1105 searches multiple sources in parallel for hotel rates and checks the hotel, dates, guests and rooms before comparing offers. Starting prices and search snippets are leads only. Confirm availability and the final price with the booking provider. Incremental updates are available from 13 previous ARM64 builds. The Build 1104 patch is 38.1 MiB.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1104 · OTA update-loop hotfix, runtime PackageManager version checks &amp; DEX bytecode release gate · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104" />

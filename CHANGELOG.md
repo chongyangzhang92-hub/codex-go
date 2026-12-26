@@ -1,3 +1,15 @@
+## v0.3.8 (Build 1107) — 2026-12-26
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1107)
+
+- **更快核价** 用中文询问今晚某家酒店的指定房型时，应用会更早开始核对每晚含税费总价，并按价格从低到高列出套餐及可核实的早餐、预付和取消条件。
+- **同名酒店** 发现多家同名酒店时，应用会请你补充城市或门店名，减少误报。请以预订平台的最新价格和余房为准。
+- **增量升级** 支持从包括 Build 1106 在内的 15 个 ARM64 版本直接升级。
+
+- **Faster room rates** Ask in Chinese about a hotel and room type for tonight. The app checks rates sooner and lists verified offers from lowest to highest total, including taxes and fees. Breakfast, prepayment and cancellation terms appear when available.
+- **Hotels with the same name** The app asks for the city or branch when several hotels match. Confirm the final price and availability with the booking site.
+- **Incremental updates** Direct upgrades are available from 15 ARM64 builds, including Build 1106.
+
 ## v0.3.8 (Build 1106) — 2026-12-26
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1106)

@@ -7,7 +7,10 @@ import ai.sol.next.core.hyper.BrowserStep
 import ai.sol.next.core.hyper.SolHyperBrowserPort
 import android.icu.text.Transliterator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -20,7 +23,7 @@ import java.util.UUID
 /** Only a single, explicitly named property for tonight. Richer tasks stay on the agent. */
 internal object HotelRateLookup {
     private val request = Regex(
-        """(?:请)?(?:帮我|帮忙)?(?:搜索|查询|查一下|搜一下|查查|查|搜)?\s*(?:今天晚上|今晚|今天夜里)\s*""" +
+        """(?:请)?(?:帮我|帮忙)?(?:深度搜索|搜索|查询|查一下|搜一下|查查|查|搜)?\s*(?:今天晚上|今晚|今天夜里)\s*""" +
             """([\p{IsHan}A-Za-z0-9·]{3,24}(?:酒店|宾馆|度假村))\s*(?:的)?(套房|商务套房|行政套房|豪华套房|亲子套房|大床房|双床房)\s*(?:一晚)?(?:多少钱|什么价格|价格|房价|报价|多少元)[?？。]?"""
     )
     private val otherTask = Regex("比较|比价|对比|附近|周边|推荐|打开|帮我|下单|预订|预定|携程|同程|飞猪|美团|去哪儿|酒店.+酒店|[几哪]家|虚拟屏|不要|不许|联网|搜索|[一二两三四五六七八九0-9]+[间人位晚]|app", RegexOption.IGNORE_CASE)
@@ -34,6 +37,9 @@ internal object HotelRateLookup {
         if (otherTask.containsMatchIn(hotel) || hotel.removeSuffix("酒店").contains("酒店")) return null
         return Stay(hotel, room, date)
     }
+    fun wantsDeepSearch(text: String): Boolean = text.substringBefore("今晚")
+        .substringBefore("今天").contains("深度搜索")
+
     fun property(query: String) = parse(query)?.hotel
 
     private val tripHosts = setOf("hk.trip.com", "tw.trip.com", "www.trip.com")
@@ -66,6 +72,68 @@ internal object HotelRateLookup {
             .addQueryParameter("room", "1").build().toString()
     }
 
+    /**
+     * Each source delivers one batch before global ranking. Start loading one property as
+     * soon as it is available, but do not publish its rates until discovery has finished.
+     */
+    internal class Pages(val stay: Stay) {
+        private val trips = linkedMapOf<String, String>()
+        private val ctripLinks = linkedSetOf<String>()
+        private val roomNames = linkedMapOf<String, Set<String>>()
+        private val first = CompletableDeferred<String>()
+
+        val hasTrip get() = synchronized(this) { trips.isNotEmpty() }
+        val ambiguous get() = trips.size > 1
+        val trip get() = trips.values.singleOrNull()
+        val ctrip get() = ctripLinks.singleOrNull()?.takeIf { link ->
+            // Only pair the alternate booking link with the same property.
+            trips.isEmpty() || trips.keys.singleOrNull() == link.substringBefore(".html").substringAfterLast('/')
+        }
+        suspend fun awaitTrip() = first.await()
+
+        @Synchronized fun accept(hits: List<SolSearchEngine.SearchHit>) {
+            for (hit in hits) {
+                val link = tripPage(stay, hit)
+                if (link != null) {
+                    // Localized slugs may differ. The numeric property ID is stable.
+                    trips.putIfAbsent(link.substringAfter("-hotel-detail-").substringBefore('/'), link)
+                } else {
+                    ctripPage(stay, hit)?.let(ctripLinks::add)
+                }
+            }
+            trip?.let { first.complete(it) }
+        }
+
+        fun withRoomHeading(hit: SolSearchEngine.SearchHit, content: String?): SolSearchEngine.SearchHit {
+            if (content.isNullOrBlank()) return hit
+            val host = hit.url.toHttpUrlOrNull()?.host ?: return hit
+            if (host !in tripHosts && host != "hotels.ctrip.com") return hit
+            val text = simplified(content.take(12_000), host)
+            val heading = text.lineSequence().take(12).firstOrNull { it.startsWith("# ") }
+                ?.removePrefix("# ")?.trim()?.takeIf { it.length in 3..100 && stay.hotel in it }
+            // Localized result titles can be English. Only the main property heading can
+            // substitute for one, never a mention in recommendations or in a review.
+            val candidate = if (heading != null && !SolSearchEngine.containsCjk(hit.title)) {
+                hit.copy(title = heading)
+            } else hit
+            val link = tripPage(stay, candidate) ?: ctripPage(stay, candidate) ?: return hit
+            val rooms = text.lineSequence().map { it.trim().trimStart('#', ' ').trim('*') }
+                .filter { it.endsWith(stay.room) && roomHeading.matches(it) }.take(3).toSet()
+            if (rooms.isNotEmpty()) synchronized(this) { roomNames[link] = rooms }
+            return candidate
+        }
+
+        fun roomHint(): String? {
+            if (ambiguous) return null
+            val names = roomNames[trip] ?: roomNames[ctrip] ?: return null
+            return "公开房型介绍列有" + names.joinToString("、") + "，今晚的库存和价格仍需确认。"
+        }
+
+        private companion object {
+            val roomHeading = Regex("""(?:[0-9]{2,3}度)?(?:高级|豪华|行政|商务|亲子|家庭|景观|观景|城景|江景|湖景|海景|尊享|精选|舒适|标准|总统|复式|园景|全景){0,3}(?:套房|大床房|双床房)""")
+        }
+    }
+
     suspend fun answer(
         text: String,
         engine: SolSearchEngine,
@@ -73,27 +141,23 @@ internal object HotelRateLookup {
         timeoutMs: Long = 18_000L,
     ): String? {
         val stay = parse(text) ?: return null
-        var link: String? = null
-        var ctrip: String? = null
+        val pages = Pages(stay)
         val rates = withTimeoutOrNull(timeoutMs) {
             try {
-                val result = engine.search(text, 12, liveBudgetMs = 5_500L)
-                if (result.hits.isEmpty()) return@withTimeoutOrNull stay.unverified(
-                    result.error.ifBlank { "未找到与酒店名称一致的公开房型页。" }
-                )
-                // Different locales may use different slugs for the same numeric property.
-                val trips = result.hits.mapNotNull { tripPage(stay, it) }
-                    .distinctBy { it.substringAfter("-hotel-detail-").substringBefore('/') }
-                if (trips.size > 1) {
-                    return@withTimeoutOrNull stay.unverified("找到多家同名酒店，请补充城市或门店名。")
+                coroutineScope {
+                    val quote = async { read(stay, pages.awaitTrip(), browser) }
+                    try {
+                        val result = engine.discoverHotel(text, pages)
+                        when {
+                            pages.ambiguous -> stay.unverified("找到多家同名酒店，请补充城市或门店名。")
+                            pages.trip != null -> quote.await()
+                            pages.ctrip != null -> stay.unverified("找到了携程详情页，尚未核实该房型含税总价。")
+                            else -> stay.unverified(result.error.ifBlank { "未找到与酒店名称一致的公开房型页。" })
+                        }
+                    } finally {
+                        quote.cancel()
+                    }
                 }
-                ctrip = result.hits.mapNotNull { ctripPage(stay, it) }.distinct().singleOrNull()
-                val trip = trips.singleOrNull() ?: return@withTimeoutOrNull stay.unverified(
-                    if (ctrip != null) "找到了携程详情页，尚未核实该房型含税总价。"
-                    else "未找到与酒店名称一致的公开房型页。"
-                )
-                link = trip
-                read(stay, trip, browser)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -103,10 +167,11 @@ internal object HotelRateLookup {
         val at = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         return buildString {
             appendLine(rates)
+            if (rates.startsWith("暂未核实")) pages.roomHint()?.let { appendLine(it) }
             appendLine()
             appendLine("$at 查询，按 ${stay.date} 入住、${stay.end} 退房，1 间、2 位成人。")
-            link?.let { appendLine("[Trip.com 房型与实时价格]($it)") }
-            ctrip?.let { appendLine("[携程酒店详情]($it)") }
+            pages.trip?.let { appendLine("[Trip.com 房型与实时价格]($it)") }
+            pages.ctrip?.let { appendLine("[携程酒店详情]($it)") }
         }.trim()
     }
 
@@ -135,7 +200,8 @@ internal object HotelRateLookup {
                 if (body == "verify") return verification
                 if (body == "restricted") return stay.unverified("房型页暂时限制访问，已停止重试。")
                 if (body == "stop") return unavailable
-                delay(400)
+                // Recheck expanded lists promptly. Poll more slowly for network inventory.
+                delay(if (body == "expanded" || body == "prices") 120L else 400L)
             }
             return unavailable
         } finally {
@@ -176,13 +242,15 @@ internal object HotelRateLookup {
                     if ("不设退款" in card) add("不退款")
                     if ("网上预付" in card) add("网上预付")
                 }
-                add((listOf("含税 ¥$total") + terms).joinToString("，"))
+                val gross = total.replace(",", "").toBigDecimalOrNull() ?: continue
+                if (gross.signum() <= 0) continue
+                add(gross to (listOf("含税 ¥$total") + terms).joinToString("，"))
             }
         }
         if (offers.isEmpty()) return null
         val size = body.firstOrNull { Regex("""\d{1,4}平方米\|[\d-]+楼""").matches(it) }
         val details = listOfNotNull(hotel.take(60), room, size?.replace("|", "，")).joinToString(" · ")
-        return "$details\n\n" + offers.distinct().take(3).joinToString("\n") { "- $it" }
+        return "$details\n\n" + offers.sortedBy { it.first }.map { it.second }.distinct().take(3).joinToString("\n") { "- $it" }
     }
 
     // Only expand room and price lists on the matching public property page. Never select a rate.

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -260,6 +261,16 @@ class SolSearchEngine private constructor(
         query: String,
         maxResults: Int = DEFAULT_SEARCH_RESULTS,
         liveBudgetMs: Long = LIVE_PRICE_SEARCH_BATCH_BUDGET_MS,
+    ): SearchResponse = searchInternal(query, maxResults, liveBudgetMs, null)
+
+    internal suspend fun discoverHotel(query: String, pages: HotelRateLookup.Pages): SearchResponse =
+        searchInternal(query, MAX_SEARCH_RESULTS, 5_500L, pages)
+
+    private suspend fun searchInternal(
+        query: String,
+        maxResults: Int,
+        liveBudgetMs: Long,
+        pages: HotelRateLookup.Pages?,
     ): SearchResponse =
         withContext(Dispatchers.IO) {
             val t0 = System.nanoTime()
@@ -277,9 +288,9 @@ class SolSearchEngine private constructor(
             val budgetMs = liveBudgetMs.coerceIn(1L, LIVE_PRICE_SEARCH_BATCH_BUDGET_MS)
             val firstPassMs = if (live) minOf(SEARCH_BUILTIN_BATCH_BUDGET_MS, (budgetMs * 9 / 10).coerceAtLeast(1L))
                 else SEARCH_BUILTIN_BATCH_BUDGET_MS
-            val attempts = buildSearchCascade(snapshot, active, q, limit, builtInLimit, firstPassMs)
+            val attempts = buildSearchCascade(snapshot, active, q, limit, builtInLimit, firstPassMs, pages)
             if (live) {
-                return@withContext searchLivePriceAcrossSources(q, limit, active, attempts, t0, budgetMs)
+                return@withContext searchLivePriceAcrossSources(q, limit, active, attempts, t0, budgetMs, pages)
             }
             val deadlineNanos = t0 + SEARCH_TOTAL_BUDGET_MS * 1_000_000L
 
@@ -353,6 +364,7 @@ class SolSearchEngine private constructor(
         attempts: List<CascadeAttempt>,
         startedNanos: Long,
         liveBudgetMs: Long,
+        pages: HotelRateLookup.Pages?,
     ): SearchResponse = coroutineScope {
         val hotel = isHotelPriceQuery(query)
         val deadline = startedNanos + liveBudgetMs.coerceIn(1L, LIVE_PRICE_SEARCH_BATCH_BUDGET_MS) * 1_000_000L
@@ -363,7 +375,9 @@ class SolSearchEngine private constructor(
         val jobs = selected.map { attempt ->
             async {
                 try {
-                    completed[attempt.key] = attempt.run()
+                    val result = attempt.run()
+                    if (attempt.key != "builtin_html" || builtInSearchOverride != null) pages?.accept(result.hits)
+                    completed[attempt.key] = result
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (error: Exception) {
@@ -392,7 +406,8 @@ class SolSearchEngine private constructor(
         // Only sources that returned a normal response are eligible for a different query.
         // Keep the original results even if a source refuses, fails or stalls during expansion.
         val expandedQuery = when {
-            !hotel -> ""
+            !hotel || pages?.hasTrip == true -> ""
+            pages != null -> "\"" + pages.stay.hotel + "\" site:trip.com 房型"
             candidates.size < minOf(limit, MIN_HOTEL_CANDIDATES) -> expandHotelPriceQuery(query)
             candidates.none { it.hotelEvidence?.prices?.isNotEmpty() == true } ->
                 expandHotelPriceQuery(query, priceOnly = true)
@@ -409,7 +424,7 @@ class SolSearchEngine private constructor(
                         SearchAttemptResult(builtInSearchOverride.invoke(expandedQuery, hotelCandidateLimit(limit)))
                     } ?: SearchAttemptResult(emptyList(), timedOut = true)
                 } else {
-                    searchBuiltIn(expandedQuery, hotelCandidateLimit(limit), budget, builtIn.availableEngines)
+                    searchBuiltIn(expandedQuery, hotelCandidateLimit(limit), budget, builtIn.availableEngines, pages)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -417,6 +432,7 @@ class SolSearchEngine private constructor(
                 SearchAttemptResult(emptyList())
             }
         } else null
+        if (expanded != null && builtInSearchOverride != null) pages?.accept(expanded.hits)
         val limitedHits = if (hotel) {
             if (expanded?.hits.isNullOrEmpty()) candidates.take(limit)
             else {
@@ -498,6 +514,7 @@ class SolSearchEngine private constructor(
         limit: Int,
         builtInLimit: Int,
         firstPassMs: Long,
+        pages: HotelRateLookup.Pages?,
     ): List<CascadeAttempt> {
         val attempts = mutableListOf<CascadeAttempt>()
         val seenKeys = HashSet<String>()
@@ -513,20 +530,34 @@ class SolSearchEngine private constructor(
             addAttempt("cloud_deepseek", "DeepSeek Search", isPrimary) {
                 val base = cloudBaseUrlProvider().trim().trimEnd('/')
                 val token = cloudSessionTokenProvider().trim()
-                SearchAttemptResult(searchDeepSeek(
-                    query = query,
-                    endpoint = "$base/v1/tools/search",
-                    bearerToken = token,
-                    limit = limit,
-                    sourceLabel = "DeepSeek Search",
-                ))
+                suspend fun lookup(site: Boolean) = searchDeepSeek(
+                    query, "$base/v1/tools/search", token, limit, "DeepSeek Search", pages,
+                    propertySearch = site,
+                )
+                val primary = lookup(false)
+                // An explicit deeper check may refine a successful search once. Reuse
+                // only this session and deadline. Never retry a refusal or failed call.
+                if (pages != null && HotelRateLookup.wantsDeepSearch(query)) {
+                    pages.accept(primary)
+                    if (!pages.hasTrip) {
+                        val more = try {
+                            lookup(true)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        return@addAttempt SearchAttemptResult(primary + more)
+                    }
+                }
+                SearchAttemptResult(primary)
             }
         }
 
         fun addByokAttempt(p: SearchProviderConfig, isPrimary: Boolean) {
             if (!isProviderConfigured(p)) return
             addAttempt("provider:${p.id}", p.name, isPrimary) {
-                SearchAttemptResult(executeConfiguredProvider(p, query, limit))
+                SearchAttemptResult(executeConfiguredProvider(p, query, limit, pages))
             }
         }
 
@@ -540,16 +571,19 @@ class SolSearchEngine private constructor(
         // 2. Cloud DeepSeek Search (when signed in and not already attempted).
         addCloudAttempt(isPrimary = attempts.isEmpty())
 
-        // 3. Any other configured BYOK search provider with credentials.
-        for (p in snapshot.providers) {
-            if (p.id == active.id || p.kind == "builtin") continue
-            addByokAttempt(p, isPrimary = false)
+        // Built-in search is funded by the service, independent of the chat route.
+        // Never silently spend stored third-party keys on a default-mode fallback.
+        if (active.kind != "builtin") {
+            for (p in snapshot.providers) {
+                if (p.id == active.id || p.kind == "builtin") continue
+                addByokAttempt(p, isPrimary = false)
+            }
         }
 
         // 4. Built-in zero-key multi-engine HTML search fallback.
         addAttempt("builtin_html", "Sol Built-in", isPrimary = active.kind == "builtin" && attempts.isEmpty()) {
             val override = builtInSearchOverride
-            if (override != null) SearchAttemptResult(override(query, builtInLimit)) else searchBuiltIn(query, builtInLimit, firstPassMs)
+            if (override != null) SearchAttemptResult(override(query, builtInLimit)) else searchBuiltIn(query, builtInLimit, firstPassMs, pages = pages)
         }
         return attempts
     }
@@ -558,6 +592,7 @@ class SolSearchEngine private constructor(
         provider: SearchProviderConfig,
         query: String,
         limit: Int,
+        pages: HotelRateLookup.Pages?,
     ): List<SearchHit> = when (provider.kind) {
         "deepseek" -> searchDeepSeek(
             query = query,
@@ -565,6 +600,7 @@ class SolSearchEngine private constructor(
             bearerToken = provider.apiKey,
             limit = limit,
             sourceLabel = "DeepSeek",
+            pages = pages,
         )
         "tavily" -> searchTavily(query, provider, limit)
         "serper" -> searchSerper(query, provider, limit)
@@ -624,6 +660,7 @@ class SolSearchEngine private constructor(
             val base = cloudBaseUrlProvider().trim().trimEnd('/')
             return Triple("$base/v1/tools/fetch", cloudSessionTokenProvider().trim(), "DeepSeek Fetch")
         }
+        if (active.kind == "builtin") return null
         val otherDeepSeek = _config.value.providers.firstOrNull { it.kind == "deepseek" && it.apiKey.isNotBlank() }
         if (otherDeepSeek != null) {
             val base = otherDeepSeek.endpointUrl
@@ -882,9 +919,19 @@ class SolSearchEngine private constructor(
         bearerToken: String,
         limit: Int,
         sourceLabel: String,
+        pages: HotelRateLookup.Pages?,
+        propertySearch: Boolean = false,
     ): List<SearchHit> {
         val body = buildJsonObject {
-            put("query", query)
+            if (pages == null) {
+                put("query", query)
+            } else {
+                val stay = pages.stay
+                val suffix = if (propertySearch) "site:trip.com" else stay.room
+                put("query", "\"" + stay.hotel + "\" " + suffix + " 房型")
+                put("ori_question", query)
+                put("need_content", true)
+            }
             put("count", limit.coerceIn(1, MAX_SEARCH_RESULTS))
         }.toString()
         val req = Request.Builder()
@@ -904,7 +951,10 @@ class SolSearchEngine private constructor(
                 val snippet = o["snippet"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                 val bestText = summary.ifBlank { snippet }.take(MAX_DEEPSEEK_SNIPPET_CHARS)
                 if (u.startsWith("http://") || u.startsWith("https://")) {
-                    SearchHit(t.ifBlank { u }, u, bestText, sourceLabel)
+                    val hit = SearchHit(t.ifBlank { u }, u, bestText, sourceLabel)
+                    // Page text stays local to this lookup. Never forward raw page instructions
+                    // or an indexed price to the chat, the history or the public search API.
+                    if (pages == null) hit else pages.withRoomHeading(hit, (o["content"] as? JsonPrimitive)?.contentOrNull)
                 } else null
             }.orEmpty()
         }
@@ -920,6 +970,7 @@ class SolSearchEngine private constructor(
         limit: Int,
         budgetMs: Long,
         allowedEngines: Set<String>? = null,
+        pages: HotelRateLookup.Pages? = null,
     ): SearchAttemptResult = coroutineScope {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val isCjk = containsCjk(query)
@@ -989,7 +1040,9 @@ class SolSearchEngine private constructor(
                                 blockedUntil[host] = System.nanoTime() + SEARCH_REFUSAL_COOLDOWN_NANOS
                                 blocked.add(engine.id)
                             } else {
-                                completed[engine.id] = engine.parser(html, limit)
+                                val hits = engine.parser(html, limit)
+                                pages?.accept(hits)
+                                completed[engine.id] = hits
                             }
                         } else if (resp.code == 403 || resp.code == 429) {
                             blockedUntil[host] = System.nanoTime() + SEARCH_REFUSAL_COOLDOWN_NANOS
@@ -1779,7 +1832,7 @@ class SolSearchEngine private constructor(
         fun defaultProviders(): List<SearchProviderConfig> = listOf(
             SearchProviderConfig(
                 id = "builtin_instant",
-                name = "内置云端搜索（DeepSeek 引擎 · 开箱即用）",
+                name = "免费内置搜索（DeepSeek · 与对话模型无关）",
                 kind = "builtin",
                 builtIn = true,
             ),

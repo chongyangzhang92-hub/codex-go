@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文** · [全部 26 种语言](docs/README.zh-CN.md#多语言文档)
 
-<h1><img src="docs/media/codex-go.png" width="46" align="middle" alt="codex go"> codex go</h1>
+<h1><img src="https://solnext.app/media/codex-go.png" width="46" align="middle" alt="codex go"> codex go</h1>
 
 **让 Codex 在后台操作安卓应用，主屏留给你。**<br>原生 Codex CLI 和虚拟屏都在手机上运行。
 
-<a href="https://dl.solnext.app/fast/?lang=zh"><img src="docs/media/readme/download-zh.svg" alt="下载 Android ARM64 版"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="docs/media/readme/star-zh.svg" alt="在 GitHub 上给 codex go 点 Star"></a><br>
+<a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://solnext.app/media/readme/download-zh.svg" alt="下载 Android ARM64 版"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://solnext.app/media/readme/star-zh.svg" alt="在 GitHub 上给 codex go 点 Star"></a><br>
 <sub>[Build 1104](#release) · Android 10–17 · 免 Root · [其他平台](#platforms)</sub>
 
 <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/releases"><img src="https://img.shields.io/github/downloads/chongyangzhang92-hub/codex-go/total?style=flat-square&color=2563eb" alt="GitHub 发布包下载量"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/forks"><img src="https://img.shields.io/github/forks/chongyangzhang92-hub/codex-go?style=flat-square&color=7c3aed" alt="GitHub Fork 数"></a> <a href="https://trendshift.io/repositories/384785"><img src="https://img.shields.io/badge/Trendshift-%E8%B6%8B%E5%8A%BF-3f51b5?style=flat-square" alt="查看 Trendshift 趋势"></a>
@@ -19,10 +19,10 @@
 <a name="live-demos"></a>
 
 <p align="center">
-  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="docs/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="淘宝商家说是拆机卡，codex go 追问标题为何写全新"></picture></a>
-  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="docs/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="核算 RTX 5090 含税价格并向卖家还价"></picture></a>
-  <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-codex-skydive-global-reel-poster.png"><img src="docs/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="24%" alt="Codex CLI 与 Skydive 虚拟屏中英文实录"></picture></a>
-  <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png"><img src="docs/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="18%" alt="使用 DeepSeek Flash 语音打开抖音，实录 5.7 秒"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="淘宝商家说是拆机卡，codex go 追问标题为何写全新"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="核算 RTX 5090 含税价格并向卖家还价"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-poster.png"><img src="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="24%" alt="Codex CLI 与 Skydive 虚拟屏中英文实录"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png"><img src="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="18%" alt="使用 DeepSeek Flash 语音打开抖音，实录 5.7 秒"></picture></a>
 </p>
 
 <p align="center">
@@ -51,14 +51,14 @@
 ## Build 1104 实机界面
 
 <p align="center">
-  <a href="docs/media/v038/codex-go-1104-overview-zh.png"><img src="docs/media/v038/codex-go-1104-overview-zh.png" width="100%" alt="Build 1104 安卓四屏总览，依次为 Codex 聊天主页、手机工具侧栏、模型与登录、权限与无线调试"></a>
+  <a href="docs/media/v038/codex-go-1104-overview-zh.png"><img src="https://solnext.app/media/v038/codex-go-1104-overview-zh.png" width="100%" alt="Build 1104 安卓四屏总览，依次为 Codex 聊天主页、手机工具侧栏、模型与登录、权限与无线调试"></a>
   <br><sub>Build 1104 · Codex 聊天 · 手机工具 · 模型与登录 · 权限与无线调试</sub>
 </p>
 
 <p align="center">
-  <a href="docs/media/v038/codex-go-self-compile-120hz.jpg"><img src="docs/media/v038/codex-go-self-compile-120hz.jpg" width="26%" alt="手机自编译"></a>
-  <a href="docs/media/v038/codex-go-dot-muse-handheld.jpg"><img src="docs/media/v038/codex-go-dot-muse-handheld.jpg" width="43%" alt="Dot 云端助理"></a>
-  <a href="docs/media/v038/codex-go-latency-tps-benchmark.jpg"><img src="docs/media/v038/codex-go-latency-tps-benchmark.jpg" width="25%" alt="历史测速记录"></a><br>
+  <a href="docs/media/v038/codex-go-self-compile-120hz.jpg"><img src="https://solnext.app/media/v038/codex-go-self-compile-120hz.jpg" width="26%" alt="手机自编译"></a>
+  <a href="docs/media/v038/codex-go-dot-muse-handheld.jpg"><img src="https://solnext.app/media/v038/codex-go-dot-muse-handheld.jpg" width="43%" alt="Dot 云端助理"></a>
+  <a href="docs/media/v038/codex-go-latency-tps-benchmark.jpg"><img src="https://solnext.app/media/v038/codex-go-latency-tps-benchmark.jpg" width="25%" alt="历史测速记录"></a><br>
   <sub>手机自编译 &nbsp; · &nbsp; Dot 云端助理 &nbsp; · &nbsp; 历史测速记录</sub>
 </p>
 
@@ -66,11 +66,11 @@
 <summary>展开 5 张原图，查看聊天、工具、模型、权限和终端</summary>
 
 <p align="center">
-  <a href="docs/media/v038/codex-go-1104-home-zh.png"><img src="docs/media/v038/codex-go-1104-home-zh.png" width="31%" alt="Build 1104 Codex 聊天主页"></a>
-  <a href="docs/media/v038/codex-go-1104-sidebar-zh.png"><img src="docs/media/v038/codex-go-1104-sidebar-zh.png" width="31%" alt="Build 1104 侧栏与手机工具"></a>
-  <a href="docs/media/v038/codex-go-1104-models-zh.png"><img src="docs/media/v038/codex-go-1104-models-zh.png" width="31%" alt="Build 1104 模型设置和 ChatGPT 官方登录"></a>
-  <a href="docs/media/v038/codex-go-1104-permissions-zh.png"><img src="docs/media/v038/codex-go-1104-permissions-zh.png" width="31%" alt="Build 1104 权限与无线调试设置"></a>
-  <a href="docs/media/v038/codex-go-1104-terminal.png"><img src="docs/media/v038/codex-go-1104-terminal.png" width="31%" alt="Build 1104 Codex CLI 终端"></a>
+  <a href="docs/media/v038/codex-go-1104-home-zh.png"><img src="https://solnext.app/media/v038/codex-go-1104-home-zh.png" width="31%" alt="Build 1104 Codex 聊天主页"></a>
+  <a href="docs/media/v038/codex-go-1104-sidebar-zh.png"><img src="https://solnext.app/media/v038/codex-go-1104-sidebar-zh.png" width="31%" alt="Build 1104 侧栏与手机工具"></a>
+  <a href="docs/media/v038/codex-go-1104-models-zh.png"><img src="https://solnext.app/media/v038/codex-go-1104-models-zh.png" width="31%" alt="Build 1104 模型设置和 ChatGPT 官方登录"></a>
+  <a href="docs/media/v038/codex-go-1104-permissions-zh.png"><img src="https://solnext.app/media/v038/codex-go-1104-permissions-zh.png" width="31%" alt="Build 1104 权限与无线调试设置"></a>
+  <a href="docs/media/v038/codex-go-1104-terminal.png"><img src="https://solnext.app/media/v038/codex-go-1104-terminal.png" width="31%" alt="Build 1104 Codex CLI 终端"></a>
 </p>
 
 </details>
@@ -83,22 +83,22 @@
 前六张动图可点开看手机录屏，最后两张可放大查看。
 
 <p align="center">
-  <a href="https://solnext.app/media/v030/demo-v030-taobao.mp4"><img src="docs/media/v030/demo-v030-taobao-preview.gif" width="28%" alt="淘宝显卡比价 · v0.3.0"></a>
-  <a href="https://solnext.app/media/v030/demo-v030-multiscreen.mp4"><img src="docs/media/v030/demo-v030-multiscreen-preview.gif" width="28%" alt="双虚拟屏并行操作 · v0.3.0"></a>
-  <a href="https://solnext.app/media/v030/demo-v030-douyin.mp4"><img src="docs/media/v030/demo-v030-douyin-preview.gif" width="28%" alt="抖音搜索并播放 · v0.3.0"></a><br>
+  <a href="https://solnext.app/media/v030/demo-v030-taobao.mp4"><img src="https://solnext.app/media/v030/demo-v030-taobao-preview.gif" width="28%" alt="淘宝显卡比价 · v0.3.0"></a>
+  <a href="https://solnext.app/media/v030/demo-v030-multiscreen.mp4"><img src="https://solnext.app/media/v030/demo-v030-multiscreen-preview.gif" width="28%" alt="双虚拟屏并行操作 · v0.3.0"></a>
+  <a href="https://solnext.app/media/v030/demo-v030-douyin.mp4"><img src="https://solnext.app/media/v030/demo-v030-douyin-preview.gif" width="28%" alt="抖音搜索并播放 · v0.3.0"></a><br>
   <sub>淘宝比价 · 双屏并行 · 抖音搜索（v0.3.0）</sub>
 </p>
 
 <p align="center">
-  <a href="https://solnext.app/media/v031/demo-v031-asktao-quests.mp4"><img src="docs/media/v031/demo-v031-asktao-quests-preview.gif" width="28%" alt="语音指挥《问道》做任务 · v0.3.1"></a>
-  <a href="https://solnext.app/media/v030/demo-v030-asktao.mp4"><img src="docs/media/v030/demo-v030-asktao-preview.gif" width="28%" alt="《问道》画中画跑任务 · v0.3.0"></a>
-  <a href="https://solnext.app/media/demo/sol-next-demo.mp4"><img src="docs/media/demo/sol-next-demo-preview.gif" width="28%" alt="淘宝找商家、拟讲价消息 · v0.1.0-beta"></a><br>
+  <a href="https://solnext.app/media/v031/demo-v031-asktao-quests.mp4"><img src="https://solnext.app/media/v031/demo-v031-asktao-quests-preview.gif" width="28%" alt="语音指挥《问道》做任务 · v0.3.1"></a>
+  <a href="https://solnext.app/media/v030/demo-v030-asktao.mp4"><img src="https://solnext.app/media/v030/demo-v030-asktao-preview.gif" width="28%" alt="《问道》画中画跑任务 · v0.3.0"></a>
+  <a href="https://solnext.app/media/demo/sol-next-demo.mp4"><img src="https://solnext.app/media/demo/sol-next-demo-preview.gif" width="28%" alt="淘宝找商家、拟讲价消息 · v0.1.0-beta"></a><br>
   <sub>语音做任务（v0.3.1） · 画中画（v0.3.0） · 淘宝议价（v0.1.0-beta）</sub>
 </p>
 
 <p align="center">
-  <a href="docs/media/v030/demo-v030-walkthrough.gif"><img src="docs/media/v030/demo-v030-walkthrough.gif" width="28%" alt="Android 17 界面轮播 · v0.3.0"></a>
-  <a href="docs/media/sol-next-hero-demo.gif"><img src="docs/media/sol-next-hero-demo.gif" width="53%" alt="早期宣传动图 · Sol Next 8.0.1 · Build 801"></a><br>
+  <a href="docs/media/v030/demo-v030-walkthrough.gif"><img src="https://solnext.app/media/v030/demo-v030-walkthrough.gif" width="28%" alt="Android 17 界面轮播 · v0.3.0"></a>
+  <a href="docs/media/sol-next-hero-demo.gif"><img src="https://solnext.app/media/sol-next-hero-demo.gif" width="53%" alt="早期宣传动图 · Sol Next 8.0.1 · Build 801"></a><br>
   <sub>Android 17 界面（v0.3.0） · Sol Next 8.0.1（Build 801）</sub>
 </p>
 
@@ -108,15 +108,15 @@
 
 全部是 Android 17 真机实拍，所见即所得。
 
-[![Android 17 实机：60 FPS 横屏游戏画中画、竖屏游戏虚拟摇杆、未收录游戏的自动识别。](docs/media/v030/showcase-game-multiscreen.png)](docs/media/v030/showcase-game-multiscreen.png)
+[![Android 17 实机：60 FPS 横屏游戏画中画、竖屏游戏虚拟摇杆、未收录游戏的自动识别。](https://solnext.app/media/v030/showcase-game-multiscreen.png)](docs/media/v030/showcase-game-multiscreen.png)
 
 **三种打法。** 60 FPS 横屏游戏放大成画中画，上方还挂着 5.6 秒的四步任务回放；竖屏游戏，摇杆和技能就在你拇指底下；还有一款系统从没见过的新游戏，仅凭画面就被认出来、自动摆正。
 
-[![Android 17 实机：四块虚拟屏矩阵墙、在虚拟屏内直控系统设置、v0.3.0 导航抽屉。](docs/media/v030/showcase-vscreen-connectors.png)](docs/media/v030/showcase-vscreen-connectors.png)
+[![Android 17 实机：四块虚拟屏矩阵墙、在虚拟屏内直控系统设置、v0.3.0 导航抽屉。](https://solnext.app/media/v030/showcase-vscreen-connectors.png)](docs/media/v030/showcase-vscreen-connectors.png)
 
 **四部手机，一个口袋。** 四块隔离屏幕同时工作的矩阵墙；在画中画里直接打开系统设置、却不抢你自己屏幕焦点的瞬间；以及 v0.3.0 的导航抽屉。
 
-[![闪应用工坊、离线运行的生成小应用、可搜索的 36 语言选择器。](docs/media/v030/showcase-workbench-miniapps.png)](docs/media/v030/showcase-workbench-miniapps.png)
+[![闪应用工坊、离线运行的生成小应用、可搜索的 36 语言选择器。](https://solnext.app/media/v030/showcase-workbench-miniapps.png)](docs/media/v030/showcase-workbench-miniapps.png)
 
 **一句话做出来的。** 闪应用工坊；一个完全断网也能运行的小应用；以及支持完整从右向左排版的 36 语言搜索选择器。
 
@@ -191,13 +191,13 @@ Build 1104 的 ARM64 APK 都内置 `codex-go-source`，安装或升级后会同�
 <summary>展开六大优势总览</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/v030/sol-next-v030-advantages-dark.png">
-  <img src="docs/media/v030/sol-next-v030-advantages-light.png" width="100%" alt="codex go v0.3.0 六项核心日常生产力优势">
+  <source media="(prefers-color-scheme: dark)" srcset="https://solnext.app/media/v030/sol-next-v030-advantages-dark.png">
+  <img src="https://solnext.app/media/v030/sol-next-v030-advantages-light.png" width="100%" alt="codex go v0.3.0 六项核心日常生产力优势">
 </picture>
 
 </details>
 
-<a href="docs/media/v038/codex-go-compare-zh.png"><img src="docs/media/v038/codex-go-compare-zh.png" width="100%" alt="Build 1104 与单一服务商套壳、云手机 Agent、抢主屏机器人及桌面 DIY 的对比"></a>
+<a href="docs/media/v038/codex-go-compare-zh.png"><img src="https://solnext.app/media/v038/codex-go-compare-zh.png" width="100%" alt="Build 1104 与单一服务商套壳、云手机 Agent、抢主屏机器人及桌面 DIY 的对比"></a>
 
 </details>
 
@@ -450,7 +450,7 @@ cd codex-go
 </p>
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/384785"><img src="docs/media/readme/star-days-zh.svg" width="570" alt="单日新增 Star 前三名 · 2026 年 11 月 27 日至 12 月 25 日 · 11 月 29 日 +20 / 11 月 30 日 +14 / 12 月 1 日 +11"></a>
+  <a href="https://trendshift.io/repositories/384785"><img src="https://solnext.app/media/readme/star-days-zh.svg" width="570" alt="单日新增 Star 前三名 · 2026 年 11 月 27 日至 12 月 25 日 · 11 月 29 日 +20 / 11 月 30 日 +14 / 12 月 1 日 +11"></a>
 </p>
 
 [Trendshift 项目数据](https://trendshift.io/repositories/384785) · [GitHub Kotlin 日榜](https://github.com/trending/kotlin?since=daily) · [周榜](https://github.com/trending/kotlin?since=weekly) · [贡献者](https://github.com/chongyangzhang92-hub/codex-go/graphs/contributors)

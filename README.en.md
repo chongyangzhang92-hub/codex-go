@@ -2,11 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md) · [26 languages](docs/README.md#guides-in-26-languages)
 
-<h1><img src="docs/media/codex-go.png" width="46" align="middle" alt="codex go"> codex go</h1>
+<h1><img src="https://solnext.app/media/codex-go.png" width="46" align="middle" alt="codex go"> codex go</h1>
 
 **Let Codex use your Android apps while you keep using your phone.**<br>Run Codex CLI and virtual screens right on your phone.
 
-<a href="https://dl.solnext.app/fast/?lang=en"><img src="docs/media/readme/download-en.svg" alt="Download Android ARM64"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="docs/media/readme/star-en.svg" alt="Star codex go on GitHub"></a><br>
+<a href="https://dl.solnext.app/fast/?lang=en"><img src="https://solnext.app/media/readme/download-en.svg" alt="Download Android ARM64"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://solnext.app/media/readme/star-en.svg" alt="Star codex go on GitHub"></a><br>
 <sub>[Build 1104](#release) · Android 10–17 · No root · [All platforms](#platforms)</sub>
 
 <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/releases"><img src="https://img.shields.io/github/downloads/chongyangzhang92-hub/codex-go/total?style=flat-square&color=2563eb" alt="GitHub release downloads"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/forks"><img src="https://img.shields.io/github/forks/chongyangzhang92-hub/codex-go?style=flat-square&color=7c3aed" alt="GitHub forks"></a> <a href="https://trendshift.io/repositories/384785"><img src="https://img.shields.io/badge/Trendshift-trends-3f51b5?style=flat-square" alt="View Trendshift activity"></a>
@@ -19,10 +19,10 @@
 <a name="live-demos"></a>
 
 <p align="center">
-  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="docs/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="Ask a Taobao seller why a used GPU is listed as new"></picture></a>
-  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="docs/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="Calculate tax on an RTX 5090 and send a counteroffer"></picture></a>
-  <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-codex-skydive-global-reel-poster.png"><img src="docs/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="24%" alt="Tour Codex CLI and the Skydive virtual screen"></picture></a>
-  <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png"><img src="docs/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="18%" alt="Open Douyin by voice with DeepSeek Flash in 5.7 seconds"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="Ask a Taobao seller why a used GPU is listed as new"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="Calculate tax on an RTX 5090 and send a counteroffer"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-poster.png"><img src="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="24%" alt="Tour Codex CLI and the Skydive virtual screen"></picture></a>
+  <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png"><img src="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="18%" alt="Open Douyin by voice with DeepSeek Flash in 5.7 seconds"></picture></a>
 </p>
 
 <p align="center">
@@ -51,14 +51,14 @@
 ## Build 1104 on Android
 
 <p align="center">
-  <a href="docs/media/v038/codex-go-1104-overview-en.png"><img src="docs/media/v038/codex-go-1104-overview-en.png" width="100%" alt="Build 1104 Android interface overview with the Codex chat home, phone tools sidebar, model settings and Codex CLI terminal"></a>
+  <a href="docs/media/v038/codex-go-1104-overview-en.png"><img src="https://solnext.app/media/v038/codex-go-1104-overview-en.png" width="100%" alt="Build 1104 Android interface overview with the Codex chat home, phone tools sidebar, model settings and Codex CLI terminal"></a>
   <br><sub>Current release · Codex chat · phone tools · models and sign-in · CLI terminal</sub>
 </p>
 
 <p align="center">
-  <a href="docs/media/v038/codex-go-self-compile-120hz.jpg"><img src="docs/media/v038/codex-go-self-compile-120hz.jpg" width="26%" alt="Build on device"></a>
-  <a href="docs/media/v038/codex-go-dot-muse-handheld.jpg"><img src="docs/media/v038/codex-go-dot-muse-handheld.jpg" width="43%" alt="Dot on Android"></a>
-  <a href="docs/media/v038/codex-go-latency-tps-benchmark.jpg"><img src="docs/media/v038/codex-go-latency-tps-benchmark.jpg" width="25%" alt="Earlier speed test"></a><br>
+  <a href="docs/media/v038/codex-go-self-compile-120hz.jpg"><img src="https://solnext.app/media/v038/codex-go-self-compile-120hz.jpg" width="26%" alt="Build on device"></a>
+  <a href="docs/media/v038/codex-go-dot-muse-handheld.jpg"><img src="https://solnext.app/media/v038/codex-go-dot-muse-handheld.jpg" width="43%" alt="Dot on Android"></a>
+  <a href="docs/media/v038/codex-go-latency-tps-benchmark.jpg"><img src="https://solnext.app/media/v038/codex-go-latency-tps-benchmark.jpg" width="25%" alt="Earlier speed test"></a><br>
   <sub>Build on device &nbsp; · &nbsp; Dot on Android &nbsp; · &nbsp; Earlier speed test</sub>
 </p>
 
@@ -66,11 +66,11 @@
 <summary>See all five screens at full resolution</summary>
 
 <p align="center">
-  <a href="docs/media/v038/codex-go-1104-home-en.png"><img src="docs/media/v038/codex-go-1104-home-en.png" width="31%" alt="Build 1104 Codex chat home"></a>
-  <a href="docs/media/v038/codex-go-1104-sidebar-en.png"><img src="docs/media/v038/codex-go-1104-sidebar-en.png" width="31%" alt="Build 1104 sidebar and phone tools"></a>
-  <a href="docs/media/v038/codex-go-1104-models-en.png"><img src="docs/media/v038/codex-go-1104-models-en.png" width="31%" alt="Build 1104 model settings and official ChatGPT sign-in"></a>
-  <a href="docs/media/v038/codex-go-1104-permissions-en.png"><img src="docs/media/v038/codex-go-1104-permissions-en.png" width="31%" alt="Build 1104 permissions and wireless debugging settings"></a>
-  <a href="docs/media/v038/codex-go-1104-terminal.png"><img src="docs/media/v038/codex-go-1104-terminal.png" width="31%" alt="Build 1104 Codex CLI terminal"></a>
+  <a href="docs/media/v038/codex-go-1104-home-en.png"><img src="https://solnext.app/media/v038/codex-go-1104-home-en.png" width="31%" alt="Build 1104 Codex chat home"></a>
+  <a href="docs/media/v038/codex-go-1104-sidebar-en.png"><img src="https://solnext.app/media/v038/codex-go-1104-sidebar-en.png" width="31%" alt="Build 1104 sidebar and phone tools"></a>
+  <a href="docs/media/v038/codex-go-1104-models-en.png"><img src="https://solnext.app/media/v038/codex-go-1104-models-en.png" width="31%" alt="Build 1104 model settings and official ChatGPT sign-in"></a>
+  <a href="docs/media/v038/codex-go-1104-permissions-en.png"><img src="https://solnext.app/media/v038/codex-go-1104-permissions-en.png" width="31%" alt="Build 1104 permissions and wireless debugging settings"></a>
+  <a href="docs/media/v038/codex-go-1104-terminal.png"><img src="https://solnext.app/media/v038/codex-go-1104-terminal.png" width="31%" alt="Build 1104 Codex CLI terminal"></a>
 </p>
 
 </details>
@@ -83,22 +83,22 @@
 Tap the first six previews for phone recordings. The last two open as GIFs.
 
 <p align="center">
-  <a href="https://solnext.app/media/v030/demo-v030-taobao.mp4"><img src="docs/media/v030/demo-v030-taobao-preview.gif" width="28%" alt="Compare GPUs on Taobao · v0.3.0"></a>
-  <a href="https://solnext.app/media/v030/demo-v030-multiscreen.mp4"><img src="docs/media/v030/demo-v030-multiscreen-preview.gif" width="28%" alt="Run two virtual screens · v0.3.0"></a>
-  <a href="https://solnext.app/media/v030/demo-v030-douyin.mp4"><img src="docs/media/v030/demo-v030-douyin-preview.gif" width="28%" alt="Search and play on Douyin · v0.3.0"></a><br>
+  <a href="https://solnext.app/media/v030/demo-v030-taobao.mp4"><img src="https://solnext.app/media/v030/demo-v030-taobao-preview.gif" width="28%" alt="Compare GPUs on Taobao · v0.3.0"></a>
+  <a href="https://solnext.app/media/v030/demo-v030-multiscreen.mp4"><img src="https://solnext.app/media/v030/demo-v030-multiscreen-preview.gif" width="28%" alt="Run two virtual screens · v0.3.0"></a>
+  <a href="https://solnext.app/media/v030/demo-v030-douyin.mp4"><img src="https://solnext.app/media/v030/demo-v030-douyin-preview.gif" width="28%" alt="Search and play on Douyin · v0.3.0"></a><br>
   <sub>GPU prices · Two screens · Douyin search (v0.3.0)</sub>
 </p>
 
 <p align="center">
-  <a href="https://solnext.app/media/v031/demo-v031-asktao-quests.mp4"><img src="docs/media/v031/demo-v031-asktao-quests-preview.gif" width="28%" alt="AskTao by voice · v0.3.1"></a>
-  <a href="https://solnext.app/media/v030/demo-v030-asktao.mp4"><img src="docs/media/v030/demo-v030-asktao-preview.gif" width="28%" alt="AskTao in picture-in-picture · v0.3.0"></a>
-  <a href="https://solnext.app/media/demo/sol-next-demo.mp4"><img src="docs/media/demo/sol-next-demo-preview.gif" width="28%" alt="Draft a Taobao offer · v0.1.0-beta"></a><br>
+  <a href="https://solnext.app/media/v031/demo-v031-asktao-quests.mp4"><img src="https://solnext.app/media/v031/demo-v031-asktao-quests-preview.gif" width="28%" alt="AskTao by voice · v0.3.1"></a>
+  <a href="https://solnext.app/media/v030/demo-v030-asktao.mp4"><img src="https://solnext.app/media/v030/demo-v030-asktao-preview.gif" width="28%" alt="AskTao in picture-in-picture · v0.3.0"></a>
+  <a href="https://solnext.app/media/demo/sol-next-demo.mp4"><img src="https://solnext.app/media/demo/sol-next-demo-preview.gif" width="28%" alt="Draft a Taobao offer · v0.1.0-beta"></a><br>
   <sub>AskTao by voice (v0.3.1) · Picture in picture (v0.3.0) · Draft an offer (v0.1.0-beta)</sub>
 </p>
 
 <p align="center">
-  <a href="docs/media/v030/demo-v030-walkthrough.gif"><img src="docs/media/v030/demo-v030-walkthrough.gif" width="28%" alt="Android 17 screenshots · v0.3.0"></a>
-  <a href="docs/media/sol-next-hero-demo.gif"><img src="docs/media/sol-next-hero-demo.gif" width="53%" alt="Early product overview · Sol Next 8.0.1 · Build 801"></a><br>
+  <a href="docs/media/v030/demo-v030-walkthrough.gif"><img src="https://solnext.app/media/v030/demo-v030-walkthrough.gif" width="28%" alt="Android 17 screenshots · v0.3.0"></a>
+  <a href="docs/media/sol-next-hero-demo.gif"><img src="https://solnext.app/media/sol-next-hero-demo.gif" width="53%" alt="Early product overview · Sol Next 8.0.1 · Build 801"></a><br>
   <sub>Android 17 walkthrough (v0.3.0) · Sol Next 8.0.1 (Build 801)</sub>
 </p>
 
@@ -108,15 +108,15 @@ Tap the first six previews for phone recordings. The last two open as GIFs.
 
 Real Android 17 captures, exactly as they appear on the device.
 
-[![Android 17: 60 FPS landscape game in picture-in-picture, portrait game with virtual joystick, and automatic detection of an uncatalogued game.](docs/media/v030/showcase-game-multiscreen.png)](docs/media/v030/showcase-game-multiscreen.png)
+[![Android 17: 60 FPS landscape game in picture-in-picture, portrait game with virtual joystick, and automatic detection of an uncatalogued game.](https://solnext.app/media/v030/showcase-game-multiscreen.png)](docs/media/v030/showcase-game-multiscreen.png)
 
 **Playing, three ways.** A 60 FPS landscape game enlarged in picture-in-picture with a 5.6-second, four-step replay above it; a portrait game with joystick and skills under your thumbs; and a game the system had never seen before, recognised from its canvas alone and rotated to fit.
 
-[![Android 17: the wall of four virtual screens, live Settings control inside one screen, and the v0.3.0 navigation drawer.](docs/media/v030/showcase-vscreen-connectors.png)](docs/media/v030/showcase-vscreen-connectors.png)
+[![Android 17: the wall of four virtual screens, live Settings control inside one screen, and the v0.3.0 navigation drawer.](https://solnext.app/media/v030/showcase-vscreen-connectors.png)](docs/media/v030/showcase-vscreen-connectors.png)
 
 **Four phones, one pocket.** The multi-screen wall with four isolated displays working at once; a virtual-screen Settings panel opened in picture-in-picture without stealing focus from your own screen; and the v0.3.0 navigation drawer.
 
-[![Flash Mini-App Studio, a generated mini-app running offline, and the searchable 36-language picker.](docs/media/v030/showcase-workbench-miniapps.png)](docs/media/v030/showcase-workbench-miniapps.png)
+[![Flash Mini-App Studio, a generated mini-app running offline, and the searchable 36-language picker.](https://solnext.app/media/v030/showcase-workbench-miniapps.png)](docs/media/v030/showcase-workbench-miniapps.png)
 
 **Made in a sentence.** The Flash Mini-App Studio; a generated app running offline with no network at all; and the searchable 36-language picker with full right-to-left support.
 
@@ -191,13 +191,13 @@ The Build 1104 ARM64 APK bundles `codex-go-source` and syncs it to the local wor
 <summary>See the six-pillar advantage board</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/v030/sol-next-v030-advantages-en-dark.png">
-  <img src="docs/media/v030/sol-next-v030-advantages-en-light.png" width="100%" alt="Six core daily-driver advantages of codex go v0.3.0">
+  <source media="(prefers-color-scheme: dark)" srcset="https://solnext.app/media/v030/sol-next-v030-advantages-en-dark.png">
+  <img src="https://solnext.app/media/v030/sol-next-v030-advantages-en-light.png" width="100%" alt="Six core daily-driver advantages of codex go v0.3.0">
 </picture>
 
 </details>
 
-<a href="docs/media/v038/codex-go-compare-en.png"><img src="docs/media/v038/codex-go-compare-en.png" width="100%" alt="Build 1104 comparison with single-vendor wrappers, cloud-phone agents, screen-hijack bots and desktop or Termux DIY"></a>
+<a href="docs/media/v038/codex-go-compare-en.png"><img src="https://solnext.app/media/v038/codex-go-compare-en.png" width="100%" alt="Build 1104 comparison with single-vendor wrappers, cloud-phone agents, screen-hijack bots and desktop or Termux DIY"></a>
 
 </details>
 
@@ -452,7 +452,7 @@ If codex go saves you time, select **Star** at the top of [the repository](https
 </p>
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/384785"><img src="docs/media/readme/star-days-en.svg" width="570" alt="Top days for new stars · 27 Nov – 25 Dec 2026 · Nov 29 +20 / Nov 30 +14 / Dec 1 +11"></a>
+  <a href="https://trendshift.io/repositories/384785"><img src="https://solnext.app/media/readme/star-days-en.svg" width="570" alt="Top days for new stars · 27 Nov – 25 Dec 2026 · Nov 29 +20 / Nov 30 +14 / Dec 1 +11"></a>
 </p>
 
 [Trendshift activity](https://trendshift.io/repositories/384785) · [GitHub Kotlin daily](https://github.com/trending/kotlin?since=daily) · [Weekly](https://github.com/trending/kotlin?since=weekly) · [Contributors](https://github.com/chongyangzhang92-hub/codex-go/graphs/contributors)

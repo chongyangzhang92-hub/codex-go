@@ -203,6 +203,20 @@
   "sloganZh": "手机本机运行 Codex CLI，虚拟屏执行应用任务。",
   "subjectOf": [
     {
+      "@type": "Article",
+      "@id": "https://solnext.app/compare/dsh-go/zh/#article",
+      "name": "DSH Go 和 codex go 怎么选？安卓后台屏与 Codex CLI 对比",
+      "url": "https://solnext.app/compare/dsh-go/zh/",
+      "inLanguage": "zh-Hans"
+    },
+    {
+      "@type": "Article",
+      "@id": "https://solnext.app/compare/dsh-go/en/#article",
+      "name": "DSH Go vs codex go on Android | Background screens and Codex CLI",
+      "url": "https://solnext.app/compare/dsh-go/en/",
+      "inLanguage": "en"
+    },
+    {
       "@type": "VideoObject",
       "name": "Zero-ChatGPT Mobile Skydive · DeepSeek V4.1 Flash (1214)",
       "description": "Built for everyone: real-time Skydive-grade voice & background virtual-screen control on Android without requiring an official ChatGPT login, demonstrated live on DeepSeek V4.1 Flash (1214).",

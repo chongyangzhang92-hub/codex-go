@@ -15,12 +15,13 @@
 
 # codex go
 
-### Talk to Codex and run tasks on virtual screens on Android
+### Native Codex CLI + Isolated Background Virtual Screen on Android
 
-*Run Codex CLI on your phone, switch to the desktop layout to review a project, or share a screen with Skydive.*
+*No PC · No Cloud Phone · No Root · Active local helper keeps the virtual screen running off-Wi-Fi on 4G/5G (Android 12+ auto-pair)*
 
 <p>
   <a href="https://dl.solnext.app/fast/?lang=en"><img src="https://img.shields.io/badge/⚡_Download_Android_APK-Build_1104_(ARM64)-111827?style=for-the-badge" alt="Download Android APK Build 1104"></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go"><img src="https://img.shields.io/badge/🔄_Open_in_Obtainium-Add_GitHub_Source-16a34a?style=for-the-badge" alt="Open in Obtainium"></a>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/badge/★_Star_on_GitHub-Support_Open_Source-f59e0b?style=for-the-badge" alt="Star on GitHub"></a>
   <a href="https://solnext.app/demo.html"><img src="https://img.shields.io/badge/▶_Watch_Real--Phone_Demos-5.7s_Uncut-2563eb?style=for-the-badge" alt="Watch Real-Phone Demos"></a>
   <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><img src="https://img.shields.io/badge/💬_Join_X_User_Group-@sqr5u4-0f172a?style=for-the-badge" alt="Join X User Group"></a>
@@ -28,15 +29,58 @@
 
 <p>
   <a href="https://github.com/chongyangzhang92-hub/codex-go/stargazers"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a>
-  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/latest"><img src="https://img.shields.io/badge/Release-v0.3.8_Build_1104-16a34a?style=flat-square" alt="Latest Release"></a>
+  <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104"><img src="https://img.shields.io/badge/Release-v0.3.8_Build_1104-16a34a?style=flat-square" alt="Latest Release v0.3.8 Build 1104"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563eb?style=flat-square" alt="Apache-2.0"></a>
   <img src="https://img.shields.io/badge/Android_10--17-No_Root_·_No_PC-0d9488?style=flat-square" alt="Android 10-17 No Root">
+  <img src="https://img.shields.io/badge/67_Live_Locales-Foldable_UI_·_34.2_MiB_Delta-6366f1?style=flat-square" alt="67 Live Locales Foldable UI Delta OTA">
   <a href="#platforms"><img src="https://img.shields.io/badge/iOS_(.ipa)_%26_HarmonyOS-Available-64748b?style=flat-square" alt="iOS and HarmonyOS"></a>
 </p>
 
-<sub>Built for everyone · Android Build 1104 source on GitHub · <a href="#platforms">iOS (.ipa) & HarmonyOS Guide</a> (virtual-screen tasks are Android 10–17 only) · <a href="https://solnext.app/media/codex-go-press.pdf">Press kit (8 languages)</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19">Discussions</a></sub>
+<sub>Built for everyone · Android Build 1104 source on GitHub · <a href="#compare">Compare vs Alternatives</a> · <a href="#platforms">iOS (.ipa) & HarmonyOS Guide</a> (virtual-screen tasks are Android 10–17 only) · <a href="https://solnext.app/media/codex-go-press.pdf">Press kit (8 languages)</a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19">Discussions</a></sub>
 
 </div>
+
+> [!IMPORTANT]
+> **🎉 Dec 25–27 FREE UNLIMITED Event — Built-in Hosted Frontier Models for Eligible Signed-In Accounts (Zero API Key Needed)**
+> From **Dec 25–27**, built-in hosted frontier models are offered **FREE & UNLIMITED** server-side **for eligible signed-in accounts** — install the Build 1104 APK, sign in, and start with **zero API key required**. After the event, **new signed-in accounts** still receive **built-in starter trial quota** out of the box before adding personal API keys or official OAuth logins.
+
+### Quick Start: Install APK or Clone Source
+
+- **Install Android APK (ARM64 · Build 1104)**: **[⚡ Fast Download](https://dl.solnext.app/fast/?lang=en)** · **[📦 GitHub Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104)** · **[🔄 Open in Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go)** · **[🌐 solnext.app](https://solnext.app/)**
+
+```bash
+git clone https://github.com/chongyangzhang92-hub/codex-go.git
+cd codex-go
+```
+
+### Why `codex go` (Build 1104)?
+
+- **Native ARM64 Codex CLI (`v0.181.0-alpha.15`) + Isolated Background Virtual Screen in One APK**: Runs 100% locally on Android 10–17 (Apache-2.0 open source) — no PC, no cloud phone, no Root. Your main screen stays completely free while tasks run in background virtual displays.
+- **Non-Root Wireless Auto-Pairing (Android 12+) → Off-Wi-Fi Local Helper Continuity**: After wireless pairing and starting the local helper (**Android 12+** auto-pair; Android 10–11 uses an existing pairing or initial USB setup), the virtual screen continues running while the local helper remains active, even when Wi-Fi is turned off on 4G/5G.
+- **16 Provider Profiles (incl. Direct Official ChatGPT OAuth → Native Skydive) + Full BYOK**: Configure 16 provider profiles — including **direct official ChatGPT OAuth powering native Skydive** — alongside a full CCSwitch-class BYOK model workbench, full upstream reasoning-effort controls, and smart single-model sharing across tasks.
+- **67 Live Locales + Foldable UI + Binary Delta OTA (`from 34.2 MiB`)**: Instant reloadless switching across 67 locales (auto-following system locale), folded/unfolded layout adaptation for foldable phones, and direct binary delta OTA updates from 12 previous builds (`1103..1085`, starting at `34.2 MiB` for `1103 → 1104`, saving `94.0%`).
+
+<p align="center">
+  <a href="docs/media/v038/codex-go-1104-overview-en.png"><img src="docs/media/v038/codex-go-1104-overview-en.png" width="100%" alt="codex go v0.3.8 Build 1104 Android interface overview: Codex Chat Home, Sidebar &amp; Phone Tools, Models &amp; ChatGPT OAuth, and Codex CLI Terminal"></a>
+  <br><sub>Build 1104 Android screens · Chat Home · Sidebar &amp; Phone Tools · Models &amp; ChatGPT OAuth · Codex CLI Terminal. After pairing, the virtual screen can keep running on mobile data while the local helper is active. Wireless debugging itself may disconnect.</sub>
+</p>
+
+<a name="compare"></a>
+
+### How `codex go` Compares Against Alternatives
+
+<p align="center">
+  <a href="docs/media/v038/codex-go-compare-en.png"><img src="docs/media/v038/codex-go-compare-en.png" width="100%" alt="codex go Build 1104 comparison against Single-Vendor Wrappers, Cloud-Phone Agents, Screen-Hijack Bots, and Desktop / Termux DIY — Dec 25–27 unlimited built-in hosted frontier models for eligible signed-in accounts plus starter trial quota for new signed-in accounts"></a>
+</p>
+
+| Dimension | `codex go (Build 1104)` | Single-Vendor Wrappers | Cloud-Phone Agents | Screen-Hijack Bots | Desktop / Termux DIY |
+| --- | --- | --- | --- | --- | --- |
+| **Execution** | **100% on-device Android 10–17 · Native ARM64 Codex CLI (`v0.181.0-alpha.15`) + GUI** | Cloud-tethered or locked to one vendor ecosystem | Remote cloud VM (monthly rental + latency) | Runs on Display 0 (hijacks your main screen) | Tied to PC/laptop or hours of manual DIY setup |
+| **Virtual Screen** | **Built-in background virtual display — main screen stays free** | No background Android virtual display | Remote stream only; re-login risks app bans | Blocks you from using your phone while running | Terminal only; no native Android app automation |
+| **Models & Login** | **16 provider profiles (direct official ChatGPT OAuth → native Skydive) + full CCSwitch-class BYOK, reasoning effort & smart single-model sharing** | Locked to a single paid ChatGPT / vendor account | Closed model stack; limited customization | Few providers; weak reasoning controls | Manual config files; no unified mobile studio |
+| **Off-Wi-Fi Use** | **Android 12+ non-root auto-pair (Android 10–11 uses existing/USB pairing); once started, the active local helper keeps the virtual screen running off-Wi-Fi on 4G / 5G** | No local device-control runtime | Constant video stream drains mobile data | Local accessibility only; fragile across OEMs | ADB / SSH drops on network transitions |
+| **Global UX & OTA** | **67 live locales (auto-follows system) · Foldable UI · binary delta OTA from `34.2 MiB` (`1103 → 1104`, 12 builds)** | Limited localization & mobile polish | Heavy web-stream UI lag on mobile networks | Basic floating widgets; full APK re-downloads | Raw terminal UX; manual upgrades |
+| **Free Trial Quota** | **Dec 25–27 FREE UNLIMITED built-in hosted frontier models for eligible signed-in accounts + built-in starter trial quota for new signed-in accounts** | Paid subscription or API key required upfront | Monthly cloud rental + token billing | Paid plans or bring your own API key | Must configure paid API keys before first run |
 
 ---
 
@@ -57,7 +101,7 @@
 
 ### Android Build 1104
 
-- **Build 1104 fixes**: resolves the Build 1103 OTA update loop by reading the installed package’s true `PackageManager` version code in the updater and version UI, adds permanent BuildConfig-fingerprint cache invalidation to Gradle builds and an automated DEX bytecode versionCode release gate, and preserves all Build 1103 UI & localization fixes (composer model-name/reasoning-effort layout, foldable expanded/folded permission controls, live reloadless 67-language switching across all 67 locales, and the centered Chat Home off-Wi-Fi wireless debugging tip) with direct incremental deltas from 12 previous builds (Build 1103–1085).
+- **Build 1104 fixes**: resolves the Build 1103 OTA update loop by reading the installed package’s true `PackageManager` version code in the updater and version UI, adds permanent BuildConfig-fingerprint cache invalidation to Gradle builds and an automated DEX bytecode versionCode release gate, and preserves all Build 1103 UI & localization fixes (composer model-name/reasoning-effort layout, foldable expanded/folded permission controls, live reloadless switching across all 67 locales, and the centered Chat Home off-Wi-Fi wireless debugging tip) with direct incremental deltas from 12 previous builds (Build 1103–1085).
 - In a regular chat, tap **Talk with Codex** beside the message box to start speaking. If Android asks for microphone access, allow it to continue. Tap the same button again to end the voice chat. Choose **Skydive live screen** to share your screen.
 - **Root assistant** replaces System tools with an end-to-end rooting workbench: live hardware/bootloader/GKI KMI detection, in-app Magisk/KernelSU/APatch installation, on-device `payload.bin`/Pixel/Samsung `.tar.md5` (`.lz4`) boot image extraction, USB-OTG Fastboot flashing, verified PC flash & stock-restore scripts, and root verification.
 - **Command panel** opens directly into an interactive **Codex CLI Terminal** supporting multi-turn Codex CLI chat, inline `!shell` commands, and `/sh` full Bash PTY mode.
@@ -148,7 +192,7 @@ Use your account or configure your own provider with CC Switch. Available credit
 
 | Platform | Virtual-Screen Tasks | What to Download | How to Install |
 | --- | --- | --- | --- |
-| **Android 10–17 (ARM64)** | ✅ Full Skydive engine (1–4 screens) | [`Sol-Next-v0.3.8-build.1104-arm64.apk`](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk) ([Fast](https://dl.solnext.app/fast/) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk)) | Install over your existing copy. In-app updates from Build 1102 use about `15.2 MiB` (saving 97.4%). Direct incremental deltas cover 11 builds (`1102..1085`); earlier builds may require the full APK. |
+| **Android 10–17 (ARM64)** | ✅ Full Skydive engine (1–4 screens) | [`Sol-Next-v0.3.8-build.1104-arm64.apk`](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk) ([Fast](https://dl.solnext.app/fast/) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk) · [Open in Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go)) | Install over your existing copy. In-app binary delta updates from Build 1103 use about `34.2 MiB` (saving 94.0%). Direct incremental deltas cover 12 builds (`1103..1085`); earlier builds may require the full APK. |
 | **iOS (iPhone / iPad · iOS 17+)** | ❌ Not supported (`暂不支持虚拟屏任务`) | [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) ([GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/CodexGo-v0.3.8-build.1085-iOS.ipa)) · Source: [`ios/`](ios/) | Sideload `.ipa` via **AltStore / SideStore / Sideloadly / TrollStore**, or build [`ios/`](ios/) in Xcode 16+. Details below & in [`ios/README.md`](ios/README.md). |
 | **HarmonyOS 2.x / 3.x / 4.x** | ❌ Not supported (`暂不支持虚拟屏任务`) | [`Sol-Next-v0.3.8-build.1104-arm64.apk`](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk) ([Fast](https://dl.solnext.app/fast/) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk)) | Download the ARM64 `.apk` and tap to install directly (allow external install in Pure Mode if prompted). |
 | **HarmonyOS NEXT (5.0+ · API 12+)** | ❌ Not supported (`暂不支持虚拟屏任务`) | Native ArkTS source [`harmonyos/`](harmonyos/) (or ARM64 `.apk` via Huawei **EasyAbroad / 卓易通**) | Open [`harmonyos/`](harmonyos/) in **DevEco Studio 5.0+** → Automatic Signing → Run/Build `.hap`; or open the ARM64 `.apk` via **EasyAbroad / 卓易通**. Details below & in [`harmonyos/README.md`](harmonyos/README.md). |
@@ -244,28 +288,16 @@ After a verified top-up, use **Credit & offers → API access** to connect a com
 
 codex go publishes codex go independently. The project is unaffiliated with OpenAI.
 
-**[Fast ARM64 download](https://dl.solnext.app/fast/)** · **[Direct ARM64](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk)** · **[GitHub ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk)** · **[iOS ARM64 `.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa)** · **[HarmonyOS NEXT (`harmonyos/`)](harmonyos/README.md)** · **[Universal APK (legacy Build 1059, manual)](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)** · **[v0.3.8 · Build 1104](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104)** · **[Obtainium · ARM64](https://solnext.app/obtainium/codex-go.json)** · **[Interactive website](https://solnext.app/)** · **[Creator page](https://solnext.app/creator.html)** · **[Global press kit](https://solnext.app/press.html)**
+**[Fast ARM64 download](https://dl.solnext.app/fast/)** · **[Direct ARM64](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk)** · **[GitHub ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk)** · **[Open in Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go)** · **[iOS ARM64 `.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa)** · **[HarmonyOS NEXT (`harmonyos/`)](harmonyos/README.md)** · **[Universal APK (legacy Build 1059, manual)](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)** · **[v0.3.8 · Build 1104](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.8-build.1104)** · **[Obtainium JSON](https://solnext.app/obtainium/codex-go.json)** · **[Interactive website](https://solnext.app/)** · **[Creator page](https://solnext.app/creator.html)** · **[Global press kit](https://solnext.app/press.html)**
 
 <p align="center">
-  <a href="docs/media/codex-go-1066-en.png"><img src="docs/media/codex-go-1066-en.png" width="28%" alt="Build 1066 · Sign in"></a>
-  <br><sub>Build 1066 · Sign-in screen</sub>
+  <a href="docs/media/v038/codex-go-1104-home-en.png"><img src="docs/media/v038/codex-go-1104-home-en.png" width="19%" alt="Build 1104 · Codex Chat Home"></a>
+  <a href="docs/media/v038/codex-go-1104-sidebar-en.png"><img src="docs/media/v038/codex-go-1104-sidebar-en.png" width="19%" alt="Build 1104 · Sidebar &amp; Phone Tools"></a>
+  <a href="docs/media/v038/codex-go-1104-models-en.png"><img src="docs/media/v038/codex-go-1104-models-en.png" width="19%" alt="Build 1104 · Models &amp; ChatGPT OAuth"></a>
+  <a href="docs/media/v038/codex-go-1104-permissions-en.png"><img src="docs/media/v038/codex-go-1104-permissions-en.png" width="19%" alt="Build 1104 · Permissions &amp; Wireless"></a>
+  <a href="docs/media/v038/codex-go-1104-terminal.png"><img src="docs/media/v038/codex-go-1104-terminal.png" width="19%" alt="Build 1104 · Codex CLI Terminal"></a>
+  <br><sub>Build 1104 Android screens · Chat Home · Sidebar &amp; Phone Tools · Models &amp; ChatGPT OAuth · Permissions &amp; Wireless · Codex CLI Terminal. After pairing, keep the local helper running to use the virtual screen on mobile data.</sub>
 </p>
-
-<details>
-<summary>Archived interface previews from 0.3.5 and 0.3.0</summary>
-
-<p align="center"><img src="docs/media/v035/home.png" width="29%" alt="codex go · home"> <img src="docs/media/v035/night.png" width="29%" alt="codex go · night"> <img src="docs/media/v035/workspace.png" width="29%" alt="codex go · workspace"></p>
-
-<p align="center"><sub>Earlier codex go 0.3.5 views on an Android emulator. Search tools, pin chats and group conversations by project.</sub></p>
-
-<a href="https://solnext.app/">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/v030/hero-v030-dark.png">
-  <img src="docs/media/v030/hero-v030-light.png" width="100%" alt="codex go v0.3.0 — four private 1080p virtual phones running on Android 10–17">
-</picture>
-</a>
-
-</details>
 
 <sub>Android 10–17 · Official domain `solnext.app` · [Watch the demo](#live-demos) · [Compare workflows](#why-codex-go) · [Games and tasks](#capabilities) · [Screenshots](#screenshots) · [Compute grants](#grants) · [Checksums](SHA256SUMS.txt) · [Mac mirroring](#mac-mirror) · [User guide](docs/guides/v037-en.md)</sub>
 
@@ -317,9 +349,9 @@ Choose **圈搜** (Circle search) in a photo preview or hold **截屏** (Screens
 
 With `/circle`, the phone extracts clues locally. Once you confirm the crop, codex go can search with text keywords, give a text-only model the extracted evidence or send the crop to a vision model. Ask for “local only” to keep the lookup on the phone. A colour match alone cannot establish a species.
 
-<p align="center"><a href="docs/media/v036/circle.png"><img src="docs/media/v036/circle.png" width="29%" alt="Pick the tree on the right"></a> <a href="docs/media/v036/assist.png"><img src="docs/media/v036/assist.png" width="29%" alt="Personal assistant tools"></a> <a href="docs/media/v036/wall.png"><img src="docs/media/v036/wall.png" width="29%" alt="Individual results for four displays"></a></p>
+<p align="center"><a href="docs/media/v038/codex-go-1104-models-en.png"><img src="docs/media/v038/codex-go-1104-models-en.png" width="29%" alt="Build 1104 · Models &amp; ChatGPT OAuth"></a> <a href="docs/media/v038/codex-go-1104-permissions-en.png"><img src="docs/media/v038/codex-go-1104-permissions-en.png" width="29%" alt="Build 1104 · Permissions &amp; Wireless Debugging"></a> <a href="docs/media/v038/codex-go-1104-terminal.png"><img src="docs/media/v038/codex-go-1104-terminal.png" width="29%" alt="Build 1104 · Dark Mode Codex CLI Terminal"></a></p>
 
-<p align="center"><sub>Emulator views of a synthetic selection, the assistant and four tasks. The fourth task is marked unfinished.</sub></p>
+<p align="center"><sub>Build 1104 Android screens · Models &amp; ChatGPT OAuth, Permissions &amp; Wireless Debugging, and Dark Mode Codex CLI Terminal. Off Wi-Fi, virtual screens require an active local helper after pairing.</sub></p>
 
 Attach **one to six images** in a single message. Put order screenshots in sequence, crop them, cover personal details and draw arrows before asking codex go to compare model numbers, prices and dates.
 
@@ -443,7 +475,7 @@ Virtual screens run on your phone. If you connect a remote model, the provider m
 
 ## Compute grants, for the people who need them most
 
-**Dedicated compute grants are reserved for underprivileged children under 16, teachers, and students anywhere in the world.** Write in any language and tell Chongyang what you want to learn or teach: [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com).
+**Dedicated compute grants are reserved for underprivileged children under 16, teachers, and students anywhere in the world.** Write in any language and tell codex go what you want to learn or teach: [chongyangzhang92@gmail.com](mailto:chongyangzhang92@gmail.com).
 
 <a name="release"></a>
 
@@ -451,7 +483,7 @@ Virtual screens run on your phone. If you connect a remote model, the provider m
 
 | Platform & Build | Size / Format | Device | Download & Install Guide |
 | --- | --- | --- | --- |
-| **Android ARM64 · 1104** *(Full Virtual Screen)* | `.apk` | Most Android 10–17 phones & HarmonyOS 2/3/4 | [Fast download](https://dl.solnext.app/fast/) · [Direct](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk) |
+| **Android ARM64 · 1104** *(Full Virtual Screen)* | `.apk` | Most ARM64 phones running Android 10–17 | [Fast download](https://dl.solnext.app/fast/) · [Direct](https://dl.solnext.app/v0.3.8/Sol-Next-v0.3.8-build.1104-arm64.apk) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/Sol-Next-v0.3.8-build.1104-arm64.apk) · [Open in Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go) |
 | **iOS ARM64 · 1085** *(No virtual screen)* | 331 KiB (`.ipa` + SwiftUI source) | iPhone / iPad (iOS 17+) | [Direct `.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) · [GitHub `.ipa`](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.8-build.1104/CodexGo-v0.3.8-build.1085-iOS.ipa) · [Install guide (`ios/`)](ios/README.md) |
 | **HarmonyOS NEXT · 1085** *(No virtual screen)* | ArkTS Stage Model (API 12+) | HarmonyOS NEXT 5.0+ (or HarmonyOS 2/3/4 via ARM64 `.apk`) | [Source & `.hap` / EasyAbroad guide (`harmonyos/`)](harmonyos/README.md) |
 | **Android Universal · legacy Build 1059** | 779.7 MiB (`.apk`) | ARM64 and basic x86_64 support | [Manual download](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) |
@@ -497,7 +529,7 @@ Thank you to everyone helping build, test, and improve **codex go**! Every merge
 **Want to support `codex go` or get your avatar on this wall?**
 - **Give the repo a [☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** — it's the easiest way to help other Android & AI builders discover the project and keeps independent development moving fast.
 - **Join the community**: [**💬 Official X User Group**](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · Follow creator [**@sqr5u4**](https://x.com/sqr5u4) · Say hello in [Discussions #13](https://github.com/chongyangzhang92-hub/codex-go/discussions/13).
-- Pick up a [`good first issue`](https://github.com/chongyangzhang92-hub/codex-go/labels/good%20first%20issue) or [`help wanted`](https://github.com/chongyangzhang92-hub/codex-go/labels/help%20wanted) issue — OEM Android 10–17 virtual-display fixes, mobile game profiles, 36-language localization polishing (including RTL), Flash Mini-App templates, bug fixes, and docs PRs are warmly welcomed ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- Pick up a [`good first issue`](https://github.com/chongyangzhang92-hub/codex-go/labels/good%20first%20issue) or [`help wanted`](https://github.com/chongyangzhang92-hub/codex-go/labels/help%20wanted) issue — OEM Android 10–17 virtual-display fixes, mobile game profiles, 67-locale localization polishing (including RTL), Flash Mini-App templates, bug fixes, and docs PRs are warmly welcomed ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 <details>
 <summary>Archived release banner</summary>

@@ -175,6 +175,8 @@ Build 1107 的 ARM64 APK 内置 `codex-go-source`，安装或升级后会同步�
 <a name="why-sol-next"></a>
 <a name="why-codex-go"></a>
 
+[DSH Go 和 codex go 怎么选？](https://solnext.app/compare/dsh-go/zh/) 对照安卓后台屏的设置条件、电脑连接和手动接管方式，附双方原文与 [20 秒淘宝实录](https://solnext.app/watch/zh/)。
+
 <details>
 <summary>对比不同方案与跨应用工作方式</summary>
 

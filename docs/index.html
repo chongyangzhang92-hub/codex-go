@@ -550,6 +550,8 @@ dialog::backdrop{background:rgba(8,5,9,.5);backdrop-filter:blur(8px)}
 .email-row .btn{line-height:1.3}
 .ota-picks{grid-template-columns:minmax(0,max-content) minmax(0,1fr)}
 html[dir="rtl"] .cmp th[dir="ltr"],html[dir="rtl"] .cmp td [dir="ltr"]{direction:ltr;unicode-bidi:isolate;text-align:left}
+.guide-link{margin:0 0 1.3rem;font-size:1rem;font-weight:600;color:var(--accent);overflow-wrap:anywhere}
+.guide-link a{display:inline-block;padding-block:.6rem;text-decoration:underline;text-underline-offset:.22em}
 html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate}
 @media(max-width:900px){
   .hero .hero-copy>.pill{grid-row:1;justify-self:center;max-width:100%;white-space:normal;text-align:center}
@@ -1014,6 +1016,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       <p class="lede" data-i18n="s2Lede">Compare common setups. Permissions, cost and data sharing depend on the model, provider and apps you use.</p>
     </div>
     <div class="reveal">
+      <p class="guide-link"><a href="/compare/dsh-go/en/" hreflang="en" data-dsh-guide data-i18n="dshGuide">DSH Go vs codex go on Android · Setup and background screens</a></p>
       <div class="compare-chart-wrap">
         <button class="wide compare-chart" id="compareChartBtn" type="button" data-full="media/v038/codex-go-compare-en.png" data-title="codex go Build 1104 — Comparison">
           <img id="compareChartImg" src="media/v038/codex-go-compare-en.png" width="1600" height="900" loading="lazy" alt="codex go Build 1104 comparison against Single-Vendor Wrappers, Cloud-Phone Agents, Screen-Hijack Bots, and Desktop / Termux DIY — Dec 25–27 unlimited built-in hosted frontier models for eligible signed-in accounts plus starter trial quota for new signed-in accounts">
@@ -1476,6 +1479,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Apple silicon · macOS 14+ · Source code and build script only ↗",
       title:"Codex CLI on Android and virtual screens | codex go",
       desc:"Run Codex CLI on Android and use apps on virtual screens while your main screen stays free. Watch real phone demos, get the ARM64 APK or explore the source.",
+      dshGuide:"DSH Go vs codex go on Android · Setup and background screens",
       watchDemo:"New or used?",
       clipLogin:"DeepSeek without ChatGPT login", clipCompile:"Build on Android · 120 Hz test", clipDot:"Dot cloud assistant", clipReel:"Two shops with subtitles", clipOffer:"RTX 5090 negotiation",
       skip:'Skip to content', navPillars:'Why Build 1107', navCompare:'Compare', navGames:'Games & Tasks', navDemos:"Watch demos", navPrivacy:'Privacy', navCreator:'Creator', navDownload:'Download', releaseNotesLink:'GitHub Release',
@@ -1633,6 +1637,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Apple 芯片 · macOS 14 及以上 · 仅提供源码和构建脚本 ↗",
       title:"安卓手机上的 Codex CLI 与后台虚拟屏 | codex go",
       desc:"在安卓手机上运行 Codex CLI，用后台虚拟屏操作应用，主屏继续使用。看淘宝显卡核价等实机演示，下载 ARM64 安装包或查看开源代码。",
+      dshGuide:"DSH Go 和 codex go 怎么选？对比安卓后台屏设置与接管方式",
       watchDemo:"全新还是拆机？",
       clipLogin:"免 ChatGPT 登录用 DeepSeek", clipCompile:"手机自编译与 120 Hz 实测", clipDot:"Dot 云电脑助理", clipReel:"淘宝双店中英字幕合集", clipOffer:"淘宝 5090 实时讲价",
       skip:'跳至正文', navPillars:'Build 1107 优势', navCompare:'竞品对比', navGames:'游戏与任务', navDemos:"演示视频", navPrivacy:'隐私政策', navCreator:'创作者', navDownload:'下载', releaseNotesLink:'GitHub 发布页',
@@ -1790,6 +1795,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Apple シリコン、macOS 14 以降。独立プレビュー版、Apple 未公証。ソース ↗",
       title:"Android で使う Codex CLI と仮想画面 | codex go",
       desc:"Android で Codex CLI を実行。仮想画面にアプリの操作を任せながら、スマホを使い続けられます。淘宝での実機デモ、ARM64 版 APK、ソースコードを公開しています。",
+      dshGuide:"DSH Go と codex go の比較（英語）",
       watchDemo:"新品？ 中古？",
       clipLogin:"ChatGPT ログイン不要の DeepSeek", clipCompile:"端末でビルド・120 Hz 計測", clipDot:"クラウドアシスタント Dot", clipReel:"2 店舗を字幕で比較", clipOffer:"RTX 5090 の価格交渉",
       skip:'本文へスキップ', navPillars:'Build 1107 の強み', navCompare:'比較', navGames:'ゲームと作業', navDemos:"デモ動画", navPrivacy:'プライバシー', navCreator:'開発者', navDownload:'ダウンロード', releaseNotesLink:'GitHub リリース',
@@ -1942,6 +1948,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Apple Silicon 및 macOS 14 이상 · 별도 체험판, Apple 공증 없음. 소스 ↗",
       title:"안드로이드용 Codex CLI와 가상 화면 | codex go",
       desc:"휴대폰에서 Codex CLI를 실행하고 가상 화면에 앱 조작을 맡겨 보세요. 타오바오 실기기 데모를 보고 ARM64 APK와 소스 코드를 확인하세요.",
+      dshGuide:"DSH Go와 codex go 비교 (영어)",
       watchDemo:"신품일까, 중고일까?",
       clipLogin:"ChatGPT 로그인 없이 DeepSeek 사용", clipCompile:"기기에서 빌드 · 120Hz 테스트", clipDot:"Dot 클라우드 비서", clipReel:"자막으로 보는 두 판매점", clipOffer:"RTX 5090 가격 협상",
       skip:'본문으로 건너뛰기', navPillars:'Build 1107 장점', navCompare:'비교', navGames:'게임 및 작업', navDemos:"데모 영상", navPrivacy:'개인정보', navCreator:'개발자', navDownload:'다운로드', releaseNotesLink:'GitHub 릴리스',
@@ -2094,6 +2101,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror لأجهزة Apple silicon بنظام macOS 14 أو أحدث. نسخة تجريبية مستقلة لم توثقها Apple. المصدر ↗",
       title:"شاشات افتراضية وأداة Codex CLI على أندرويد | codex go",
       desc:"شغّل Codex CLI على أندرويد واستخدم التطبيقات على شاشة افتراضية بينما تتابع استخدام هاتفك. شاهد العرض وحمّل تطبيق ARM64 أو تصفح الكود.",
+      dshGuide:"مقارنة بين DSH Go وcodex go على أندرويد (بالإنجليزية)",
       watchDemo:"جديدة أم مستعملة؟",
       clipLogin:"DeepSeek دون حساب ChatGPT", clipCompile:"البناء على الهاتف واختبار 120 هرتز", clipDot:"المساعد السحابي Dot", clipReel:"متجران مع ترجمة", clipOffer:"التفاوض على سعر RTX 5090",
       skip:'تخطي إلى المحتوى', navPillars:'مزايا Build 1107', navCompare:'المقارنة', navGames:'الألعاب والمهام', navDemos:"العروض", navPrivacy:'الخصوصية', navCreator:'المطوّر', navDownload:'التحميل', releaseNotesLink:'إصدار GitHub',
@@ -2246,6 +2254,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Apple silicon y macOS 14+ · Versión de prueba independiente sin notarización de Apple. Código ↗",
       title:"Codex CLI y pantallas virtuales en Android | codex go",
       desc:"Usa Codex CLI en Android y delega tareas en pantallas virtuales mientras sigues usando el móvil. Mira las demos, descarga el APK ARM64 o consulta el código.",
+      dshGuide:"DSH Go y codex go en Android (en inglés)",
       watchDemo:"¿Nueva o usada?",
       clipLogin:"DeepSeek sin cuenta de ChatGPT", clipCompile:"Compilación y prueba de 120 Hz", clipDot:"Asistente en la nube Dot", clipReel:"Dos tiendas con subtítulos", clipOffer:"Negociar una RTX 5090",
       skip:'Saltar al contenido', navPillars:'Ventajas Build 1107', navCompare:'Comparar', navGames:'Juegos y tareas', navDemos:"Ver demos", navPrivacy:'Privacidad', navCreator:'Creador', navDownload:'Descargar', releaseNotesLink:'Lanzamiento en GitHub',
@@ -2398,6 +2407,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Puce Apple et macOS 14+ · Aperçu indépendant sans notarisation Apple. Code source ↗",
       title:"Codex CLI et écrans virtuels sur Android | codex go",
       desc:"Lancez Codex CLI sur Android et confiez des tâches à un écran virtuel. Découvrez les démos sur téléphone, le fichier APK ARM64 et le code source.",
+      dshGuide:"DSH Go et codex go sur Android (en anglais)",
       watchDemo:"Neuve ou d’occasion ?",
       clipLogin:"DeepSeek sans compte ChatGPT", clipCompile:"Compilation et test à 120 Hz", clipDot:"Assistant cloud Dot", clipReel:"Deux boutiques, avec sous-titres", clipOffer:"Négocier une RTX 5090",
       skip:'Aller au contenu', navPillars:'Atouts Build 1107', navCompare:'Comparer', navGames:'Jeux et tâches', navDemos:"Démos", navPrivacy:'Confidentialité', navCreator:'Créateur', navDownload:'Télécharger', releaseNotesLink:'Version GitHub',
@@ -2550,6 +2560,7 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       macNote:"Android Mirror · Apple Silicon, macOS 14+ · Separate Testversion ohne Apple-Notarisierung. Quellcode ↗",
       title:"Codex CLI und virtuelle Displays für Android | codex go",
       desc:"Nutze Codex CLI auf Android und lass Apps auf virtuellen Displays laufen. Sieh dir die Handy-Demos an, lade die ARM64-APK herunter oder entdecke den Quellcode.",
+      dshGuide:"DSH Go und codex go im Vergleich (Englisch)",
       watchDemo:"Neu oder gebraucht?",
       clipLogin:"DeepSeek ohne ChatGPT-Login", clipCompile:"Lokal bauen und 120 Hz testen", clipDot:"Cloud-Assistent Dot", clipReel:"Zwei Shops mit Untertiteln", clipOffer:"Preis für RTX 5090 verhandeln",
       skip:'Zum Inhalt springen', navPillars:'Build 1107 Vorteile', navCompare:'Vergleich', navGames:'Spiele & Aufgaben', navDemos:"Demos", navPrivacy:'Datenschutz', navCreator:'Entwickler', navDownload:'Download', releaseNotesLink:'GitHub-Release',
@@ -2915,6 +2926,9 @@ html[dir="rtl"] .cmp-note #cmpNote[dir="ltr"]{direction:ltr;unicode-bidi:isolate
       url.searchParams.set('lang', lang);
       link.href = url.href;
     });
+    const guide = $('[data-dsh-guide]');
+    guide.href = lang === 'zh' ? '/compare/dsh-go/zh/' : '/compare/dsh-go/en/';
+    guide.hreflang = lang === 'zh' ? 'zh-Hans' : 'en';
     $$('[data-watch]').forEach(link => {
       link.href = '/watch/' + lang + '/';
       link.hreflang = lang === 'zh' ? 'zh-Hans' : meta.bcp;

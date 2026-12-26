@@ -175,6 +175,8 @@ The Build 1107 ARM64 APK bundles `codex-go-source` and syncs it to the local wor
 <a name="why-sol-next"></a>
 <a name="why-codex-go"></a>
 
+[DSH Go vs codex go on Android](https://solnext.app/compare/dsh-go/en/) compares remote coding, background display requirements and takeover controls. See both projects’ docs and a [20-second phone demo](https://solnext.app/watch/en/).
+
 <details>
 <summary>Compare approaches to cross-app tasks</summary>
 

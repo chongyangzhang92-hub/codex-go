@@ -19,7 +19,7 @@
 <a name="live-demos"></a>
 
 <p align="center">
-  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="淘宝商家说是拆机卡，codex go 追问标题为何写全新"></picture></a>
+  <a href="https://solnext.app/watch/zh/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="淘宝商家说是拆机卡，codex go 追问标题为何写全新"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="核算 RTX 5090 含税价格并向卖家还价"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-poster.png"><img src="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="24%" alt="Codex CLI 与 Skydive 虚拟屏中英文实录"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png"><img src="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="18%" alt="使用 DeepSeek Flash 语音打开抖音，实录 5.7 秒"></picture></a>
@@ -31,7 +31,7 @@
 
 **标题写着“全新”，卖家却说是拆机卡。** 看 codex go 怎样在淘宝追问 RTX 5090 的成色和保修，再算含税价、跟商家还价。
 
-**[看全部 10 段录像](https://solnext.app/demo.html)** · 录像来自早期版本，下方是 Build 1104 实机界面。
+**[看 20 秒实录 · 九语字幕](https://solnext.app/watch/zh/)** · [分享素材](docs/GLOBAL_LAUNCH.md) · **[看全部 10 段录像](https://solnext.app/demo.html)** · 录像来自早期版本，下方是 Build 1104 实机界面。
 
 <details>
 <summary>视频下载与发布版本</summary>

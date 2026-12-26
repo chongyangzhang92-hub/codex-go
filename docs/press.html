@@ -6,26 +6,26 @@
   <title>codex go · Android press kit</title>
 <link rel="icon" type="image/png" href="/media/codex-go.png">
 <link rel="apple-touch-icon" href="/media/codex-go.png">
-  <meta name="description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by codex go, with no affiliation with OpenAI.">
+  <meta name="description" content="Find original Android recordings, screenshots and ready-to-share captions for codex go. Watch a Taobao listing check with subtitles in nine languages.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbf7f3">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181218">
   <link rel="canonical" href="https://solnext.app/press.html">
 <meta property="og:type" content="website">
   <meta property="og:site_name" content="codex go">
   <meta property="og:title" content="codex go · Android press kit">
-  <meta property="og:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by codex go, with no affiliation with OpenAI.">
+  <meta property="og:description" content="Find original Android recordings, screenshots and ready-to-share captions for codex go. Watch a Taobao listing check with subtitles in nine languages.">
   <meta property="og:url" content="https://solnext.app/press.html">
-  <meta property="og:image" content="https://solnext.app/media/codex-go.png">
-<meta property="og:image:width" content="1024">
-<meta property="og:image:height" content="1024">
-  <meta property="og:video" content="https://solnext.app/media/v030/demo-v030-taobao.mp4">
+  <meta property="og:image" content="https://solnext.app/watch/en/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+  <meta property="og:video" content="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4">
   <meta property="og:video:type" content="video/mp4">
-  <meta property="og:video:width" content="540">
-  <meta property="og:video:height" content="1260">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:video:width" content="1080">
+  <meta property="og:video:height" content="1916">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="codex go · Global Press Kit">
-  <meta name="twitter:description" content="codex go runs Codex CLI + Skydive-class virtual screens on Android and includes Dot, a full ChatGPT Dot / Muse-style proactive companion running on a cloud computer (BYOK). Published independently by codex go, with no affiliation with OpenAI.">
-  <meta name="twitter:image" content="https://solnext.app/media/codex-go.png">
+  <meta name="twitter:description" content="Find original Android recordings, screenshots and ready-to-share captions for codex go. Watch a Taobao listing check with subtitles in nine languages.">
+  <meta name="twitter:image" content="https://solnext.app/watch/en/share.jpg">
   <script>
     (() => {
       let theme = new URLSearchParams(location.search).get('theme');
@@ -382,7 +382,9 @@
       <h1 id="mastTitle"><span data-zh="把 Codex 搬进手机，并加入虚拟屏任务能力">Codex on your phone. App tasks on virtual screens.</span></h1>
       <p class="lede"><span data-zh="Codex CLI 在安卓手机本机运行。codex go 独立发行，与 OpenAI 无隶属关系。从早期的淘宝比价录像看起。三个报价中，一个包含整台电脑。看右下角的小窗，可以对照商品页面和汇总结果。">Codex CLI runs directly on Android. Published independently by codex go. No affiliation with OpenAI. Watch the earlier Taobao comparison. One price includes an entire computer. Keep an eye on the store in the corner as the results come in.</span></p>
       <div class="action-row">
-        <a class="btn primary" href="media/v030/demo-v030-taobao.mp4" id="watchFirst"><span data-zh="看淘宝比价 · 28 秒">Watch Taobao · 28s</span></a>
+        <a class="btn primary" id="watchCase" href="/watch/en/"><span data-zh="看 20 秒淘宝实录 · 九语字幕">Watch the 20s demo in 9 languages</span></a>
+        <a class="btn" href="media/v030/demo-v030-taobao.mp4" id="watchFirst"><span data-zh="看淘宝比价 · 28 秒">Watch Taobao · 28s</span></a>
+        <a class="btn" href="https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/GLOBAL_LAUNCH.md"><span data-zh="视频与宣传文案">Clips and captions</span></a>
         <a class="btn" href="try.html?src=press"><span data-zh="复制一个任务试试">Try a task</span></a>
         <a class="btn" href="#download"><span data-zh="下载 0.3.8">Get 0.3.8</span></a>
         <a class="btn" href="#assets"><span data-zh="媒体素材">Press assets</span></a>
@@ -1086,6 +1088,7 @@ codex go आपके Android फ़ोन पर Codex CLI चलाता ह�
     function setLanguage(value) {
       const chinese = value === 'zh' || value === 'zh-CN';
       root.lang = chinese ? 'zh-CN' : 'en';
+      document.getElementById('watchCase').href = chinese ? '/watch/zh/' : '/watch/en/';
       document.getElementById('modelPricingLink').href = '/model-pricing.html?lang=' + (chinese ? 'zh' : 'en');
       translations.forEach(([node, english]) => { node.textContent = chinese ? node.dataset.zh : english; });
       namedControls.forEach(([node, english]) => { node.setAttribute('aria-label', chinese ? node.dataset.zhLabel : english); });

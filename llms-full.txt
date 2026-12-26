@@ -1,5 +1,7 @@
 # codex go (Android · iOS · HarmonyOS) · v0.3.8 · Build 1107
 
+[Android demo with captions in nine languages](https://solnext.app/watch/en/) · [淘宝实录与分段字幕](https://solnext.app/watch/zh/) · [All ten recordings](https://solnext.app/demo.html)
+
 codex go runs Codex CLI + virtual-screen phone automation on Android 10–17, and now also ships native iOS (SwiftUI, prebuilt ARM64 .ipa) and HarmonyOS (HarmonyOS 2/3/4 via ARM64 APK; HarmonyOS NEXT 5.0+ native ArkTS in `harmonyos/`) editions. **Important: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`).** Use your account or configure your own provider with CC Switch. Available credit and rate limits depend on the provider and account. The phone gateway limits concurrent work to keep controls responsive. Published independently by codex go, with no affiliation with OpenAI.
 
 codex go 把 Codex 搬进手机，现已覆盖 Android 10–17（完整后台虚拟屏任务）、原生 iOS（SwiftUI · 预编译 `.ipa`）与鸿蒙版（鸿蒙 2/3/4 直接装 ARM64 APK；纯血鸿蒙 NEXT 5.0+ 见 `harmonyos/` 原生 ArkTS 源码或卓易通安装）。**注意：iOS 和鸿蒙版本暂不支持虚拟屏任务。** 可使用账号服务或通过 CC Switch 配置自己的模型。额度和速率限制以服务商及账号为准。手机网关会限制同时处理的请求数，为交互保留资源。由 codex go 独立发行，与 OpenAI 无隶属关系。

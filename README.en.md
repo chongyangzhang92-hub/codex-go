@@ -19,7 +19,7 @@
 <a name="live-demos"></a>
 
 <p align="center">
-  <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="Ask a Taobao seller why a used GPU is listed as new"></picture></a>
+  <a href="https://solnext.app/watch/en/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="Ask a Taobao seller whether the RTX 5090 is new or used"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="Calculate tax on an RTX 5090 and send a counteroffer"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-poster.png"><img src="https://solnext.app/media/v038/demo-v038-codex-skydive-global-reel-preview.gif" width="24%" alt="Tour Codex CLI and the Skydive virtual screen"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-poster.png"><img src="https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash-preview.gif" width="18%" alt="Open Douyin by voice with DeepSeek Flash in 5.7 seconds"></picture></a>
@@ -31,7 +31,7 @@
 
 **The listing says “new.” The seller says “used.”** Watch codex go check an RTX 5090 listing on Taobao, ask about the warranty and negotiate a price including tax.
 
-**[Watch all 10 videos](https://solnext.app/demo.html)** · These clips show earlier releases. See Build 1104 below.
+**[20-second demo in 9 languages](https://solnext.app/watch/en/)** · [Creator kit](docs/GLOBAL_LAUNCH.md) · **[Watch all 10 videos](https://solnext.app/demo.html)** · These clips show earlier releases. See Build 1104 below.
 
 <details>
 <summary>Download the videos and check release builds</summary>
@@ -52,7 +52,7 @@
 
 <p align="center">
   <a href="docs/media/v038/codex-go-1104-overview-en.png"><img src="https://solnext.app/media/v038/codex-go-1104-overview-en.png" width="100%" alt="Build 1104 Android interface overview with the Codex chat home, phone tools sidebar, model settings and Codex CLI terminal"></a>
-  <br><sub>Current release · Codex chat · phone tools · models and sign-in · CLI terminal</sub>
+  <br><sub>Build 1104 · Codex chat · phone tools · models and sign-in · CLI terminal</sub>
 </p>
 
 <p align="center">

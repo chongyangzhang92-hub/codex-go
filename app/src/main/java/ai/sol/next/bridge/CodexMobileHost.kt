@@ -71,6 +71,9 @@ internal object CodexMobileHost {
             pb.environment().apply {
                 clear()
                 putAll(session.env)
+                // The embedded runtime can fall back to UTC even when the WebView
+                // uses local time. Set the device zone before Bun initializes ICU.
+                put("TZ", java.util.TimeZone.getDefault().id)
                 put("CODEX_CLI_PATH", File(app.termuxEnv.binDir,"codex").absolutePath)
                 put("SOL_WEB_PARENT", android.os.Process.myPid().toString())
                 put("SOL_WEB_ARGS", JSONArray(session.args).toString())

@@ -85,25 +85,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-// Reuse the strip including its tail on a partial last row group, matching
-// historical Bitmap.getPixels signatures for all display dimensions.
-private inline fun sharedStripSignature(width: Int, height: Int, read: (IntArray, Int, Int) -> Unit): Long {
-    val strip = IntArray(width * 16)
-    var signature = (width.toLong() shl 32) or height.toLong()
-    for (y in 0 until height step 16) {
-        read(strip, y, minOf(16, height - y))
-        signature = signature * 1_000_003L + strip.contentHashCode()
-    }
-    return signature
-}
-
-internal fun sharedArgbSignature(pixels: IntArray, width: Int, height: Int): Long {
-    require(width > 0 && height > 0 && width.toLong() * height == pixels.size.toLong())
-    return sharedStripSignature(width, height) { strip, y, rows ->
-        pixels.copyInto(strip, 0, y * width, (y + rows) * width)
-    }
-}
-
 /** One live shared-screen observation. Node bounds and actions use [width] x [height] pixels. */
 internal data class SharedScreen(
     val nodes: String,

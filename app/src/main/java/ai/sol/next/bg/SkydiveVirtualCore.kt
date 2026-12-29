@@ -104,7 +104,18 @@ class SkydiveVirtualCore(
         val focused: Boolean,
         val isPassword: Boolean,
         val isWebView: Boolean,
+        val enabled: Boolean = true,
     )
+
+    internal data class TextTap(val item: UiItem, val observation: NocaObservationLedger.Observation) {
+        fun matches(screen: ScreenRead, latestId: String?, window: String, now: Long): Boolean =
+            latestId == observation.stateId && observation.displayId > 0 && screen.displayId == observation.displayId &&
+                observation.pkg.isNotBlank() && screen.pkg == observation.pkg && window == observation.windowSig &&
+                screen.width == observation.width && screen.height == observation.height &&
+                screen.structureSig == observation.structureSig &&
+                now - observation.capturedAtMs in 0L..ai.sol.next.os.GroundedClickSafety.SNAPSHOT_FRESH_WINDOW_MS &&
+                exactTextTap(screen.items, item.label)?.copy(id = item.id) == item
+    }
 
     internal data class ScreenRead(
         val displayId: Int,
@@ -463,7 +474,8 @@ class SkydiveVirtualCore(
             // Refresh live element map between batch steps when the next step references an element ID
             if (!isLast) {
                 val nextObj = stepsArr[idx + 1] as? JsonObject
-                if (nextObj != null && (nextObj.intOrNull("element") != null || nextObj.str("op") == "find")) {
+                if (nextObj != null && (nextObj.intOrNull("element") != null || nextObj.str("op") == "find" ||
+                        (nextObj.str("op") == "tap" && "text" in nextObj))) {
                     enrichWithOcrIfNeeded(vd, readScreenTree(vd))
                 }
             }
@@ -539,6 +551,7 @@ class SkydiveVirtualCore(
                 forceVisualOnNoChange = true, allowImage = allowImage)
             return if (training.completed) reply else reply.copy(ok = false)
         }
+        var textTap: TextTap? = null
         if (op in SkydiveScreenGuard.guardedOps) {
             // This runs for each individual operation, including intermediate do_steps.
             // Never execute the requested action against a screen first discovered by recovery.
@@ -573,6 +586,16 @@ class SkydiveVirtualCore(
                     return ToolResult(false, "SCREEN_UNVERIFIED: $op was not sent. $hint Do not guess or use system capture.\n${fresh.formattedTree}", img)
                 }
             } else screenGuard.invalidate(displayId)
+            if (op == "tap" && "text" in args) {
+                if (args.keys.any { it in TEXT_TAP_CONFLICTS }) return ToolResult(false, TEXT_TAP_RETRY)
+                val item = exactTextTap(cached.orEmpty(), args.str("text")) ?: return ToolResult(false, TEXT_TAP_RETRY)
+                val obs = lastObsByDisplay[displayId] ?: return ToolResult(false, TEXT_TAP_RETRY)
+                val pin = TextTap(item, obs)
+                if (!pin.matches(live, obs.stateId, quickWindowSig(displayId), SystemClock.uptimeMillis())) {
+                    return ToolResult(false, TEXT_TAP_RETRY)
+                }
+                textTap = pin
+            }
             if (!canAct()) return ToolResult(false, "STALE_SCREEN: display unavailable")
         }
         if (op == "scroll" || op == "swipe" || op == "path_drag" || op == "pinch" || op == "press") {
@@ -664,9 +687,10 @@ class SkydiveVirtualCore(
                 val isLong = op == "long_press"
                 val isDouble = op == "double_tap"
                 val durMs = (args.intOrNull("duration_ms")?.toLong() ?: 750L).coerceIn(450L, 3_000L)
-                val elemId = args.intOrNull("element") ?: args.intOrNull("id")
+                val elemId = textTap?.item?.id ?: args.intOrNull("element") ?: args.intOrNull("id")
                 val expectedPkg = args.str("expected_pkg")
                 val expectedStateId = args.str("expected_state").ifEmpty { args.str("state_id") }
+                    .ifEmpty { textTap?.observation?.stateId.orEmpty() }
                 val zoomId = args.str("zoom_id")
                 val zoomMapping = if (zoomId.isNotEmpty()) {
                     zoomsById[zoomId]
@@ -693,7 +717,7 @@ class SkydiveVirtualCore(
                 val livePkg = vd.topPackage().trim()
                 val liveWindow = quickWindowSig(displayId)
                 val cachedList = lastItemsByDisplay[displayId].orEmpty()
-                val targetItem = if (elemId != null) {
+                val targetItem = textTap?.item ?: if (elemId != null) {
                     cachedList.firstOrNull { it.id == elemId }
                         ?: readScreenTree(vd).items.firstOrNull { it.id == elemId }
                         ?: return ToolResult(false, "元素 [$elemId] 不在当前虚拟屏中，请先 read_screen 获取最新编号。")
@@ -745,6 +769,7 @@ class SkydiveVirtualCore(
                     policy = app.settings.currentSensitivePolicy(),
                 )
                 if (sensitiveDecision != null && sensitiveDecision.requiresConfirmation) {
+                    if (textTap != null) return ToolResult(false, TEXT_TAP_RETRY)
                     val approved = confirmSensitive?.invoke(
                         sensitiveDecision.title,
                         "虚拟屏 #$displayId · ${sensitiveDecision.detail} · 目标：$tapLabel",
@@ -770,9 +795,14 @@ class SkydiveVirtualCore(
                 )
                 val (_, tapBeforeGrid) = vd.captureLumaBaseline()
                 val outcome = performVerifiedTap(vd, nx, ny, isLong, if (isDouble) 2 else 1, tapLabel,
-                    longPressMs = durMs, confirmed = sensitiveDecision?.requiresConfirmation == true, canAct = ::canAct)
+                    longPressMs = durMs, confirmed = sensitiveDecision?.requiresConfirmation == true,
+                    textTap = textTap, canAct = ::canAct)
                 restoreDisplay0FocusAfterSkydiveOp(displayId)
                 val dispatched = !outcome.changed && outcome.mode == "tap_dispatched"
+                if (textTap != null && !outcome.changed && !dispatched) {
+                    app.vscreenPool.updateSkydiveSlotProgress(slotId, "文字点击未核实", status = "idle")
+                    return ToolResult(false, "${outcome.mode}: $TEXT_TAP_RETRY")
+                }
                 val statusTag = if (outcome.changed) "CHANGED" else "no_ui_change"
                 app.vscreenPool.updateSkydiveSlotProgress(slotId, "已$actionZh $tapLabel ($statusTag)", status = "idle")
                 val verb = when {
@@ -1326,6 +1356,7 @@ class SkydiveVirtualCore(
         label: String = "点击",
         longPressMs: Long = 750L,
         confirmed: Boolean = false,
+        textTap: TextTap? = null,
         canAct: () -> Boolean,
     ): SkydiveActionOutcome {
         val id = vd.displayId
@@ -1337,6 +1368,10 @@ class SkydiveVirtualCore(
         val px = ((nx / 999.0) * (before.width - 1)).roundToInt()
         val py = ((ny / 999.0) * (before.height - 1)).roundToInt()
         val hits = before.items.filter { px in it.leftPx until it.rightPx && py in it.topPx until it.bottomPx }
+        if (textTap != null && (!textTap.matches(before, lastObsByDisplay[id]?.stateId, window, SystemClock.uptimeMillis()) ||
+                hits.singleOrNull { it.clickable }?.copy(id = textTap.item.id) != textTap.item)) {
+            return SkydiveActionOutcome(false, "stale_text_target")
+        }
         val target = hits.minByOrNull { (it.rightPx - it.leftPx).toLong() * (it.bottomPx - it.topPx) }
         val targetLabel = target?.label?.ifBlank { target.hint }?.ifBlank { label } ?: label
         val policy = app.settings.currentSensitivePolicy()
@@ -1351,7 +1386,7 @@ class SkydiveVirtualCore(
         if (hits.any { it.isPassword } || sensitive.any { !confirmed || it != label }) {
             return SkydiveActionOutcome(false, "protected_target")
         }
-        val repeatable = hits.isNotEmpty() && !confirmed && sensitive.isEmpty() &&
+        val repeatable = textTap == null && hits.isNotEmpty() && !confirmed && sensitive.isEmpty() &&
             SkydiveActionPolicy.allowsReplay(label, false, false, longPress, clicks) && hits.all {
                 SkydiveActionPolicy.allowsReplay(it.label.ifBlank { it.hint }, it.checkable, it.isPassword)
             }
@@ -2142,6 +2177,7 @@ class SkydiveVirtualCore(
                                         nr = nr,
                                         nb = nb,
                                         clickable = node.isClickable,
+                                        enabled = node.isEnabled,
                                         editable = node.isEditable,
                                         checkable = node.isCheckable,
                                         checked = node.isChecked,
@@ -2648,6 +2684,22 @@ class SkydiveVirtualCore(
         private const val MAX_WALK_NODES = 700
         private const val MAX_RAW_ITEMS = 240
         private const val MAX_ITEMS = 160
+        private const val TEXT_TAP_RETRY = "TEXT_TARGET_UNVERIFIED: 文字点击只支持唯一、安全且未变化的可点击标签。请先 read_screen 核实结果，再按需使用最新 element，不要猜坐标或重复点击。"
+        private val TEXT_TAP_CONFLICTS = setOf("element", "id", "nx", "ny", "x", "y", "zx", "zy", "zoom_id", "frame_code")
+
+        internal fun exactTextTap(items: List<UiItem>, text: String): UiItem? {
+            val query = text.trim()
+            if (query.length !in 1..95 || items.size >= MAX_ITEMS) return null
+            val item = items.singleOrNull { it.label.trim().equals(query, ignoreCase = true) } ?: return null
+            if (!item.clickable || !item.enabled || item.editable || item.scrollable || item.isWebView ||
+                item.role == "ocr" || item.label.length >= 96 || item.rightPx - item.leftPx < 6 ||
+                item.bottomPx - item.topPx < 6 || item.nx !in item.nl..item.nr || item.ny !in item.nt..item.nb ||
+                !SkydiveActionPolicy.allowsReplay(query, item.checkable, item.isPassword) ||
+                !SkydiveActionPolicy.allowsReplay(item.hint + " " + item.resId, false, false)) return null
+            if (items.any { it !== item && item.nx in it.nl..it.nr && item.ny in it.nt..it.nb &&
+                    (it.clickable || it.isPassword || it.editable || it.checkable || it.label.isNotBlank()) }) return null
+            return item
+        }
         private const val MAX_BATCH_STEPS = 12
         private const val APP_INDEX_TTL_MS = 60_000L
         private const val MAX_RETAINED_OBSERVATIONS = 24
@@ -3401,7 +3453,7 @@ class SkydiveVirtualCore(
             })
             put("text", kotlinx.serialization.json.buildJsonObject {
                 put("type", JsonPrimitive("string"))
-                put("description", JsonPrimitive("Text for type_text or wait_for"))
+                put("description", JsonPrimitive("Text for type_text or wait_for. For tap after read_screen, use the exact unique visible clickable label (Stopwatch or 秒表) without element or coordinates. If uncertain, refresh and use element."))
             })
             put("gone", kotlinx.serialization.json.buildJsonObject {
                 put("type", JsonPrimitive("string"))

@@ -63,6 +63,54 @@ class SkydiveVirtualCorePolishTest {
     )
 
     @Test
+    fun textTapUsesWholeUniqueEnglishOrChineseLabelsAndClickableWrappers() {
+        val items = SkydiveVirtualCore.compactAndSortItems(listOf(
+            uiItem(1, clickable = true),
+            uiItem(2, label = "Stopwatch", nl = 120, nr = 180),
+            uiItem(3, label = "秒表", nl = 500, nr = 630, clickable = true),
+        ))
+        assertEquals(items.first(), SkydiveVirtualCore.exactTextTap(items, " stopwatch "))
+        assertEquals(items.last(), SkydiveVirtualCore.exactTextTap(items, "秒表"))
+        for (text in listOf("Stop", "秒", "", " ", "Stopwatch!", "计时")) {
+            assertNull(SkydiveVirtualCore.exactTextTap(items, text))
+        }
+        assertTrue(SkydiveVirtualCore.mcpSchema().toString().contains("Stopwatch"))
+    }
+
+    @Test
+    fun textTapRejectsAmbiguityUnsafeTargetsOrMissingNativeEvidence() {
+        val item = uiItem(1, label = "Stopwatch", clickable = true)
+        val other = uiItem(2, label = "STOPWATCH", nl = 500, nr = 620, clickable = true)
+        assertNull(SkydiveVirtualCore.exactTextTap(listOf(item, other), item.label))
+        assertNull(SkydiveVirtualCore.exactTextTap(listOf(item, item.copy(id = 2, label = "删除")), item.label))
+        for (bad in listOf(
+            item.copy(label = "支付"), item.copy(label = "Delete"), item.copy(resId = "confirm_order"),
+            item.copy(isPassword = true), item.copy(enabled = false), item.copy(role = "ocr"),
+            item.copy(isWebView = true), item.copy(checkable = true), item.copy(editable = true),
+            item.copy(clickable = false), item.copy(rightPx = item.leftPx + 1), item.copy(label = "x".repeat(96)),
+        )) assertNull(bad.toString(), SkydiveVirtualCore.exactTextTap(listOf(bad), bad.label))
+    }
+
+    @Test
+    fun textTapRechecksIdentityAndObservationEvenWhenStructureIsUnchanged() {
+        val item = uiItem(1, label = "Stopwatch", clickable = true)
+        val obs = NocaObservationLedger.Observation("s8", 7, "clock", "win", "tree", 1L, null, 1000, 1000, 100L)
+        val pin = SkydiveVirtualCore.TextTap(item, obs)
+        val live = SkydiveVirtualCore.ScreenRead(7, "clock", 1000, 1000, listOf(item.copy(id = 2)),
+            hasWebView = false, sparse = false, formattedTree = "", structureSig = "tree")
+        assertTrue(pin.matches(live, "s8", "win", 200L))
+        assertFalse(pin.matches(live, "s9", "win", 200L))
+        assertFalse(pin.matches(live, "s8", "win2", 200L))
+        assertFalse(pin.matches(live, "s8", "win", 50000L))
+        for (bad in listOf(
+            live.copy(displayId = 8), live.copy(pkg = "other"), live.copy(width = 990),
+            live.copy(items = listOf(item.copy(label = "Timer"))),
+            live.copy(items = listOf(item.copy(resId = "other"))),
+            live.copy(items = listOf(item.copy(ny = item.ny + 1))),
+        )) assertFalse(pin.matches(bad, "s8", "win", 200L))
+    }
+
+    @Test
     fun compactAndSortItems_hoistsChildTextOntoClickableWrapperAndSortsInReadingOrder() {
         val raw = listOf(
             // Bottom bar tab (unlabeled clickable wrapper + child TextView)

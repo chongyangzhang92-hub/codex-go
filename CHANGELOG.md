@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1116) — 2026-12-29
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116)
+
+- 【新增】桌面布局支持从侧栏搜索对话、操作和项目文件，手机工具可使用手机麦克风和跨应用文件拖拽。
+- 【优化】统一使用 Codex，保留手机布局和桌面布局，精简顶部操作区，改善竖屏输入、虚拟屏画面更新、操作反馈和接管后的恢复体验。
+- 【修复】修复部分文件和技能引用导致的闪退、停止按钮失效、附件重复、草稿错位，以及部分模型回复中断的问题。
+
+- [Added] In desktop layout, search chats, actions and project files from the sidebar. Phone tools support microphone access and dragging files to other apps.
+- [Improved] Both phone and desktop layouts now open directly in Codex. A simpler title bar, smoother portrait typing, faster virtual screen updates and clearer feedback when returning control.
+- [Fixed] Resolved crashes with some file and skill references, unresponsive Stop buttons, duplicate attachments, misplaced drafts and interrupted replies from some models.
+
 ## v0.3.9 (Build 1114) — 2026-12-29
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1114)

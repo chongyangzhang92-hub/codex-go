@@ -526,6 +526,7 @@ class SolEmbeddedAgentRuntime(
                         nativeThinking = (wire == SolProviderGateway.PROTO_ANTHROPIC || wire == SolProviderGateway.PROTO_GEMINI) &&
                             SolWebModelCatalog.isNativeThinkingModel(route.model),
                         modelMetadata = configuredList.firstOrNull { it.isPrimary }?.modelMetadata,
+                        interactive = files == null,
                         readAsset = readCatalogAsset,
                     )
                     catalogFile = single.file
@@ -3044,7 +3045,7 @@ class SolEmbeddedAgentRuntime(
             if (toolCalls.isNotEmpty() && signedThinkingBlocks.isNotEmpty()) {
                 replay.rememberAnthropicThinking(toolCalls.map { it.callId }, signedThinkingBlocks)
             }
-            return translatedSse(textParts.joinToString(""), restoreNamespaces(toolCalls, responsesReq), obj)
+            return translatedSse(textParts.joinToString(""), restoreNamespaces(toolCalls, responsesReq), obj, request = responsesReq)
         }
     }
 
@@ -4525,7 +4526,13 @@ class SolEmbeddedAgentRuntime(
                                 "application/json", bytes)
                             return true
                         }
-                        val type = response.header("Content-Type") ?: "text/event-stream; charset=utf-8"
+                        val declared = response.header("Content-Type")
+                        val type = when {
+                            declared == null -> "text/event-stream; charset=utf-8"
+                            declared.substringBefore(';').trim().equals("text/event-stream", true) -> declared
+                            MobileStreamWire.isEventStream(response) -> "text/event-stream; charset=utf-8"
+                            else -> declared
+                        }
                         val mediaType = type.substringBefore(';').trim()
                         if (mediaType.equals("text/html", true)) {
                             committed = true
@@ -4757,9 +4764,16 @@ class SolEmbeddedAgentRuntime(
                 official = official,
                 androidComputerUse = androidComputerUse,
             ))
-            val configured = if (official != null || modelCatalog == null) settings else {
+            // Only this process has a desktop client attached to handle user-input events.
+            // Never persist these overrides or include them in the pinned screen worker.
+            val desktop = settings + listOf(
+                "-c", "tools.update_plan.enabled=true",
+                "-c", "features.default_mode_request_user_input=true",
+                "-c", "features.send_message_to_user_async=true",
+            )
+            val configured = if (official != null || modelCatalog == null) desktop else {
                 require(modelCatalog.isAbsolute && modelCatalog.isFile)
-                settings + listOf("-c", "model_catalog_json=\"${escapeToml(modelCatalog.absolutePath)}\"")
+                desktop + listOf("-c", "model_catalog_json=\"${escapeToml(modelCatalog.absolutePath)}\"")
             }
             if (marketplace == null) return configured
             require(marketplace.isAbsolute && marketplace.parentFile != null)
@@ -6315,6 +6329,9 @@ class SolEmbeddedAgentRuntime(
                                 (it.group == "mcp__sol_bridge" && it.name == name) ||
                                     (it.group == null && it.name == "mcp__sol_bridge__$name")))
                     }
+                "request_user_input", "request_user_input_async", "send_message_to_user_async" ->
+                    catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }
+                        ?.takeIf { it.group == "message_user" && it.name == name }
                 "spawn_agent", "wait_agent", "send_input", "resume_agent", "close_agent",
                 "list_agents", "list_agent_models", "send_message", "followup_task", "interrupt_agent", "stop_agent" ->
                     catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }?.takeIf {
@@ -6647,7 +6664,7 @@ class SolEmbeddedAgentRuntime(
                     }
                 }
             }.orEmpty()
-            val result = translatedSse(text, restoreNamespaces(calls, request), chatResp, replay?.googleStudio == true)
+            val result = translatedSse(text, restoreNamespaces(calls, request), chatResp, replay?.googleStudio == true, request)
             replay?.remember(calls.map { it.callId }, msg?.get("reasoning_content"))
             signatures.forEach { (id, signature) -> replay?.rememberGeminiSignature(id, signature) }
             return result
@@ -6655,7 +6672,10 @@ class SolEmbeddedAgentRuntime(
 
         // Preserve provider-supplied cache counts when converting to the CLI Responses wire format.
         // Only the resulting turn.completed is metered, never both sides of the proxy.
-        internal fun translatedSse(text: String, calls: List<ParsedToolCall>, response: JsonObject, studio: Boolean = false): String {
+        internal fun translatedSse(
+            text: String, calls: List<ParsedToolCall>, response: JsonObject,
+            studio: Boolean = false, request: JsonObject? = null,
+        ): String {
             val gemini = response["usageMetadata"] as? JsonObject
             val usage = gemini ?: response["usage"] as? JsonObject
             fun count(key: String, from: JsonObject? = usage): Int? =
@@ -6679,10 +6699,10 @@ class SolEmbeddedAgentRuntime(
                 sum(count("candidatesTokenCount"),count("thoughtsTokenCount") ?: 0)
             } else count("completion_tokens") ?: count("output_tokens")
             if (input == null || output == null || input < 0 || output < 0 || input > Int.MAX_VALUE - output)
-                return buildResponsesSse(text, calls, 0, 0)
+                return buildResponsesSse(text, calls, 0, 0, request = request)
             val total = if (studio) count("total_tokens") else null
             val completion = if (total != null && total > input + output) total - input else output
-            return buildResponsesSse(text, calls, input, completion, hit?.takeIf { it <= input })
+            return buildResponsesSse(text, calls, input, completion, hit?.takeIf { it <= input }, request)
         }
 
         internal fun buildResponsesSse(
@@ -6691,12 +6711,13 @@ class SolEmbeddedAgentRuntime(
             inputTokens: Int,
             outputTokens: Int,
             cachedTokens: Int? = null,
+            request: JsonObject? = null,
         ): String {
             val respId = "resp_${UUID.randomUUID().toString().replace("-", "").take(16)}"
             val sb = StringBuilder()
             fun emit(event: String, payload: JsonObject) {
                 sb.append("event: ").append(event).append("\n")
-                sb.append("data: ").append(payload.toString()).append("\n\n")
+                sb.append("data: ").append(Json.encodeToString(JsonObject.serializer(), payload)).append("\n\n")
             }
 
             emit("response.created", buildJsonObject {
@@ -6710,6 +6731,7 @@ class SolEmbeddedAgentRuntime(
             var outIdx = 0
             val completedItems = mutableListOf<JsonObject>()
             if (assistantText.isNotBlank()) {
+                val phase = desktopReplyPhase(request, toolCalls.isNotEmpty())
                 val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                 emit("response.output_item.added", buildJsonObject {
                     put("type", "response.output_item.added")
@@ -6717,6 +6739,7 @@ class SolEmbeddedAgentRuntime(
                     put("item", buildJsonObject {
                         put("type", "message")
                         put("id", msgId)
+                        phase?.let { put("phase", it) }
                         put("role", "assistant")
                         put("status", "in_progress")
                         put("content", buildJsonArray {})
@@ -6739,6 +6762,7 @@ class SolEmbeddedAgentRuntime(
                 val doneMsg = buildJsonObject {
                     put("type", "message")
                     put("id", msgId)
+                    phase?.let { put("phase", it) }
                     put("role", "assistant")
                     put("status", "completed")
                     put("content", buildJsonArray {

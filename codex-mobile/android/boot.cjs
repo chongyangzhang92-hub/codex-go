@@ -443,9 +443,13 @@ function observeTurns(child) {
   // Split on LF at byte boundaries. Keep a bounded prefix and status tail per
   // child, even when an image or tool result spans thousands of chunks.
   const limit=64*1024;
-  let prefix=null, used=0, oversize=false, tail=null;
+  const turnMarker=Buffer.from('"turn/');
+  let prefix=null, used=0, oversize=false, keepTail=false, tail=null;
   function onData(chunk){
     const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
+    // A complete packet of item deltas needs no per-line slices or JSON work.
+    // Never skip a fragmented RPC, even if its method was in the last read.
+    if(!used && bytes.length<=limit && bytes[bytes.length-1]===10 && !bytes.includes(turnMarker))return;
     for(let pos=0;pos<bytes.length;){
       const lf=bytes.indexOf(10,pos);
       const end=lf===-1?bytes.length:lf;
@@ -458,8 +462,10 @@ function observeTurns(child) {
         if(count)bytes.copy(prefix,used,pos,pos+count);
         used+=count;
         if(count<end-pos){
+          // Once full the prefix cannot change until the next line.
+          if(!oversize)keepTail=!!screen && prefix.includes('"turn/completed"');
           oversize=true;
-          if(screen && prefix.includes('"turn/completed"')){
+          if(keepTail){
             const piece=bytes.subarray(Math.max(pos,end-1024),end);
             const before=tail??prefix.subarray(limit-1024);
             tail=Buffer.concat([before.subarray(piece.length),piece]);
@@ -469,7 +475,7 @@ function observeTurns(child) {
           inspect(prefix.subarray(0,used),oversize,tail);
           tail?.fill(0);tail=null;
           prefix.fill(0,0,used);
-          used=0;oversize=false;
+          used=0;oversize=false;keepTail=false;
         }
       }
       pos=end+1;
@@ -562,6 +568,29 @@ function signInApiServer(child) {
   Object.defineProperty(child, "stdout", {value:output,configurable:true});
   source.pipe(output);
 }
+// The static Linux CLI uses passwd + which("bash"), ignoring SHELL when
+// Android has no passwd entry. Honour the host's failed Bash probe before
+// the first command. Never retry a command or change the installed binaries.
+let shellDir;
+function useAndroidShell(childEnv) {
+  if (env.SHELL !== "/system/bin/sh" || !env.SOL_WEB_PARENT || !childEnv.PATH) return;
+  if (!shellDir) {
+    let dir;
+    try {
+      dir = fs.mkdtempSync(path.join(env.CODEX_WEB_USER_DATA, ".android-shell-"));
+      fs.symlinkSync(env.SHELL, path.join(dir, "bash"));
+      shellDir = dir;
+      process.once("exit", () => {
+        try { fs.unlinkSync(path.join(dir, "bash")); } catch {}
+        try { fs.rmdirSync(dir); } catch {}
+      });
+    } catch {
+      if (dir) { try { fs.rmdirSync(dir); } catch {} }
+      return;
+    }
+  }
+  childEnv.PATH = shellDir + path.delimiter + childEnv.PATH;
+}
 cp.spawn = function(file,argv,opts) {
   let observe=false, apiLogin=false;
   if(Array.isArray(argv) && argv.includes("app-server") && (file===cli || path.basename(file)==="codex")){
@@ -576,6 +605,7 @@ cp.spawn = function(file,argv,opts) {
     }
     const childEnv={...opts?.env,...process.env,SOL_RT_PROXY_TOKEN:bearer};
     delete childEnv.SOL_WEB_OPENAI_KEY;
+    useAndroidShell(childEnv);
     const workers=[opts?.env?.TOKIO_WORKER_THREADS,env.TOKIO_WORKER_THREADS]
       .find(value=>/^\d+$/.test(value) && Number.isSafeInteger(+value) && +value>0);
     childEnv.TOKIO_WORKER_THREADS=workers ?? appServerWorkers();

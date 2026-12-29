@@ -112,6 +112,29 @@ test("split and oversized completed notifications use a bounded prefix only",()=
   expect(consumed.join("")).toBe(start+final);
 });
 
+test("complete bursts bypass parsing but a lifecycle marker split across reads still reaches the observer",()=>{
+  const {spawn,hostStdout,parsed}=boot();
+  const child=spawn("codex",["app-server"]);
+  const rows=Buffer.from((JSON.stringify({
+    method:"item/agentMessage/delta",params:{threadId:"t",itemId:"i",delta:"中文🙂"},
+  })+"\n").repeat(240));
+  const bytes:Buffer[]=[];
+  child.stdout.on("data",(b:Buffer)=>bytes.push(b));
+  const count=parsed();
+  child.stdout.write(rows);
+  expect(parsed()).toBe(count);
+  const start=notification("turn/started","t","u"), end=notification("turn/completed","t","u");
+  const split=start.indexOf("turn/")+2;
+  child.stdout.write(start.slice(0,split));
+  child.stdout.write(start.slice(split));
+  child.stdout.write(rows);
+  child.stdout.write(Buffer.concat([rows,Buffer.from(end),rows]));
+  expect(parsed()-count).toBe(2);
+  expect(Buffer.concat(bytes)).toEqual(Buffer.concat([rows,Buffer.from(start),rows,rows,Buffer.from(end),rows]));
+  expect(hostStdout).toEqual(["SOL_APP_SERVER","SOL_TURN_ACTIVE","SOL_TURN_IDLE"]);
+  child.emit("close");
+});
+
 test("child exit ends its active turns once and non-server commands are ignored",()=>{
   const {spawn,hostStdout}=boot();
   const options={stdio:["pipe","pipe","pipe"],env:{}};

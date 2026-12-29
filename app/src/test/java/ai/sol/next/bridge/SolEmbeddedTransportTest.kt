@@ -100,6 +100,20 @@ class SolEmbeddedTransportTest {
         assertEquals(prefix + screenWire(stepGroup, stepFrame) + tail, screenWire(stepGroup, prefix + stepFrame + tail))
     }
 
+    @Test fun mislabeledNativeStreamPreservesTheFirstEventAndRestoresTheAdvertisedScreenTool() {
+        val out = ByteArrayOutputStream()
+        var sends = 0
+        assertTrue(SolEmbeddedAgentRuntime.forwardNativeResponse(out, request = screenRequest(stepGroup)) {
+            sends++
+            response(200, stepFrame.toResponseBody()).newBuilder()
+                .header("Content-Type", "application/json").build()
+        })
+        val wire = out.toString("UTF-8")
+        assertEquals(1, sends)
+        assertTrue("Content-Type: text/event-stream" in wire.substringBefore("\r\n\r\n"))
+        assertEquals(screenWire(stepGroup, stepFrame), wire.substringAfter("\r\n\r\n"))
+    }
+
     @Test fun nativeScreenStreamFlushesBeforeNextReadEvenOnFragmentedInputAndDisconnect() {
         val out = ByteArrayOutputStream()
         val stream = object : InputStream() {

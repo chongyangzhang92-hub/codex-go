@@ -892,6 +892,7 @@ class SolCanvasActivity : ComponentActivity() {
         runCatching {
             val deepUri = intent.data?.takeIf { uri ->
                 !ai.sol.next.BuildConfig.SOL_CODEX_MOBILE ||
+                    mobileDesktopPairLink(intent.action, uri.scheme, uri.encodedAuthority) ||
                     (uri.scheme.equals("ccswitch", true) && uri.host.equals("v1", true)) ||
                     (uri.scheme.equals("solnext", true) && (uri.host.equals("auth", true) || uri.host.equals("v1", true)))
             }
@@ -1669,12 +1670,19 @@ class SolCanvasActivity : ComponentActivity() {
         }
     }
 
+    // Some WebView/IME combinations consume shortcuts before View.OnKeyListener.
+    // Install the handler only while the foreground desktop workspace owns it.
+    internal var desktopKeyHandler: ((android.view.KeyEvent) -> Boolean)? = null
+
+    override fun dispatchKeyShortcutEvent(event: android.view.KeyEvent): Boolean =
+        desktopKeyHandler?.invoke(event) == true || super.dispatchKeyShortcutEvent(event)
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val solApp = application as? SolNextApp
         if (solApp != null && solApp.playbackStopGuard.handleHardwareKeyEvent(event)) {
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return desktopKeyHandler?.invoke(event) == true || super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

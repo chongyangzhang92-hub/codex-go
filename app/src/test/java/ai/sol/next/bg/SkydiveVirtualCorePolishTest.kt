@@ -110,6 +110,55 @@ class SkydiveVirtualCorePolishTest {
         )) assertFalse(pin.matches(bad, "s8", "win", 200L))
     }
 
+    @Test fun textBatchPreflightsEveryGuardBeforeStarting() {
+        fun validate(vararg rows: String) = NocaStepExpectation.validateBatchSteps(
+            JsonArray(rows.map { kotlinx.serialization.json.Json.parseToJsonElement(it) }),
+            SkydiveVirtualCore.ALLOWED_BATCH_OPS)
+        val first = """{"op":"tap","text":"Clock","expect":{"text":"Add city","gone":"Start"}}"""
+        val second = """{"op":"tap","text":"Stopwatch","expect":{"text":"Start","gone":"Add city"}}"""
+        assertNull(validate(first, second, first, second))
+        assertNotNull(validate(first, first))
+        for (key in listOf("nx", "y", "element", "id", "zoom_id", "frame_code")) {
+            assertNotNull(validate(first, """{"op":"tap","text":"Stopwatch","$key":1}"""))
+        }
+        for (bad in listOf(
+            """{"op":"tap","text":" "}""", """{"op":"tap","text":"支付"}""",
+            """{"op":"tap","text":7}""", """{"op":"long_press","text":"Stopwatch"}""",
+            """{"op":"tap","text":"Stopwatch","expect":{"teext":"Start","changed":true}}""",
+        )) assertNotNull(validate(first, bad))
+        assertNotNull(validate("""{"op":"tap","text":"Clock"}""", second))
+        assertNotNull(validate("""{"op":"tap","text":"Clock","expect":{"changed":true}}""", second))
+    }
+
+    @Test fun aTabSwitchRequiresMatchingTitleSelectionAndSurface() {
+        val title = uiItem(1, "txt", "Clock", nt = 15, nb = 80)
+        val clock = uiItem(2, "view", "Clock", nt = 890, nb = 940)
+        val watch = uiItem(3, "item", "Stopwatch", nl = 720, nr = 805, nt = 894, nb = 944, clickable = true)
+        val source = SkydiveVirtualCore.ScreenRead(7, "clock", 1000, 1000, listOf(title, clock, watch),
+            hasWebView = false, sparse = false, formattedTree = "", structureSig = "tree")
+        val obs = NocaObservationLedger.Observation("s8", 7, "clock", "win", "tree", 1L, null, 1000, 1000, 100L)
+        val step = SkydiveVirtualCore.BatchTap(SkydiveVirtualCore.TextTap(watch, obs), source)
+        val receipt = source.copy(items = listOf(title.copy(label = "Stopwatch"),
+            clock.copy(clickable = true), watch.copy(clickable = false), uiItem(4, label = "Start", clickable = true)))
+        assertTrue(step.sameSurface(receipt, "win"))
+        assertTrue(step.transitioned(receipt))
+        assertFalse(step.sameSurface(receipt, "popup"))
+        assertFalse(step.sameSurface(receipt.copy(pkg = "other"), "win"))
+        assertFalse(step.sameSurface(receipt.copy(width = 999), "win"))
+        assertFalse(step.transitioned(source))
+        assertFalse(step.transitioned(receipt.copy(items = receipt.items.drop(1))))
+        assertFalse(step.transitioned(receipt.copy(items = receipt.items + watch)))
+        assertFalse(step.transitioned(receipt.copy(hasWebView = true)))
+    }
+
+    @Test fun aMissingRegionSampleCannotProveProgress() {
+        val grid = ByteArray(SkydiveFrameGrid.GRID_SIZE)
+        val spec = NocaStepExpectation.Spec(regionChanged = NocaStepExpectation.RegionBox(0, 0, 999, 999))
+        for ((a, b) in listOf(null to grid, grid to null, null to null, grid to ByteArray(2))) {
+            assertFalse(NocaStepExpectation.evaluate(spec, true, a, b, "clock", emptyList()).passed)
+        }
+    }
+
     @Test
     fun compactAndSortItems_hoistsChildTextOntoClickableWrapperAndSortsInReadingOrder() {
         val raw = listOf(

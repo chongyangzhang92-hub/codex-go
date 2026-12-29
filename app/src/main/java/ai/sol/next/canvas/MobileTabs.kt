@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -20,6 +22,7 @@ internal class MobileTabs {
         var bounds by mutableStateOf<MobileTabBounds?>(null)
         var canGoBack by mutableStateOf(false)
         var capture by mutableStateOf<String?>(null)
+        val automation = MobileTabAutomation()
         val shown by derivedStateOf(structuralEqualityPolicy()) { bounds != null }
 
         // Read moving CSS bounds only during measure. IME animation should not
@@ -44,6 +47,19 @@ internal class MobileTabs {
     private var serial = 0
 
     fun dispose() = tabs.dispose()
+
+    /** The caller authorizes this particular model-opened id, never the active tab by default. */
+    suspend fun automate(
+        id: String, op: String, target: String, value: String, current: () -> Boolean,
+    ): Pair<Boolean, String> = withContext(Dispatchers.Main.immediate) {
+        val entry = tabs[id] ?: return@withContext MobileTabAutomation.unavailable
+        val tab = entry.page
+        val serialAtStart = tab.command.serial
+        tab.automation.run(op, target, value) {
+            tabs.owns(entry) && tab.command.serial == serialAtStart && tab.shown &&
+                tab.capture == null && current()
+        }
+    }
 
     fun accept(msg: JSONObject) {
         if (Looper.myLooper() !== main.looper) {
@@ -74,12 +90,14 @@ internal class MobileTabs {
                 if (url.length !in 1..8192) return
                 val command = CodexPageCommand(id,action,url,++serial)
                 if (tab == null) tabs.add(id, Tab(command)) else {
+                    tab.automation.takeOver()
                     tab.capture = null
                     tab.command = command
                 }
             }
             "reload","back","forward","stop" -> if (tab != null) {
                 tab.capture = null
+                tab.automation.takeOver()
                 tab.command = tab.command.copy(action=action,serial=++serial)
             }
         }
@@ -96,6 +114,7 @@ internal class MobileTabs {
                 BackHandler(enabled = active && tab.canGoBack) {
                     if (tabs.owns(entry)) {
                         tab.capture = null
+                        tab.automation.takeOver()
                         tab.command = tab.command.copy(action="back", serial=++serial)
                     }
                 }
@@ -104,7 +123,7 @@ internal class MobileTabs {
                         tab.canGoBack = it.optBoolean("back")
                         post(it)
                     }
-                }, tab.area, capture = tab.capture, onCapture = { request, image ->
+                }, tab.area, automation = tab.automation, capture = tab.capture, onCapture = { request, image ->
                     if (tabs.owns(entry) && tab.capture == request) {
                         tab.capture = null
                         if (tab.shown && visible) post(JSONObject()

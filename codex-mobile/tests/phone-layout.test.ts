@@ -449,16 +449,14 @@ test("the shared sidebar keeps one set of phone actions through remounts without
   f.flush();
   expect(scroller.children).toHaveLength(1);
   expect(first.children.map((el:any)=>el.dataset.phoneDestination)).toEqual([
-    "desktop","tools","mobileTerminal","globe","system","floating","browser","calls","mydot","computer",
-    "models","permissions","community","reconnect"
+    "desktop","mobileTerminal","globe","system","floating","browser","calls","mydot","computer",
+    "models","permissions","diagnostics","community","reconnect"
   ]);
   const action=(group:any,id:string)=>group.children.find((x:any)=>x.dataset.phoneDestination===id);
-  const tools=action(first,"tools");
-  expect(tools.getAttribute("aria-expanded")).toBe("false");
-  tap(tools,false);
-  expect(tools.getAttribute("aria-expanded")).toBe("false");
-  tap(tools);
-  expect(tools.getAttribute("aria-expanded")).toBe("true");
+  for(const entry of first.children){
+    expect(entry.getAttribute("aria-expanded")).toBeNull();
+    expect(entry.getAttribute("aria-label")).toBe(entry.children[0].textContent);
+  }
   expect(action(first,"calls").children[0].textContent).toBe("AI 接打电话");
   tap(action(first,"calls"),false);
   const second=f.replaceSidebar().children[0];
@@ -472,6 +470,25 @@ test("the shared sidebar keeps one set of phone actions through remounts without
   expect(f.editor.innerText).toBe("创建、学习和探索");
 });
 
+test("sidebar actions open directly on a fresh drawer and after layout changes",()=>{
+  const f=fixture();
+  for(const layout of ["phone","desktop","phone"]){
+    f.receive({type:"desktop-action",name:layout});
+    const group=f.replaceSidebar().children[0];
+    const direct=group.children.filter((row:any)=>row.dataset.phoneDestination);
+    expect(direct.some((row:any)=>row.dataset.phoneDestination==="tools")).toBe(false);
+    for(const page of ["mobileTerminal","globe","system","floating","calls","mydot","computer","models","permissions","diagnostics","community"]){
+      const row=direct.find((button:any)=>button.dataset.phoneDestination===page);
+      const before=f.messages.length;
+      row.emit("click",{isTrusted:true,preventDefault(){},stopPropagation(){}});
+      f.flush();
+      expect(f.messages.slice(before).filter(m=>m.type==="open")).toEqual([{type:"open",page}]);
+    }
+  }
+  const css=readFileSync(new URL("../android/phone.css",import.meta.url),"utf8");
+  expect(css).not.toContain('[data-phone-destination="tools"]');
+});
+
 test("the phone terminal closes the narrow drawer without adding a desktop command launcher",()=>{
   const sent:any[]=[];
   const f=fixture(undefined,{dispatchEvent:(e:any)=>sent.push(e)});
@@ -482,7 +499,6 @@ test("the phone terminal closes the narrow drawer without adding a desktop comma
   f.document.documentElement.hasAttribute=(name:string)=>f.attrs.has(name);
   f.window.__codexMobile={closeIfOpen:()=>f.attrs.delete("data-codex-drawer-open")};
   expect(scroller.children[0].children.some((x:any)=>x.dataset.phoneDestination==="commands")).toBe(false);
-  tap("tools");
   tap("mobileTerminal",false);
   expect(f.attrs.has("data-codex-drawer-open")).toBe(true);
   tap("mobileTerminal");
@@ -1138,8 +1154,19 @@ test("only a trusted gesture on the interrupted last turn can fill an empty draf
     if(["older","other","quoted","resolved"].includes(scenario)){
       expect(parent.children).toHaveLength(0);continue;
     }
-    expect(parent.children).toHaveLength(1);
+    expect(parent.children).toHaveLength(2);
+    const notices=f.messages.filter((m:any)=>m.type==="chat-diagnostic");
+    expect(notices).toHaveLength(1);
+    expect(JSON.stringify(notices)).not.toContain("private details");
+    if(scenario==="gateway")expect(notices[0]).toEqual({type:"chat-diagnostic",code:"chat_http",status:502});
     const action=parent.children[0];
+    const diagnostic=parent.children[1];
+    diagnostic.onclick({isTrusted:false});
+    expect(f.messages.filter((m:any)=>m.page==="diagnostics")).toHaveLength(0);
+    if(scenario==="gateway"){
+      diagnostic.onclick({isTrusted:true});
+      expect(f.messages.filter((m:any)=>m.page==="diagnostics")).toEqual([{type:"open",page:"diagnostics"}]);
+    }
     if(scenario==="navigated")f.location.pathname="/thread/b";
     if(scenario==="attachment")f.editor.querySelector=(s:string)=>s.includes("img")?{}:null;
     if(scenario==="draft")f.editor.innerText="existing";
@@ -1644,6 +1671,19 @@ test("voice rejects an empty transcript, changed thread, interrupted reply or a 
     expect(a.results().map(r=>r.text)).toEqual(mode==="cancel"?[]:[""]);
     expect(a.clicks()).toBe(1);
   }
+});
+
+test("capture route refresh reads only a visible final thread and ignores any supplied path",()=>{
+  const f=fixture();
+  const query=()=>f.receive({type:"refresh-chat-path",path:"/thread/untrusted"});
+  const routes=()=>f.messages.filter(m=>m.type==="chat-path");
+  f.location.pathname="/thread/client-new-thread%3A00000000-0000-0000-0000-000000000000";
+  query();
+  f.location.pathname="/thread/real";
+  f.document.hidden=true;query();
+  expect(routes()).toHaveLength(0);
+  f.document.hidden=false;query();
+  expect(routes()).toEqual([{type:"chat-path",path:"/thread/real"}]);
 });
 
 test("voice tap protects drafts, opens the current chat once, and can always end capture",()=>{
@@ -2295,13 +2335,39 @@ test("an Android import ends the skill query without editing ordinary dollar men
   expect(f.messages.filter(v=>v.type==="quote-ack")).toHaveLength(2);
 });
 
+test("the phone reserves only the actual trailing slot when the main bar also references its anchor",()=>{
+  const f=fixture();
+  const normal=f.document.querySelector;
+  const root=f.document.documentElement;
+  const styles=new Map<string,string>();
+  root.style={setProperty:(k:string,v:string)=>styles.set(k,v),removeProperty:(k:string)=>styles.delete(k)};
+  const main=f.document.createElement();
+  let slot:any;
+  f.document.querySelector=(selector:string)=>selector.includes("titlebar-end-controls")?main:
+    selector.includes('[data-app-shell-header-slot="end"]')?slot:normal(selector);
+  for(const width of [360,399,400,412]){
+    main.offsetWidth=width;
+    slot=f.document.createElement();
+    slot.offsetWidth=54;
+    f.replaceSidebar();
+    expect(styles.get("--phone-header-end")).toBe("54px");
+  }
+  slot=f.document.createElement();
+  slot.offsetWidth=104;
+  f.replaceSidebar();
+  expect(styles.get("--phone-header-end")).toBe("104px");
+  slot=null;
+  f.replaceSidebar();
+  expect(styles.has("--phone-header-end")).toBe(false);
+});
+
 test("desktop keeps the renderer title controls intact and the phone layout switch accessible",()=>{
   const f=fixture();
   const normal=f.document.querySelector;
   const host=f.document.createElement();
   const native=f.document.createElement();
   host.append(native);
-  f.document.querySelector=(selector:string)=>selector.includes("titlebar-end-controls")?host:normal(selector);
+  f.document.querySelector=(selector:string)=>selector.includes('[data-app-shell-header-slot="end"]')?host:normal(selector);
   const scroller=f.replaceSidebar();
   f.receive({type:"desktop-action",name:"desktop"});
   f.resize();f.resize();
@@ -2312,9 +2378,11 @@ test("desktop keeps the renderer title controls intact and the phone layout swit
     const ids=group.children.map((item:any)=>item.dataset.phoneDestination);
     expect(ids).not.toContain("desktop-menu");
     expect(ids).not.toContain("commands");
-    expect(ids.filter((id:string)=>id==="tools")).toHaveLength(1);
-    expect(ids).toContain("phone");
-    for(const id of ["permissions","mobileTerminal","computer","browser","floating"])expect(ids).toContain(id);
+    expect(ids).toEqual([
+      "phone","mobileTerminal","desktopVoice","dragFile","globe","system","floating","browser","calls",
+      "mydot","computer","models","permissions","diagnostics","community","reconnect",
+    ]);
+    expect(group.children.every((item:any)=>item.getAttribute("aria-expanded")===null)).toBe(true);
     expect(group.children.some((item:any)=>item.getAttribute("aria-haspopup")==="menu")).toBe(false);
   }
   const phone=f.replaceSidebar().children[0].children.find((item:any)=>item.dataset.phoneDestination==="phone");
@@ -2339,7 +2407,7 @@ test("desktop phone tools require a visible trusted click and retain the current
   const tap=(name:string,isTrusted=true)=>group.children.find((b:any)=>b.dataset.phoneDestination===name)
     .emit("click",{isTrusted,preventDefault(){},stopPropagation(){}});
   const sent=()=>f.messages.filter(m=>m.type==="open");
-  tap("dragFile");tap("tools");tap("desktopVoice",false);
+  tap("dragFile",false);tap("desktopVoice",false);
   f.document.hidden=true;tap("dragFile");f.document.hidden=false;
   tap("desktopVoice");f.location.pathname="/thread/two";f.flush();
   expect(sent()).toHaveLength(0);
@@ -2363,7 +2431,6 @@ test("phone tools explain blocked screen modes and wait for a closing drawer wit
   const group=f.replaceSidebar().children[0];
   const tap=(name:string)=>group.children.find((b:any)=>b.dataset.phoneDestination===name)
     .emit("click",{isTrusted:true,preventDefault(){},stopPropagation(){}});
-  tap("tools");
   const notices=()=>f.created.filter((n:any)=>n.id==="codex-phone-notice");
   f.state({preview:true});tap("desktopVoice");f.flush();
   f.state({task:true});tap("dragFile");f.flush();
@@ -2403,5 +2470,67 @@ test("portrait desktop stays readable through the keyboard, rotation and manual 
     expect(meta.content).toBe(fitted);
     f.receive({type:"desktop-action",name:"phone"});
     expect(meta.content).toBe(mobile);
+  }
+});
+
+function voiceCorrections(){
+  const a=voiceTurn(),calls:any[]=[];
+  a.f.window.dispatchEvent=(e:any)=>{
+    calls.push({command:e.data.id,text:a.f.editor.innerText,focused:a.f.document.activeElement===a.f.editor});
+    a.f.editor.innerText="";
+  };
+  a.stop.click=()=>{calls.push({command:"stop"})};
+  function steer(n:number,halt=false,text="改成红蓝色"){
+    const request="54ca1139-1289-1234-a9df-00000000000"+n;
+    a.f.receive({type:"chat-voice-steer",id:"speak",path:"/thread/alpha",text,request,halt});
+    return request;
+  }
+  function ack(id:string,turnId="one",hostId="local",text="改成红蓝色"){
+    a.f.window.emit("message",{origin:"https://local.test",source:a.f.window,
+      data:{type:"mcp-notification",hostId,method:"item/completed",params:{threadId:"alpha",turnId,
+        item:{type:"userMessage",id,content:[{type:"text",text}]}}}});
+    a.f.flush();
+  }
+  a.send("speak");
+  a.stop.isConnected=true;
+  return {a,calls,steer,ack};
+}
+test("continuous voice waits for the exact visible turn, orders corrections and never clicks twice",()=>{
+  const {a,calls,steer,ack}=voiceCorrections();
+  const first=steer(1);steer(1);const second=steer(2,false,"现在改成四个");
+  expect(calls).toHaveLength(0);
+  a.event("turn/started","one","inProgress");a.render("one","已处理");a.advance(360);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toEqual({command:"composer.steer",text:"改成红蓝色",focused:true});
+  ack(first,"one","remote");ack("mismatch","another");expect(calls).toHaveLength(1);
+  ack(first);expect(calls).toHaveLength(2);
+  ack(first,"one","local","现在改成四个");
+  ack(second,"one","local","现在改成四个");
+  expect(calls[1].text).toBe("现在改成四个");
+  a.stop.isConnected=false;
+  a.event("turn/completed","one");a.advance(1600);
+  expect(a.results()[0].text).toBe("已处理");expect(a.clicks()).toBe(1);
+});
+test("stop voice directive preempts pending corrections without cancelling a different thread",()=>{
+  const {a,calls,steer,ack}=voiceCorrections();
+  a.event("turn/started","one","inProgress");a.render("one","处理中");a.advance(310);
+  const first=steer(1);steer(2);steer(3,true,"停");ack(first);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toEqual({command:"stop"});
+  a.event("turn/completed","one","interrupted");a.advance(420);
+  expect(a.f.messages.filter(m=>m.type==="chat-voice-steered" && m.halt && m.accepted)).toHaveLength(1);
+  expect(a.results()).toHaveLength(0);
+});
+test("busy voice never steers a different turn, steals a draft or replays on unknown delivery",()=>{
+  for(const mode of ["wrong","draft","timeout","end","hidden"]){
+    const {a,calls,steer}=voiceCorrections();
+    a.event("turn/started","one","inProgress");a.render(mode==="wrong"?"other":"one","处理中");a.advance(350);
+    if(mode==="draft")a.f.editor.innerText="我的草稿";
+    if(mode==="end")a.f.state({chatVoice:false});
+    if(mode==="hidden")a.f.document.hidden=true;
+    steer(1);a.advance(9000);steer(1);
+    expect(calls).toHaveLength(mode==="timeout"?1:0);
+    expect(a.clicks()).toBe(1);
+    if(mode==="draft")expect(a.f.editor.innerText).toBe("我的草稿");
   }
 });

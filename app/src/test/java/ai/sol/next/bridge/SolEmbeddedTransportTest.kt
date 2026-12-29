@@ -187,6 +187,11 @@ class SolEmbeddedTransportTest {
         for ((code, text) in listOf(
             404 to """{"detail":"Not Found"}""",
             404 to "Cannot POST /v1/responses",
+            404 to "<!DOCTYPE html><html><body><pre>Cannot POST /v1/responses</pre></body></html>",
+            404 to """<!DOCTYPE HTML>
+<html><head><title>Error response</title></head>
+<body><p>Error code: 404</p><p>Message: Not Found.</p>
+<p>Error code explanation: 404 - Nothing matches the given URI.</p></body></html>""",
             400 to """{"error":{"code":"unsupported_endpoint"}}""",
             405 to "", 501 to "",
         )) {
@@ -200,6 +205,8 @@ class SolEmbeddedTransportTest {
             403 to """{"error":{"code":"unsupported_endpoint"}}""",
             404 to "",
             404 to """{"error":"not found"}""",
+            404 to "<!DOCTYPE HTML><title>Error response</title><p>Error code: 404</p><p>Message: Model missing.</p>",
+            404 to "<!DOCTYPE html><body><pre>Cannot POST /v1/chat/completions</pre></body>",
             404 to """{"error":{"code":"model_not_found","message":"Not Found"}}""",
             404 to """{"error":{"message":"previous response not found"}}""",
             405 to """{"error":{"code":"model_not_found"}}""",

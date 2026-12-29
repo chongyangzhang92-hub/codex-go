@@ -1,21 +1,21 @@
 > **Enjoying `codex go`?** Built independently — free, BYOK, no root. Tap **[☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** to support the author, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4))!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1116</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1118</sub></p>
 
 <p align="center" dir="rtl"><strong>Codex CLI براہِ راست آپ کے اینڈرائیڈ فون پر چلتا ہے</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1116**
+> **Android Build 1118**
 >
-> - [نیا] ڈیسک ٹاپ لے آؤٹ میں سائیڈ بار سے گفتگو، کارروائیاں اور پروجیکٹ کی فائلیں تلاش کریں۔
-> - [بہتری] فون کو سیدھا رکھ کر ٹائپ کرنا آسان ہوا اور ورچوئل اسکرین زیادہ تیزی سے اپ ڈیٹ ہوتی ہے۔
-> - [درستی] بعض فائلوں اور مہارتوں کا حوالہ دینے پر ایپ بند ہونے اور منسلک فائلیں دہرائے جانے کے مسائل حل کر دیے گئے۔
+> - [نیا] چیٹ کے مسودے میں شامل کرنے کے لیے تصویر کھینچیں یا Codex سے ویب براؤز کرنے کو کہیں۔ پوری ورچوئل اسکرین یا منتخب حصے کا اسکرین شاٹ یا 3 سیکنڈ کی بے آواز ویڈیو محفوظ کریں۔ فون پر موجود تشخیصی لاگز دیکھیں اور شیئر کریں۔ کرسمس کے لیے ایپ کا خصوصی آئیکن۔
+> - [بہتری] فون کے ٹولز براہ راست سائیڈ بار سے کھولیں۔ الگ الگ کام ایک ساتھ چلتے ہیں اور Codex کام کے دوران ورچوئل اسکرین پر تبدیلیوں پر نظر رکھتا ہے۔ آپ جواب کی بلند خوانی روک سکتے ہیں اور مزید ہدایات دے سکتے ہیں۔ کچھ عارضی خرابیوں پر ایپ دوبارہ کوشش کرتی ہے اور آپ کی واپسی پر اپ ڈیٹس تلاش کرتی ہے۔ استعمال کا مقصد نہ بتانے پر ایپ پہلے سے ترتیب دیے گئے ماڈلز میں سے موزوں ماڈل خود منتخب کرتی ہے۔ آپ کے اپنے انتخاب کو ترجیح ملتی ہے۔
+> - [درستی] کچھ فونز پر چیٹ کے عنوان کٹنے اور بٹن ایک دوسرے پر آنے، صفحہ بدلنے پر غلط جگہ ٹیپ ہونے، پیغام دو بار بھیجے جانے، جواب رکنے اور فہرست میں Raccoon جیسے ماڈل نظر نہ آنے کے مسائل حل کیے گئے۔
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1116-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1118-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1116 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1118 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -148,15 +148,15 @@
 
 <p dir="rtl">ایک ہی چیٹ میں سوال پوچھیں، کام سونپیں اور کام کے دوران ہدایات بدلیں۔ 17 ٹولز کھولنے کے لیے /assist لکھیں یا تصویر کا کوئی حصہ منتخب کرنے اور تلاش سے پہلے اسے دیکھنے کے لیے /circle لکھیں۔ اگر ایپ کام تقسیم کرنے کی تجویز دے تو آپ ایک اسکرین یا کئی ورچوئل اسکرینیں منتخب کر سکتے ہیں۔</p>
 
-## ڈاؤن لوڈ کریں · v0.3.9 · ARM64 Build 1116
+## ڈاؤن لوڈ کریں · v0.3.9 · ARM64 Build 1118
 
-[ARM64 · 1116](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1116/Sol-Next-v0.3.9-build.1116-arm64.apk) · [Universal · ARM64 + x86_64 · پرانا ورژن 1059 · 779.7 MiB · صرف دستی اپ ڈیٹ](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1118](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1118/Sol-Next-v0.3.9-build.1118-arm64.apk) · [Universal · ARM64 + x86_64 · پرانا ورژن 1059 · 779.7 MiB · صرف دستی اپ ڈیٹ](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p dir="rtl">موجودہ ورژن کو ہٹائے بغیر اسی پر اپ ڈیٹ انسٹال کریں۔ بعض سہولتوں کے لیے اجازت دینا یا اے آئی ماڈل کی ترتیبات مکمل کرنا ضروری ہے۔</p>
 
-Android 10+ · ARM64 APK 1116 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1118 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[اس ورژن میں تبدیلیاں](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116) · [آزمائش کے نتائج اور حدود](../guides/v036-verification.md) · [کمیونٹی](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[اس ورژن میں تبدیلیاں](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118) · [آزمائش کے نتائج اور حدود](../guides/v036-verification.md) · [کمیونٹی](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>پرانے ورژنز کے ڈیمو کا ذخیرہ</summary>

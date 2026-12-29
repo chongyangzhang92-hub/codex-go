@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1118) — 2026-12-29
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118)
+
+- 【新增】可以拍照添加到聊天草稿，按指令浏览网页，保存虚拟屏全屏截图、选区截图或 3 秒无声短片。出错时可预览并分享诊断日志。新增圣诞特别版应用图标。
+- 【优化】手机工具现已在侧边栏逐项展示，点开即可使用。可独立处理的任务会自动并行推进。虚拟屏操作时持续观察变化，说话时可继续补充任务，也能打断朗读。部分临时错误可自动重试，返回应用时自动检查更新。未指定用途时，自动匹配已配置的合适模型，手动选择优先。
+- 【修复】修复部分手机标题显示不全和按钮重叠、页面切换后可能误点、消息重复发送、部分回复中断，以及小浣熊等模型未出现在列表中的问题。
+
+- [Added] Take a photo for a chat draft, ask Codex to browse the web, and save a virtual screen, a selected area or a three-second silent clip. Preview and share local diagnostic logs. A special Christmas edition app icon.
+- [Improved] Phone tools are now directly available in the sidebar. Independent tasks can run in parallel. The virtual screen keeps tracking changes during actions. Interrupt spoken replies and add instructions while Codex works. Automatic recovery from some temporary errors, and update checks when returning to the app. If no use case is specified, the app picks a suitable model from those configured. Your manual choice takes priority.
+- [Fixed] Fixed clipped chat titles and overlapping buttons on some phones, incorrect taps after page changes, duplicate messages, interrupted replies, and missing models such as Raccoon.
+
 ## v0.3.9 (Build 1116) — 2026-12-29
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116)

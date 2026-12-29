@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-29T12:00:09Z</updated>
+  <updated>2026-12-29T17:28:51Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1118 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1118-arm64.apk" length="596711627" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1118/Sol-Next-v0.3.9-build.1118-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-29:v0.3.9-build.1118</id>
+    <updated>2026-12-29T17:28:51Z</updated>
+    <summary>[Added] Take a photo for a chat draft, ask Codex to browse the web, and save a virtual screen, a selected area or a three-second silent clip. Preview and share local diagnostic logs. A special Christmas edition app icon.
+[Improved] Phone tools are now directly available in the sidebar. Independent tasks can run in parallel. The virtual screen keeps tracking changes during actions. Interrupt spoken replies and add instructions while Codex works. Automatic recovery from some temporary errors, and update checks when returning to the app. If no use case is specified, the app picks a suitable model from those configured. Your manual choice takes priority.
+[Fixed] Fixed clipped chat titles and overlapping buttons on some phones, incorrect taps after page changes, duplicate messages, interrupted replies, and missing models such as Raccoon.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1116 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116" />

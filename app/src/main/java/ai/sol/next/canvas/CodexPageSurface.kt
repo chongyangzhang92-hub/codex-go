@@ -327,7 +327,7 @@ private class MobilePageClient(
     }
 }
 
-/** One retained instance per tab. No app IPC, JavaScript bridge, injected script or file access. */
+/** One retained instance per tab. No JS bridge, file access or app IPC is exposed to the page. */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 internal fun CodexPageSurface(
@@ -335,6 +335,7 @@ internal fun CodexPageSurface(
     visible: Boolean,
     onState: (JSONObject) -> Unit,
     modifier: Modifier = Modifier,
+    automation: MobileTabAutomation,
     capture: String? = null,
     onCapture: (String, String?) -> Unit = { _, _ -> },
 ) {
@@ -379,6 +380,19 @@ internal fun CodexPageSurface(
                 publish(it)
             }, files, current = { browser === it }) { view -> owner?.gone(view) }
         }
+        // AndroidView can set browser during applyChanges, before effects run.
+        // Attach exactly the instance read for the key. Otherwise disposal of
+        // the initial null key detaches the new view as if a human took over.
+        val viewForAutomation = browser
+        DisposableEffect(viewForAutomation, automation) {
+            val view = viewForAutomation
+            if (view != null) automation.attach(view, { client.pageRevision }, { client.canCapture(view) }) {
+                tabVisible && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    failure == null && failedSerial == null && browser === view && client.serial == latest.serial
+            }
+            onDispose { if (view != null) automation.detach(view) }
+        }
+
         // Only the local renderer can request one visible frame. The untrusted
         // page never receives a bridge, selection script or access to the draft.
         LaunchedEffect(capture) {
@@ -430,10 +444,12 @@ internal fun CodexPageSurface(
                         webChromeClient = client.chrome
                         webViewClient = client
                         setOnTouchListener { _, event ->
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) automation.takeOver()
                             if (event.actionMasked == MotionEvent.ACTION_UP) files.touched()
                             false
                         }
                         setOnKeyListener { _, key, event ->
+                            if (event.action == KeyEvent.ACTION_DOWN) automation.takeOver()
                             if (event.action == KeyEvent.ACTION_UP && (key == KeyEvent.KEYCODE_ENTER ||
                                 key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_SPACE)) files.touched()
                             false

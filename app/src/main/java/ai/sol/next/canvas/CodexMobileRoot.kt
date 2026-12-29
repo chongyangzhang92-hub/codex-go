@@ -261,6 +261,7 @@ internal fun CodexMobileRoot(
     val covered = mobileWebCovered(nativePanel, nativeDialog, permissions)
     var systemTools by rememberSaveable { mutableStateOf(false) }
     var commandTerminal by rememberSaveable { mutableStateOf(false) }
+    var diagnostics by remember { mutableStateOf(false) }
     var community by remember { mutableStateOf(false) }
     var dotOpen by remember { mutableStateOf(false) }
     var alertsFirst by remember { mutableStateOf(false) }
@@ -446,13 +447,16 @@ internal fun CodexMobileRoot(
     val palette = rememberOrbitPalette(webDark)
     val bg = if(webDark) Color(0xff141414) else Color.White
     val fg = if(webDark) Color.White else Color(0xff191919)
-    val visible = !native && !permissions && !community && !dotOpen && officialDot==null && !systemTools && !commandTerminal
+    val visible = !native && !permissions && !diagnostics && !community && !dotOpen && officialDot==null && !systemTools && !commandTerminal
     val lifecycle=LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val account by app.auth.account.collectAsState()
     val voiceScope = rememberCoroutineScope()
     val activeLang = LocalSolLanguage.current
     val appLanguagePref by app.settings.appLanguage.collectAsState()
     val ownerUid = remember(owner) { owner?.substringBeforeLast('@')?.takeIf { it.isNotBlank() } }
+    LaunchedEffect(failure, ownerUid) {
+        if (failure != null) ai.sol.next.kernel.MobileDiagnostics.record(app, ownerUid, "runtime_error")
+    }
     val webLocaleSyncTick by SolEmbeddedAgentRuntime.webLocaleSyncTick.collectAsState()
     val notices = remember(owner, channel, activeLang) { MobileDesktopNotices(app, activeLang) }
     DisposableEffect(notices) { onDispose { notices.clear() } }
@@ -973,10 +977,10 @@ internal fun CodexMobileRoot(
     }
     // Bind the tool only while this account and this renderer have a live port.
     // Never queue a navigation across a reconnect or hand it to the next account.
-    LaunchedEffect(owner, channel, connected, visible, interactive, failure, webDocument) {
+    LaunchedEffect(owner, channel, connected, visible, interactive, failure, webDocument, tabs) {
         val port = channel ?: return@LaunchedEffect
         if (owner != null && visible && interactive && port.acknowledged && failure == null) {
-            MobileCodexBrowser.serve(owner) { command -> port.post(command) }
+            MobileCodexBrowser.serve(owner, tabs::automate) { command -> port.post(command) }
         }
     }
     fun blur() {
@@ -1147,13 +1151,19 @@ internal fun CodexMobileRoot(
             }
             "official-voice-ended", "official-voice-mic" -> speech.desktopEvent(event)
             "chat-voice-end" -> speech.stop()
-            "chat-voice-result", "chat-voice-bound" -> speech.receive(event, chatPath)
+            "chat-voice-result", "chat-voice-bound", "chat-voice-steered" -> speech.receive(event, chatPath)
             "replyAnimation" -> if (owner != null && account === app.auth.account.value && event.opt("enabled") is Boolean) {
                 val choice = event.optBoolean("enabled")
                 replyAnimation = choice
                 animationTouched = true
                 app.appScope.launch(Dispatchers.IO) {
                     animationPrefs.value.edit().putBoolean(animationKey.value,choice).apply()
+                }
+            }
+            "chat-diagnostic" -> if (visible && account === app.auth.account.value && ownerUid == account?.uid) {
+                val code = event.optString("code")
+                if (code in setOf("chat_http", "chat_interrupted", "chat_timeout", "chat_error")) {
+                    ai.sol.next.kernel.MobileDiagnostics.record(app, ownerUid, code, event.optInt("status"))
                 }
             }
             "browser" -> tabs.accept(event)
@@ -1253,6 +1263,7 @@ internal fun CodexMobileRoot(
                         if (SolPermissionBootstrap.hasOverlayPermission(app)) openFloating() else explainOverlay = true
                     }
                     "permissions" -> permissionPage = MobilePermissionPage.SETTINGS
+                    "diagnostics" -> diagnostics=true
                     "community" -> community=true
                     "globe" -> openCommunity()
                     "system" -> systemTools = true
@@ -1749,6 +1760,22 @@ internal fun CodexMobileRoot(
             },
         )
         if (!native) officialDot?.let { dot -> OfficialConnectionsDialog(dot) { officialDot=null } }
+        if (visible && interactive && failure == null && lifecycle.value == Lifecycle.State.RESUMED &&
+            channel?.acknowledged == true && owner != null && owner == account?.let { it.uid + "@" + it.loggedInAtMs }) {
+            val refresh by MobileClipExport.refresh.collectAsState()
+            LaunchedEffect(refresh, channel, owner) {
+                val ticket = refresh ?: return@LaunchedEffect
+                val client = channel ?: return@LaunchedEffect
+                if (client.acknowledged && ticket.owner == owner && ticket === MobileClipExport.refresh.value) {
+                    ticket.posted.set(true)
+                    client.post(JSONObject().put("type","refresh-chat-path"))
+                }
+            }
+            MobileClipConsent(app,owner,chatPath)
+        }
+        if (diagnostics && !native && ownerUid == account?.uid) {
+            MobileDiagnosticsDialog(app, ownerUid) { diagnostics = false }
+        }
         if (community && !native) CommunityInviteDialog(app, palette) { community = false }
         if (!native) permissionPage?.let { page ->
             SolFeaturePermissionsScreen(palette.forMobileSetup(), app, osConnected, permissionTick,
@@ -1969,6 +1996,68 @@ internal fun PhoneBrowser(
         callback = null
         renderer.update { result?.onReceiveValue(files) }
     }
+    var attachmentChoice by remember(target) { mutableStateOf<Intent?>(null) }
+    var cameraDraft by remember(target) { mutableStateOf<MobileCameraDraft?>(null) }
+    fun cancelAttachment() {
+        attachmentChoice = null
+        val pending = callback
+        callback = null
+        webCall { pending?.onReceiveValue(null) }
+    }
+    fun browseFiles(intent: Intent) {
+        attachmentChoice = null
+        runCatching { picker.launch(intent) }.onFailure {
+            cancelAttachment()
+            Toast.makeText(context, SolLabels.show("无法打开文件选择器"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val draft = cameraDraft ?: return@rememberLauncherForActivityResult
+        val recipient = callback
+        scope.launch {
+            try {
+                val photo = if (ok && recipient != null) runCatching { draft.normalized() }.getOrNull() else null
+                ensureActive()
+                if (recipient != null && callback === recipient && cameraDraft === draft) {
+                    callback = null
+                    renderer.update { recipient.onReceiveValue(photo?.let { arrayOf(it) }) }
+                    if (ok && photo == null)
+                        Toast.makeText(context, SolLabels.show("无法读取所选文件，请重新选择"), Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                draft.discard()
+                if (cameraDraft === draft) cameraDraft = null
+            }
+        }
+    }
+    DisposableEffect(target) {
+        onDispose { cameraDraft?.discard() }
+    }
+    if (visible && callback != null) attachmentChoice?.let { files ->
+        AlertDialog(
+            onDismissRequest = ::cancelAttachment,
+            title = { Text(solTr("添加附件", "Add attachment")) },
+            text = { Text(solTr("照片会先放入当前对话的草稿。", "Your photo will be added to this chat’s draft.")) },
+            confirmButton = {
+                TextButton(onClick = { browseFiles(files) }) { Text(solTr("选择文件", "Choose files")) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    attachmentChoice = null
+                    runCatching {
+                        val draft = MobileCameraDraft.prepare(app)
+                        cameraDraft = draft
+                        camera.launch(draft.output)
+                    }.onFailure {
+                        cameraDraft?.discard()
+                        cameraDraft = null
+                        cancelAttachment()
+                        Toast.makeText(context, SolLabels.show("无法打开相机"), Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(solTr("拍照", "Take photo")) }
+            },
+        )
+    }
     val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val file=saving
         saving=null
@@ -2101,18 +2190,26 @@ internal fun PhoneBrowser(
                         latestMic()) request.grant(arrayOf(mic)) else request.deny()
                 }
                 override fun onShowFileChooser(view:WebView, result:ValueCallback<Array<Uri>>, options:FileChooserParams):Boolean {
-                    if (view !== current) return false
-                    webCall { callback?.onReceiveValue(null) }
-                    callback=result
+                    if (view !== current || !port.acknowledged) return false
+                    val url = view.url?.takeIf { local(Uri.parse(it)) } ?: return false
+                    val account = app.auth.account.value ?: return false
+                    val generation = documentId
+                    if (callback != null || cameraDraft != null) {
+                        webCall { result.onReceiveValue(null) }
+                        return true
+                    }
+                    callback = ValueCallback { selected ->
+                        val allowed = current === view && port.acknowledged && app.auth.account.value === account &&
+                            MobileCameraDraft.sameDestination(url, view.url, generation, documentId)
+                        result.onReceiveValue(selected?.takeIf { allowed })
+                    }
                     val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,options.mode==FileChooserParams.MODE_OPEN_MULTIPLE)
                     val accepts=options.acceptTypes.filter { it.contains("/") }.toTypedArray()
                     if(accepts.isNotEmpty())intent.putExtra(Intent.EXTRA_MIME_TYPES,accepts)
-                    runCatching {picker.launch(intent)}.onFailure{
-                        callback=null
-                        webCall { result.onReceiveValue(null) }
-                        Toast.makeText(context, SolLabels.show("无法打开文件选择器"), Toast.LENGTH_SHORT).show()
-                    }
+                    if (mobileChatPath(Uri.parse(url).path.orEmpty()).isNotEmpty() &&
+                        MobileCameraDraft.accepts(options.acceptTypes.toList())) attachmentChoice = intent
+                    else browseFiles(intent)
                     return true
                 }
             }

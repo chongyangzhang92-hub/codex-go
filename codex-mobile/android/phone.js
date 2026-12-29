@@ -12,7 +12,6 @@
   const reasoning='[data-composer-navigation-target="reasoning"]';
   const blockers=[layers,"dialog[open]",'[role="alertdialog"]',reasoning+'[aria-expanded="true"]',reasoning+'[data-state="open"]'].join(",");
   const paths={
-    tools:'<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/>',
     phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18.5h2"/>',
     floating:'<path d="M4 4.4Q3.5 3 5 3.5l14 5q2 1 .4 2l-6 2.3-2.3 6q-1.1 2-2-.2z" fill="currentColor"/>',
     calls:'<path d="M4 3h4l2 5-3 2a16 16 0 0 0 7 7l2-3 5 2v4c0 3-8 1-13-4S1 3 4 3Z"/><path d="M14 3a8 8 0 0 1 7 7m-7-3a4 4 0 0 1 3 3"/>',
@@ -32,6 +31,7 @@
     speak:'<path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6" stroke-width="2.5"/>',
     packs:'<path d="M12 2.5 3.5 7v10L12 21.5l8.5-4.5V7L12 2.5Z"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10"/>',
     history:'<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/>',
+    diagnostics:'<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M7 12h2l2-4 2 8 2-4h2"/>',
     permissions:'<path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5Zm-4 9 3 3 5-5"/>',
     mydot:'<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M4.5 16a8.5 8.5 0 1 1 4.3 4M5 15.5 3 21l5.8-1.6"/>',
     computer:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/>',
@@ -111,7 +111,7 @@
     ["请先结束 Skydive 看屏语音","End Skydive before starting voice chat."],
     ["请先处理待插入的内容","Review pending content before starting voice."],
     ["已保留当前会话中的草稿","Kept the current chat draft."],
-    ["填写接续草稿","Draft a follow-up"],
+    ["填写接续草稿","Draft a follow-up"],["诊断日志","Diagnostics"],
     ["继续核对上一次的执行结果，只做未完成的部分。","Check the previous results and continue only the unfinished work."],
     ["请先确认输入法候选词","Finish IME input first."],
     ["请先处理附件或等待任务提交完成","Finish attachments or wait for the task to start."],
@@ -631,13 +631,13 @@
   document.addEventListener("visibilitychange",()=>{if(document.hidden)endOfficial()});
   window.addEventListener("pagehide",()=>endOfficial());
   const destinations=[
-    ["desktop","桌面布局"],["tools","手机工具"],["mobileTerminal","手机终端"],
+    ["desktop","桌面布局"],["mobileTerminal","手机终端"],
     ["desktopVoice","桌面语音 · 手机麦克风","Desktop voice · phone mic"],
     ["dragFile","拖出文件到其他应用","Drag a file to another app"],
     ["globe","全球社区"],["system","Root 助手"],
     ["floating","悬浮窗与共享"],["browser","内置浏览器"],["calls","AI 接打电话"],
     ["mydot","我的 Dot"],["computer","连接电脑"],
-    ["models","模型设置"],["permissions","权限与连接"],["community","用户群与支持"],["reconnect","重新连接"]
+    ["models","模型设置"],["permissions","权限与连接"],["diagnostics","诊断日志"],["community","用户群与支持"],["reconnect","重新连接"]
   ];
   // Desktop profileFooter.showPet / hidePet / showMini dispatch official
   // avatar-overlay-open directly to Codex main process (rendered via official
@@ -1037,26 +1037,27 @@
     shortcuts?.remove();shortcuts=null;
     reflect();mountContextActions();queueSettings();syncHomeHeroWirelessNote();syncLanguagePreference();maybeApplyPendingSystemLocale();schedule();
   }).observe(root,{attributes:true,attributeFilter:["lang","data-codex-locale-ready"]});
-  let shortcuts=null, toolsExpanded=false;
+  let shortcuts=null;
   let headerEnd=null;
-  // Android System WebView 124 does not apply anchor-size() from the shell.
-  // Measure the actual toolbar instead of letting Summary overlap Show tabs.
+  // The main bar references --titlebar-end-controls in its own margin.
+  // Only the trailing slot owns this space, even on WebViews without anchor-size().
+  const endSlot=titlebar+' [data-app-shell-header-slot="end"]';
+  function setHeaderEnd(width){
+    if(Number.isFinite(width) && width>0)root.style?.setProperty("--phone-header-end",Math.ceil(width)+"px");
+    else root.style?.removeProperty?.("--phone-header-end");
+  }
   const headerObserver=typeof ResizeObserver!=="undefined"?new ResizeObserver(entries=>{
     for(const entry of entries||[]){
-      if(entry.target!==headerEnd)continue;
-      const width=entry.borderBoxSize?.[0]?.inlineSize ?? entry.target.offsetWidth;
-      if(width>0 && width<400)root.style.setProperty("--phone-header-end",Math.ceil(width)+"px");
-      else root.style.removeProperty?.("--phone-header-end");
+      if(entry.target===headerEnd)setHeaderEnd(entry.borderBoxSize?.[0]?.inlineSize ?? headerEnd.offsetWidth);
     }
   }):null;
   function observeTitlebarWidth(){
-    const end=document.querySelector(titlebar+' [class*="titlebar-end-controls"]')||null;
-    if(headerEnd!==end){
-      headerObserver?.disconnect?.();
-      headerEnd=end;
-      if(end)headerObserver?.observe(end);
-      else root.style?.removeProperty?.("--phone-header-end");
-    }
+    const end=document.querySelector(endSlot)||null;
+    if(headerEnd===end)return;
+    headerObserver?.disconnect();
+    headerEnd=end;
+    setHeaderEnd(end?.offsetWidth);
+    if(end)headerObserver?.observe(end);
   }
   function desktopToolBlocked(path){
     if(busy)return localLabel("请等待任务提交完成");
@@ -1084,16 +1085,11 @@
         localLabel(destination==="phone"?"手机布局":textLabel);
       const entry=button(destination,label,()=>{
         if(!port || !group.isConnected || group!==shortcuts)return;
-        if(name==="tools"){
-          toolsExpanded=!toolsExpanded;
-          entry.setAttribute("aria-expanded",String(toolsExpanded));
-          return;
-        }
         if(busy){toast(localLabel("请等待任务提交完成"));return}
         if(name==="desktop"){desktopAction(desktop?"phone":"desktop");return}
         const client=port, path=location.pathname;
         if(desktopBridge){
-          if(!desktop || !toolsExpanded || document.hidden || !visible(entry) || currentPath!==path)return;
+          if(!desktop || document.hidden || !visible(entry) || currentPath!==path)return;
           const blocked=desktopToolBlocked(path);
           if(blocked)return toast(blocked);
         }
@@ -1124,7 +1120,6 @@
         });
       });
       entry.dataset.phoneDestination=destination;
-      if(name==="tools")entry.setAttribute("aria-expanded",String(toolsExpanded));
       const title=document.createElement("span");
       title.textContent=label;
       entry.append(title);group.append(entry);
@@ -1928,6 +1923,7 @@
     }else if(observed?.id===rpc.id && observed.ended==null){
       observed.ended=now();
       observed.success=rpc.status==="completed";
+      observed.interrupted=rpc.status==="interrupted";
     }
   });
   // The desktop creates a local UUID before app-server assigns a thread.
@@ -1965,7 +1961,103 @@
     if(isEndCallAria(aria))return official?.path!==location.pathname;
     return isStopAria(aria);
   });
+  // A follow-up belongs only to the user bubble which opened this voice turn.
+  // Never replay an ambiguous request, edit a draft, or start a new turn here.
+  function finishCorrection(turn,job,accepted){
+    if(turn!==spokenTurn || turn.inflight!==job)return;
+    clearTimeout(job.timer);turn.inflight=null;
+    if(!accepted || job.halt)cancelSpoken();
+    post({type:"chat-voice-steered",id:turn.id,path:location.pathname,accepted,halt:job.halt});
+    if(accepted && !job.halt && editor() && !plainText(editor()))flushCorrection(turn);
+  }
+  function flushCorrection(turn){
+    if(turn!==spokenTurn || !turn.corrections.length || turn.inflight)return;
+    const path=location.pathname, reply=turn.replies.get(path);
+    const job=turn.corrections[0];
+    if(document.hidden || !chatVoice || active || voiceActive || reconnectRequired ||
+       now()-job.at>4000 || reply?.ended!=null)return finishSpoken(turn);
+    if(!turn.sent || !turn.seen || !reply || path!==turn.path || path==="/")return;
+    const user=[...document.querySelectorAll(userText)].at(-1);
+    if(!visible(user) || voiceKey(voiceRow(user))!==reply.id)return;
+    const el=editor();
+    if(!visible(el) || composingEditor || plainText(el) || hasAttachments(el) ||
+       overlay(blockers) || restore || quotes.some(q=>q.path===path))return finishSpoken(turn);
+    const stops=[...current.querySelectorAll('button[aria-label],[data-testid="stop-button"]')].filter(b=>{
+      const label=b.ariaLabel||b.getAttribute("aria-label")||"";
+      return b!==voiceBtn && b!==chatBtn && visible(b) && !b.disabled &&
+        b.getAttribute("aria-disabled")!=="true" && !isEndCallAria(label) &&
+        (b.dataset.testid==="stop-button" || isStopAria(label));
+    });
+    if(stops.length!==1)return;
+    turn.corrections.shift();
+    turn.inflight=job;
+    job.target=reply.id;
+    job.timer=setTimeout(()=>finishCorrection(turn,job,false),8000);
+    if(job.halt){
+      job.dispatched=true;
+      stops[0].click();
+      return;
+    }
+    const mode=el.getAttribute("inputmode");
+    try{
+      el.setAttribute("inputmode","none");
+      protectEditorScale(el);
+      el.focus({preventScroll:true});
+      if(!window.codexAppendDraft?.(job.text,el) || document.activeElement!==el ||
+         plainText(el).trim()!==job.text || !chatVoice || active || voiceActive ||
+         document.hidden || location.pathname!==path || editor()!==el ||
+         spokenTurn!==turn || turn.inflight!==job || reply.ended!=null ||
+         hasAttachments(el) || composingEditor || overlay(blockers))
+        return finishCorrection(turn,job,false);
+      // The renderer owns the running conversation and its follow-up policy.
+      // Invoke its explicit steering action once. Never press generic Send on failure.
+      job.dispatched=true;turn.steered=true;
+      voiceCommand("composer.steer");
+    }catch{finishCorrection(turn,job,false)}
+    finally{
+      if(mode===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",mode);
+      requestAnimationFrame(()=>{
+        if(document.activeElement===el && !composingEditor && !plainText(el))el.blur();
+      });
+    }
+  }
+  function correctSpoken(msg){
+    const turn=spokenTurn;
+    if(!turn || turn.id!==msg.id || !chatVoice || !turn.sent ||
+       typeof msg.request!=="string" || !/^[a-f0-9-]{36}$/.test(msg.request) ||
+       spokenIds.has(msg.request))return;
+    if(msg.path!==turn.path || typeof msg.text!=="string" || !msg.text.trim() ||
+       msg.text.length>4096 || document.hidden)return finishSpoken(turn);
+    if(turn.inflight?.halt || turn.corrections[0]?.halt)return;
+    spokenIds.add(msg.request);
+    if(spokenIds.size>256)spokenIds.delete(spokenIds.values().next().value);
+    if(msg.halt===true){
+      turn.corrections.length=0;
+      clearTimeout(turn.inflight?.timer);turn.inflight=null;
+    }
+    if(turn.corrections.length>=4)return finishSpoken(turn);
+    turn.corrections.push({id:msg.request,text:msg.text.trim(),at:now(),halt:msg.halt===true});
+    flushCorrection(turn);
+  }
+  window.addEventListener("message",event=>{
+    const turn=spokenTurn,msg=event.data;
+    if(!turn?.sent || event.source!==window || event.origin!==location.origin ||
+       msg?.type!=="mcp-notification" || msg.hostId!=="local" ||
+       (msg.method!=="item/started" && msg.method!=="item/completed"))return;
+    const {item,threadId,turnId}=msg.params||{};
+    if(item?.type!=="userMessage" || typeof item.id!=="string" || !item.id ||
+       item.id.length>256 || typeof threadId!=="string" || typeof turnId!=="string" ||
+       "/thread/"+threadId!==location.pathname || turn.receipts.has(item.id))return;
+    if(turn.receipts.size>=256)return finishSpoken(turn);
+    turn.receipts.add(item.id);
+    const job=turn.inflight;
+    if(!job?.dispatched || job.halt || job.target!==turnId || turn.path!==location.pathname ||
+       !Array.isArray(item.content) || item.content.length!==1 || item.content[0]?.type!=="text" ||
+       typeof item.content[0].text!=="string" || item.content[0].text.trim()!==job.text)return;
+    finishCorrection(turn,job,!document.hidden && chatVoice);
+  });
   function cancelSpoken(){
+    clearTimeout(spokenTurn?.inflight?.timer);
     clearTimeout(voiceTimer);spokenTurn=null;
   }
   function finishSpoken(turn,text=""){
@@ -1982,6 +2074,8 @@
     if(currentPath!==location.pathname)sync();
     const {pathname:path}=location;
     if(creatingSpokenThread() && now()-turn.at<12000 && !document.hidden && !active && !voiceActive){
+      if(turn.corrections.length)flushCorrection(turn);
+      if(turn!==spokenTurn)return;
       voiceTimer=setTimeout(()=>monitorSpoken(turn),200);
       return;
     }
@@ -1989,6 +2083,7 @@
        (path!==turn.path && !(turn.path==="/" && path===draftPath() && path!=="/")))
       return finishSpoken(turn);
     const reply=turn.replies.get(path);
+    if(reply?.interrupted && turn.inflight?.halt)return finishCorrection(turn,turn.inflight,true);
     if(reply?.ended!=null && (!reply.success || now()-reply.ended>10000))return finishSpoken(turn);
     const user=[...document.querySelectorAll(userText)].at(-1);
     const row=voiceRow(user), key=voiceKey(row);
@@ -1996,9 +2091,12 @@
     // history is virtualized. Node identity is not a durable turn identifier.
     // Ignore the previous row even if the user speaks the same prompt again.
     const previous=user===turn.previous || (key && key===turn.previousKey);
-    if(visible(user) && !previous && user.textContent.trim()===turn.text) {
+    if(visible(user) && !previous && (user.textContent.trim()===turn.text ||
+       (turn.seen && reply && key===reply.id && turn.steered))) {
       turn.seen=true;
       if(turn.path!==path){turn.path=path;post({type:"chat-voice-bound",id:turn.id,path})}
+      flushCorrection(turn);
+      if(turn!==spokenTurn)return;
       const answer=[...(row?.querySelectorAll(answerText)||[])].filter(el=>{
         const item=el.closest("[data-completed-response-item]")?.dataset;
         if(!item || path!=="/thread/"+item.responseUpdateThread)return false;
@@ -2010,7 +2108,7 @@
       }).at(-1);
       const value=answer?.textContent?.trim()||"";
       if(value!==turn.value){turn.value=value;turn.changed=now()}
-      if(value && !generatingReply() && now()-turn.changed>(reply?.success?250:1200)) {
+      if(value && !turn.inflight && !turn.corrections.length && !generatingReply() && now()-turn.changed>(reply?.success?250:1200)) {
         const copy=answer.cloneNode(true);
         copy.querySelectorAll("button,pre,script,style,[aria-hidden=true]").forEach(el=>el.remove());
         return finishSpoken(turn,(copy.textContent.trim()||localLabel("请查看对话中的代码")).slice(0,3500));
@@ -2055,7 +2153,7 @@
     }
     if(!appended)return reject();
     const previous=[...document.querySelectorAll(userText)].at(-1);
-    const turn=spokenTurn={id:msg.id,path,text:msg.text.trim(),at:now(),replies:new Map(),
+    const turn=spokenTurn={id:msg.id,path,text:msg.text.trim(),at:now(),replies:new Map(),corrections:[],receipts:new Set(),
       previous,previousKey:voiceKey(voiceRow(previous))};
     function sendOnce(){
       if(spokenTurn!==turn)return;
@@ -2169,7 +2267,7 @@
   const recoveryItem='[data-transcript-key^="system-error"]';
   const liveInterruption='[data-transcript-key^="activity-agent-activity-standalone:"]';
   const recoveryCard='aside.relative.isolate .text-pretty > span.wrap-anywhere';
-  function latestInterruption(){
+  function latestError(){
     if(!current || location.pathname!==draftPath() || location.pathname==="/")return null;
     const turns=current.closest("main")?.querySelectorAll?.("[data-turn-key]");
     const last=turns?.[turns.length-1];
@@ -2178,12 +2276,19 @@
     const item=row?.matches(recoveryItem)?row.querySelector(recoveryCard):
       row?.matches(liveInterruption)?row.querySelector("[data-local-conversation-item-target-ids] "+recoveryCard):null;
     if(!visible(item))return null;
+    if(/^(?:stream disconnected before completion\b|unexpected status \d{3}\b|request timed out\b|HTTP [45]\d\d\b|error\b|错误|请求失败|网络异常|连接失败)/i.test(item.textContent.trim()))return item;
+    return null;
+  }
+  function latestInterruption(){
+    const item=latestError();
+    if(!item)return null;
     return /^(?:stream disconnected before completion\b|unexpected status (?:502|503|504)\b|request timed out\b)/i.test(item.textContent.trim())?item:null;
   }
   function mountRecovery(){
-    const item=latestInterruption(), path=location.pathname;
+    const item=latestError(), path=location.pathname;
     if(item && recovery?.item===item && recovery.path===path && recovery.button.isConnected)return;
-    recovery?.button.remove();
+    if(recovery && recovery.button!==recovery.diagnostics)recovery.button.remove();
+    recovery?.diagnostics.remove();
     recovery=null;
     if(!item)return;
     const button=document.createElement("button");
@@ -2206,8 +2311,25 @@
       protectEditorScale(el);
       if(window.codexAppendDraft?.(localLabel("继续核对上一次的执行结果，只做未完成的部分。"),el))checkpoint();
     };
-    item.parentElement.append(button);
-    recovery={item,path,button};
+    const diagnostics=document.createElement("button");
+    diagnostics.type="button";
+    diagnostics.className="codex-phone-recovery";
+    diagnostics.textContent=localLabel("诊断日志");
+    diagnostics.onclick=event=>{
+      if(!event.isTrusted || document.hidden || !visible(diagnostics) || path!==location.pathname ||
+         path!==currentPath || recovery?.diagnostics!==diagnostics || latestError()!==item)return;
+      post({type:"open",page:"diagnostics"});
+    };
+    // Do not send DOM strings, conversation IDs, routes or provider bodies.
+    const error=item.textContent.trim().slice(0,100);
+    const status=Number(/^(?:unexpected status|HTTP) ([45][0-9]{2})\b/i.exec(error)?.[1])||0;
+    const code=status?"chat_http":/^stream disconnected/i.test(error)?"chat_interrupted":
+      /^request timed out/i.test(error)?"chat_timeout":"chat_error";
+    post({type:"chat-diagnostic",code,status});
+    const recoverable=latestInterruption()===item;
+    if(recoverable)item.parentElement.append(button);
+    item.parentElement.append(diagnostics);
+    recovery={item,path,button:recoverable?button:diagnostics,diagnostics};
   }
   function sync(mount=true) {
     if(!port||!document.body)return;
@@ -2374,6 +2496,14 @@
         postPendingSystemLocale(entry);
         return;
       }
+      if(msg.type==="refresh-chat-path"){
+        // The renderer can replace the temporary route between the first bubble
+        // and the first tool call. Only report this document's real, visible route.
+        if(!document.hidden && !temporaryThread() && /^\/thread\/[A-Za-z0-9_-]{1,160}$/.test(location.pathname)){
+          post({type:"chat-path",path:location.pathname});
+        }
+        return;
+      }
       if(msg.type==="official-voice-open"){startOfficial(msg);return}
       if(msg.type==="official-voice-close"){if(official?.id===msg.id)endOfficial();return}
       if(msg.type==="desktop-action" && (desktop||msg.name==="desktop")){desktopAction(msg.name);return}
@@ -2471,6 +2601,8 @@
       }else if(msg.type==="chat-level"){
         if(chatVoice && orb?.renderer)orb.renderer.setAudioLevels(msg.levels);
         return;
+      }else if(msg.type==="chat-voice-steer"){
+        correctSpoken(msg);return;
       }else if(msg.type==="chat-voice-send"){
         sendSpoken(msg);return;
       }else if(msg.type==="quote-image"){

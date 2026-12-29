@@ -1,21 +1,21 @@
 > **Enjoying `codex go`?** Built independently — free, BYOK, no root. Tap **[☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** to support the author, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4))!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1116</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1118</sub></p>
 
 <p align="center"><strong>Codex CLI chạy trực tiếp trên điện thoại Android của bạn</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1116**
+> **Android Build 1118**
 >
-> - [Mới] Trong giao diện máy tính, hãy tìm cuộc trò chuyện, thao tác và tệp dự án từ thanh bên.
-> - [Cải thiện] Nhập liệu ở chế độ dọc mượt hơn và màn hình ảo cập nhật nhanh hơn.
-> - [Đã sửa] Đã sửa lỗi ứng dụng tự đóng khi tham chiếu một số tệp hoặc kỹ năng và lỗi trùng tệp đính kèm.
+> - [Mới] Chụp ảnh để thêm vào tin nhắn nháp hoặc yêu cầu Codex duyệt web. Lưu ảnh chụp toàn màn hình ảo hay vùng đã chọn, hoặc video 3 giây không có âm thanh. Bạn có thể xem trước và chia sẻ nhật ký chẩn đoán trên máy. Biểu tượng ứng dụng phiên bản Giáng sinh đặc biệt.
+> - [Cải thiện] Mở trực tiếp các công cụ điện thoại từ thanh bên. Các tác vụ độc lập chạy song song và Codex liên tục theo dõi thay đổi trên màn hình ảo khi thao tác. Bạn có thể ngắt lời đọc và bổ sung chỉ dẫn. Ứng dụng tự thử lại sau một số lỗi tạm thời và kiểm tra bản cập nhật khi bạn quay lại. Nếu bạn chưa nêu mục đích sử dụng, ứng dụng tự chọn mô hình phù hợp trong số các mô hình đã cấu hình. Lựa chọn thủ công của bạn được ưu tiên.
+> - [Đã sửa] Đã sửa lỗi tiêu đề trò chuyện bị cắt và các nút chồng lên nhau trên một số điện thoại, chạm nhầm khi chuyển trang, gửi tin nhắn trùng, phản hồi bị ngắt và thiếu các mô hình như Raccoon trong danh sách.
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1116-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1118-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1116 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1118 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -148,15 +148,15 @@
 
 <p>Đặt câu hỏi, giao việc và điều chỉnh yêu cầu ngay khi công việc đang diễn ra trong cùng một cuộc trò chuyện. Nhập /assist để mở 17 công cụ hoặc /circle để chọn và kiểm tra một vùng ảnh trước khi tìm kiếm. Khi ứng dụng đề xuất chia việc, bạn có thể chọn dùng một màn hình hoặc nhiều màn hình ảo.</p>
 
-## Tải xuống · v0.3.9 · ARM64 Build 1116
+## Tải xuống · v0.3.9 · ARM64 Build 1118
 
-[ARM64 · 1116](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1116/Sol-Next-v0.3.9-build.1116-arm64.apk) · [Universal · ARM64 + x86_64 · Bản cũ 1059 · 779.7 MiB · chỉ cập nhật thủ công](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1118](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1118/Sol-Next-v0.3.9-build.1118-arm64.apk) · [Universal · ARM64 + x86_64 · Bản cũ 1059 · 779.7 MiB · chỉ cập nhật thủ công](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>Cài bản cập nhật đè lên phiên bản hiện có mà không gỡ ứng dụng. Một số tính năng cần được cấp quyền hoặc cần cấu hình mô hình AI.</p>
 
-Android 10+ · ARM64 APK 1116 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1118 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[Ghi chú phát hành](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116) · [Kết quả kiểm thử và giới hạn](../guides/v036-verification.md) · [Cộng đồng](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[Ghi chú phát hành](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118) · [Kết quả kiểm thử và giới hạn](../guides/v036-verification.md) · [Cộng đồng](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>Kho video giới thiệu các phiên bản trước</summary>

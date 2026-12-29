@@ -894,4 +894,18 @@ class ManagedResponsesStreamTest {
         }
         assertFailed(forward(role + call(0, "call_a", "apply_patch", patchArgs), patchReq))
     }
+
+    @Test fun lookaheadUnderstandsCrAndDoesNotConsumeOrWaitForMoreBytes() {
+        for (eol in listOf("\n", "\r", "\r\n")) {
+            for (suffix in listOf("", "data: hello", "data: hello" + eol, "event: ping" + eol + "data: x" + eol)) {
+                val source = Buffer().writeUtf8(suffix)
+                assertFalse(ManagedResponsesStream.hasCompleteBufferedEvent(source))
+                assertEquals(suffix, source.readUtf8())
+            }
+            val sequence = ("event: message" + eol + "data: 正文" + eol + eol).repeat(2048)
+            val buffer = Buffer().writeUtf8(sequence)
+            assertTrue(ManagedResponsesStream.hasCompleteBufferedEvent(buffer))
+            assertEquals(sequence, buffer.readUtf8())
+        }
+    }
 }

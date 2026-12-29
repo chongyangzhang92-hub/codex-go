@@ -2111,7 +2111,7 @@ class SolUniversalSkydiveService : Service() {
                         }
                         if (!target.focused) {
                             val focus = app.skydiveCore.performVerifiedTap(vd, act.x, act.y,
-                                label = "聚焦输入框", canAct = ::sameEditorScreen)
+                                label = "聚焦输入框", boundTarget = target, focusOnly = true, canAct = ::sameEditorScreen)
                             val focused = app.skydiveCore.readScreenTree(vd, recordState = false).items.singleOrNull {
                                 it.focused && SkydiveActionPolicy.matchesTargetEditor(it, target, act.x, act.y)
                             }

@@ -1,4 +1,4 @@
-# codex go (Android · iOS · HarmonyOS) · v0.3.9 · Build 1116
+# codex go (Android · iOS · HarmonyOS) · v0.3.9 · Build 1118
 
 [Android demo with captions in nine languages](https://solnext.app/watch/en/) · [淘宝实录与分段字幕](https://solnext.app/watch/zh/) · [All ten recordings](https://solnext.app/demo.html)
 
@@ -13,21 +13,21 @@ After each virtual screen action, the next frame wakes the task. Build 1064 also
 
 虚拟屏操作后，新画面一到就会唤醒任务。1064 版改进了异常等待处理和复杂页面上的控件定位。直接用自然语言说出需求，codex go 会自行判断调用 CLI 或者虚拟屏。你可以让 AI 接打电话，也可以在共享屏幕时通过悬浮窗提问。从 1066 版起，新老账号登录后均可自愿开通托管模型服务。充值由人工核账，不自动续费。你仍可在 CC Switch 中使用自行配置的模型。
 
-Android Build 1116
-[Added] In desktop layout, search chats, actions and project files from the sidebar. Phone tools support microphone access and dragging files to other apps.
-[Improved] Both phone and desktop layouts now open directly in Codex. A simpler title bar, smoother portrait typing, faster virtual screen updates and clearer feedback when returning control.
-[Fixed] Resolved crashes with some file and skill references, unresponsive Stop buttons, duplicate attachments, misplaced drafts and interrupted replies from some models.
+Android Build 1118
+[Added] Take a photo for a chat draft, ask Codex to browse the web, and save a virtual screen, a selected area or a three-second silent clip. Preview and share local diagnostic logs. A special Christmas edition app icon.
+[Improved] Phone tools are now directly available in the sidebar. Independent tasks can run in parallel. The virtual screen keeps tracking changes during actions. Interrupt spoken replies and add instructions while Codex works. Automatic recovery from some temporary errors, and update checks when returning to the app. If no use case is specified, the app picks a suitable model from those configured. Your manual choice takes priority.
+[Fixed] Fixed clipped chat titles and overlapping buttons on some phones, incorrect taps after page changes, duplicate messages, interrupted replies, and missing models such as Raccoon.
 
 Tap Talk with Codex to start voice in the current chat. If prompted, allow microphone access to continue. Root assistant shows the device model and bootloader lock status.
 
-Android Build 1116
-【新增】桌面布局支持从侧栏搜索对话、操作和项目文件，手机工具可使用手机麦克风和跨应用文件拖拽。
-【优化】统一使用 Codex，保留手机布局和桌面布局，精简顶部操作区，改善竖屏输入、虚拟屏画面更新、操作反馈和接管后的恢复体验。
-【修复】修复部分文件和技能引用导致的闪退、停止按钮失效、附件重复、草稿错位，以及部分模型回复中断的问题。
+Android Build 1118
+【新增】可以拍照添加到聊天草稿，按指令浏览网页，保存虚拟屏全屏截图、选区截图或 3 秒无声短片。出错时可预览并分享诊断日志。新增圣诞特别版应用图标。
+【优化】手机工具现已在侧边栏逐项展示，点开即可使用。可独立处理的任务会自动并行推进。虚拟屏操作时持续观察变化，说话时可继续补充任务，也能打断朗读。部分临时错误可自动重试，返回应用时自动检查更新。未指定用途时，自动匹配已配置的合适模型，手动选择优先。
+【修复】修复部分手机标题显示不全和按钮重叠、页面切换后可能误点、消息重复发送、部分回复中断，以及小浣熊等模型未出现在列表中的问题。
 
 在普通对话中点「Codex 实时语音」直接开始，首次允许使用麦克风后即可继续。「Root 助手」可查看本机型号和引导加载程序的锁定状态。
 
-The Build 1116 tag includes the Android, iOS and HarmonyOS client source under Apache License 2.0. Some runtime assets are distributed separately. Release signing material is private. Third-party components retain their own licenses.
+The Build 1118 tag includes the Android, iOS and HarmonyOS client source under Apache License 2.0. Some runtime assets are distributed separately. Release signing material is private. Third-party components retain their own licenses.
 
 - Six earlier phone recordings https://solnext.app/demo.html
 - Compare prices on Taobao https://solnext.app/media/v030/demo-v030-taobao.mp4
@@ -37,7 +37,7 @@ The Build 1116 tag includes the Android, iOS and HarmonyOS client source under A
 - Media kit in eight languages https://solnext.app/media/codex-go-media.zip
 - Previously published source https://github.com/chongyangzhang92-hub/codex-go
 - Featured Real-Phone Demo (5.7s, Zero-ChatGPT Skydive on DeepSeek V4.1 Flash 1214): https://solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4 (Fast: https://dl.solnext.app/media/v038/demo-v038-zero-chatgpt-skydive-deepseek-v41-flash.mp4)
-- Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1116
+- Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118
 - Worldwide launch discussion https://github.com/chongyangzhang92-hub/codex-go/discussions/19
 - 0.3.7 English guide https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037-en.md
 - 0.3.7 中文指南 https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037.md
@@ -59,9 +59,9 @@ codex go includes Dot — a complete recreation of the proactive ChatGPT Dot / M
 
 ## Install (Android · iOS · HarmonyOS)
 
-- **Android 10–17 (Full virtual screens)**: Download `Sol-Next-v0.3.9-build.1116-arm64.apk` (595,081,419 bytes, SHA-256 `bf0b220bb880a36301ac39c6ad2dd0baa6364330998c0034bde1749a495f857d`) via https://dl.solnext.app/fast/ or https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1116-arm64.apk or https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1116/Sol-Next-v0.3.9-build.1116-arm64.apk.
+- **Android 10–17 (Full virtual screens)**: Download `Sol-Next-v0.3.9-build.1118-arm64.apk` (596,711,627 bytes, SHA-256 `fa5a61a698e5c23484ab3bcb45c6bc572e26d3c5c70863f2853bb6cda6dc2325`) via https://dl.solnext.app/fast/ or https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1118-arm64.apk or https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1118/Sol-Next-v0.3.9-build.1118-arm64.apk.
 - **iOS 17+ (No virtual-screen tasks)**: Download prebuilt `CodexGo-v0.3.8-build.1085-iOS.ipa` (338,699 bytes, SHA-256 `15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38`) via https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa or GitHub Release, and sideload with AltStore / SideStore / Sideloadly / TrollStore (trust profile in Settings → General → VPN & Device Management) or build `ios/` in Xcode 16+. Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/ios/README.md
-- **HarmonyOS (No virtual-screen tasks)**: HarmonyOS 2/3/4 installs `Sol-Next-v0.3.9-build.1116-arm64.apk` directly; HarmonyOS NEXT 5.0+ opens `harmonyos/` in DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or opens the ARM64 `.apk` via Huawei EasyAbroad (卓易通). Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md
+- **HarmonyOS (No virtual-screen tasks)**: HarmonyOS 2/3/4 installs `Sol-Next-v0.3.9-build.1118-arm64.apk` directly; HarmonyOS NEXT 5.0+ opens `harmonyos/` in DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or opens the ARM64 `.apk` via Huawei EasyAbroad (卓易通). Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md
 - **Model access and performance**. Use your account or configure your own provider with CC Switch. Available credit and rate limits depend on the provider and account. The phone gateway limits concurrent work to keep controls responsive. [Earlier benchmark](https://solnext.app/media/v038/codex-go-latency-tps-benchmark.jpg)
 - Universal ARM64 + x86_64, legacy Build 1059, manual download only https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk (817,590,278 bytes)
 - Universal SHA-256 7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773

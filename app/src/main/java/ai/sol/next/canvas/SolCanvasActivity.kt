@@ -362,6 +362,7 @@ class SolCanvasActivity : ComponentActivity() {
         }
     }
 
+    private var mobileUpdateChecks: Job? = null
     private var wirelessStartJob: Job? = null
     private var wirelessPermissionPending = false
 
@@ -716,7 +717,13 @@ class SolCanvasActivity : ComponentActivity() {
             },
         )
         if (mobile) mobileActivityStartup?.resume(lifecycleScope) {
-            if (app.otaManager.updateUiEnabled) app.otaManager.onHostActivityResumed(this)
+            if (app.otaManager.updateUiEnabled) {
+                app.otaManager.onHostActivityResumed(this)
+                mobileUpdateChecks?.cancel()
+                mobileUpdateChecks = lifecycleScope.launch {
+                    app.otaManager.watchMobileForeground()
+                }
+            }
         } else app.otaManager.onHostActivityResumed(this)
         if (!ai.sol.next.BuildConfig.SOL_CODEX_MOBILE) ai.sol.next.voice.SolWakeWordService.sync(this, app.realtimeVoicePrefs.state.value.wakeWordEnabled)
         app.appScope.launch(Dispatchers.IO) {
@@ -730,6 +737,8 @@ class SolCanvasActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        mobileUpdateChecks?.cancel()
+        mobileUpdateChecks = null
         wirelessStartJob?.cancel()
         mobileActivityStartup?.pause()
         mobileStartup.onPause()

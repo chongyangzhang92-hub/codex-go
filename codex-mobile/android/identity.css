@@ -16,7 +16,9 @@ html:not([data-phone-wide]) [class~="group/home-composer-layout"] [data-testid="
   content: "";
   position: absolute;
   inset: 0;
-  background: url("/assets/codex-app-ga-logo.dfddfb85d7.png") center / contain no-repeat;
+  background: url("/codex-go.png") center / cover no-repeat;
+  border-radius: 27%;
+  box-shadow: 0 1px 3px rgb(31 64 112 / 12%);
   pointer-events: none;
 }
 /* The work-mode & chat-home headings share the same balanced mobile guide typography. */

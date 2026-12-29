@@ -141,7 +141,7 @@ internal object ManagedResponsesStream {
         private val textSink: (String) -> Unit,
         private val startTool: (String, String, String?) -> Int,
         private val toolArgs: (Int, String) -> Unit,
-        private val drainText: () -> Unit,
+        private val drainText: (BufferedSource?) -> Unit,
         private val progressSink: () -> Unit,
         private val truncatedSink: () -> Nothing,
         private val finishSink: (Long?, Long?, Int?, Int?) -> Unit,
@@ -151,7 +151,7 @@ internal object ManagedResponsesStream {
         fun text(fragment: String) = textSink(fragment)
         fun toolStart(id: String, name: String, signature: String? = null) = startTool(id, name, signature)
         fun toolArguments(index: Int, fragment: String) = toolArgs(index, fragment)
-        fun drainBufferedText() = drainText()
+        fun drainBufferedText(source: BufferedSource? = null) = drainText(source)
         fun progressIfIdle() = progressSink()
         fun truncated(): Nothing = truncatedSink()
         fun finish(input: Long?, output: Long?, cached: Int?, reasoning: Int?) =
@@ -165,11 +165,13 @@ internal object ManagedResponsesStream {
         val buffer = source.buffer
         var start = 0L
         while (start < buffer.size) {
-            val lf = buffer.indexOf(10.toByte(), start)
-            if (lf < 0 || lf + 1 >= buffer.size) return false
-            if (buffer[lf + 1] == 10.toByte() ||
-                (buffer[lf + 1] == 13.toByte() && lf + 2 < buffer.size && buffer[lf + 2] == 10.toByte())) return true
-            start = lf + 1
+            val end = buffer.indexOfElement(lineEndings, start)
+            if (end < 0 || end + 1 >= buffer.size) return false
+            start = end + 1
+            // A CRLF pair is one line ending, not an event boundary. Never request
+            // another network byte to decide whether to flush already parsed text.
+            if (buffer[end] == 13.toByte() && buffer[start] == 10.toByte()) start++
+            if (start < buffer.size && (buffer[start] == 10.toByte() || buffer[start] == 13.toByte())) return true
         }
         return false
     }
@@ -379,7 +381,7 @@ internal object ManagedResponsesStream {
         }
 
         private val fields = SseJsonDeltaFastPath.Cursor(chatTextPlan)
-        private val deltaBuffer = okio.Buffer()
+        private val eventBuffer = okio.Buffer()
         private val deltaPrefix = ("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"" +
             messageId + "\",\"output_index\":0,\"content_index\":0,\"delta\":\"").encodeUtf8()
 
@@ -420,7 +422,12 @@ internal object ManagedResponsesStream {
 
         fun nativeCallCount() = calls.size
 
-        fun drainBufferedText() = flushPendingText(true)
+        fun drainBufferedText(source: BufferedSource?) {
+            // Reasoning, control and tool frames often have no pending display text.
+            if (pendingText.isNotEmpty() && (source == null || !hasCompleteBufferedEvent(source))) {
+                flushPendingText(true)
+            }
+        }
 
         fun nativeText(fragment: String) {
             if (fragment.isEmpty()) return
@@ -470,9 +477,21 @@ internal object ManagedResponsesStream {
             }
             // Serialize the entire tree in one pass. Nested toString() calls copy the full reply at every level.
             val encoded = Json.encodeToString(JsonObject.serializer(), payload)
-            val frame = "event: $type\ndata: $encoded\n\n".toByteArray(Charsets.UTF_8)
             delivery.checkWriting()
-            out.write(frame)
+            eventBuffer.writeUtf8("event: ").writeUtf8(type).writeUtf8("\ndata: ")
+                .writeUtf8(encoded).writeUtf8("\n\n")
+            sendEvent()
+        }
+
+        // Avoid a second full string plus a contiguous byte array for every completed
+        // message and tool item. Clear on failure so no partial frame can be replayed.
+        private fun sendEvent() {
+            try {
+                delivery.checkWriting()
+                eventBuffer.writeTo(out)
+            } finally {
+                eventBuffer.clear()
+            }
         }
 
         private fun flush() {
@@ -620,7 +639,7 @@ internal object ManagedResponsesStream {
                         if (terminal) return
                         eventSize = 0L
                         event = ""
-                        if (pendingText.isNotEmpty() && !hasCompleteBufferedEvent(source)) flushPendingText(true)
+                        drainBufferedText(source)
                         progressIfIdle()
                     }
                     line.startsWith("data:") -> data.append(line)
@@ -827,10 +846,9 @@ internal object ManagedResponsesStream {
             if (pendingText.isEmpty()) return
             val fragment = pendingText.toString()
             pendingText.setLength(0)
-            deltaBuffer.write(deltaPrefix).writeEscaped(fragment)
-            val frame = deltaBuffer.writeUtf8("\"}\n\n").readByteArray()
-            delivery.checkWriting()
-            out.write(frame)
+            eventBuffer.write(deltaPrefix).writeEscaped(fragment)
+            eventBuffer.writeUtf8("\"}\n\n")
+            sendEvent()
             if (flush) flush()
         }
 

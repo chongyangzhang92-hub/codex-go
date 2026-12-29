@@ -474,7 +474,7 @@
       // are separate events. Do not report success on queued/stopped loads.
       if (message.error) finish(tab.key,{ok:false,error:String(message.error).slice(0,180)});
       else if (!state.loading && message.committed === true && safeURL(message.url))
-        finish(tab.key,{ok:true,url:state.url,title:state.title});
+        finish(tab.key,{ok:true,url:state.url,title:state.title,mobileTabId:tab.id});
       tab.committed = !state.loading && !message.error && message.committed === true && !!safeURL(message.url);
       if (tab.capture && (!tab.committed || tab.capture.url !== state.url)) cancelCapture(tab);
       if (Object.keys(state).some((key) => state[key] !== tab.state[key])) {

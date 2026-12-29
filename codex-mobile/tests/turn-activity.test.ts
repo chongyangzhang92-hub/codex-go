@@ -18,6 +18,7 @@ function boot(parent = "4242", realPipe: boolean|string = false, apiKey = "", st
     CODEX_WEB_USER_DATA: "/data", CODEX_CLI_PATH: "/bin/codex",
     SOL_WEB_ARGS: JSON.stringify(["-c", exclude, ...(apiKey ? apiArgs : [])]),
     SOL_WEB_OPENAI_KEY: apiKey,
+    SOL_WEB_ACTION_GUARD: "00000000-0000-4000-8000-000000000000",
     SOL_WEB_PARENT: parent,
   };
   const hostStdout: string[]=[];
@@ -438,4 +439,58 @@ test("actual Bun child pipe consumes private screen replies and preserves deskto
       "SOL_SCREEN_ACK "+signal,"SOL_SCREEN_DONE "+signal
     ]);
   }finally{clearTimeout(timer)}
+});
+
+test("a steer retires the exact active turn before dispatch and waits for its own user message",()=>{
+  const {child,start,finish,threadId,hostStdout}=screenHarness();
+  const turn=randomUUID(),other=randomUUID();
+  const digest=createHash("sha256").update("00000000-0000-4000-8000-000000000000:"+threadId+":"+turn).digest("hex");
+  const actions=()=>hostStdout.filter(x=>x.startsWith("SOL_ACTION "));
+  const input=(text:string)=>[{type:"text",text}];
+  const steer=(text:string,expectedTurnId=turn)=>JSON.stringify({id:4,method:"turn/steer",
+    params:{threadId,expectedTurnId,input:input(text)}})+"\n";
+  const delivered=(text:string,turnId=turn)=>JSON.stringify({method:"item/started",
+    params:{threadId,turnId,item:{type:"userMessage",id:"ui",content:input(text)}}})+"\n";
+  expect(child.opts.env.SOL_WEB_ACTION_GUARD).toBeUndefined();
+  start(turn);
+  child.stdin.write(steer("private",other));
+  child.stdin.write(steer("  "));
+  child.stdin.write(JSON.stringify({id:3,method:"turn/start",params:{threadId}})+"\n");
+  expect(actions()).toEqual([]);
+  const first=steer("暂停第一个操作");
+  child.stdin.write(first.slice(0,10));
+  expect(actions()).toEqual([]);
+  child.stdin.write(first.slice(10));
+  for(const b of Buffer.from(steer("核对后再继续")))child.stdin.write(Buffer.from([b]));
+  expect(actions()).toEqual(["SOL_ACTION steer "+digest,"SOL_ACTION steer "+digest]);
+  child.raw.write(delivered("暂停第一个操作")+delivered("核对后再继续",other));
+  expect(actions()).toHaveLength(2);
+  const bytes=Buffer.from(delivered("核对后再继续"));
+  for(let i=0;i<bytes.length;i+=3)child.raw.write(bytes.subarray(i,i+3));
+  child.raw.write(bytes);
+  expect(actions().slice(2)).toEqual(["SOL_ACTION resume "+digest]);
+  finish(turn);
+  child.stdin.write(steer("too late"));
+  expect(actions()).toHaveLength(3);
+  expect(hostStdout.some(line=>line.includes(threadId)||line.includes(turn)||line.includes("核对"))).toBe(false);
+  child.emit("close");
+});
+
+test("interrupt cancels a pending steer and late delivery cannot authorize old work",()=>{
+  const {child,start,threadId,hostStdout}=screenHarness();
+  const turnId=randomUUID();
+  const input=[{type:"text",text:"stop after reading"}];
+  start(turnId);
+  for(const [method,params] of [
+    ["turn/steer",{threadId,expectedTurnId:turnId,input}],
+    ["turn/interrupt",{threadId:randomUUID(),turnId}],
+    ["turn/interrupt",{threadId,turnId:randomUUID()}],
+    ["turn/interrupt",{threadId,turnId}],
+  ])child.stdin.write(JSON.stringify({id:42,method,params})+"\n");
+  child.raw.write(JSON.stringify({method:"item/completed",params:{
+    threadId,turnId,item:{id:"a",type:"userMessage",content:input},
+  }})+"\n");
+  const events=hostStdout.filter(x=>x.startsWith("SOL_ACTION ")).map(x=>x.split(" ")[1]);
+  expect(events).toEqual(["steer","interrupt"]);
+  child.emit("close");
 });

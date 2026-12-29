@@ -78,6 +78,7 @@ internal object CodexMobileHost {
                 put("SOL_WEB_PARENT", android.os.Process.myPid().toString())
                 put("SOL_WEB_ARGS", JSONArray(session.args).toString())
                 put("SOL_WEB_SESSION", nonce)
+                session.actions?.let { put("SOL_WEB_ACTION_GUARD", it.secret) }
                 put("SOL_WEB_PORT", preferredPort.toString())
                 put("BUN_CONFIG_NO_INSTALL", "1")
             }
@@ -145,6 +146,8 @@ internal object CodexMobileHost {
                                 port=line.substringAfter(" ").trim().toIntOrNull() ?: 0
                                 stage="连接本机服务"
                             }
+                            line.startsWith("SOL_ACTION ") && !ended.isCompleted && ownsSession() &&
+                                share?.pushPipe?.get() === pipe -> session.actions?.receive(line)
                             line.startsWith("SOL_SCREEN_") && share?.pushPipe?.get() === pipe ->
                                 share?.pushFeedback(line)
                             line == "SOL_TURN_ACTIVE" -> taskActive(true)

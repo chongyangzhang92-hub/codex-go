@@ -95,9 +95,7 @@ internal class DockVoiceRoute private constructor(
         }
     }
 
-    fun unchanged(current: ProviderProfile?) = current != null && current.id == profile.id &&
-        current.baseUrl == profile.baseUrl && current.apiKey == profile.apiKey &&
-        current.voiceModel == profile.voiceModel && current.protocol == profile.protocol
+    fun unchanged(current: ProviderProfile?) = sameVoiceRoute(profile, current)
 
     private fun request(path: String, body: RequestBody): Request = Request.Builder()
         .url("$base/audio/$path")
@@ -121,8 +119,8 @@ internal class DockVoiceRoute private constructor(
     suspend fun transcribe(wav: ByteArray): String? = transcribeClip(wav).takeIf { it.isNotBlank() }
 
     /** Preserve a valid empty transcript so continuous capture can listen for another utterance. */
-    suspend fun transcribeClip(wav: ByteArray): String {
-        val raw = post(transcription(wav), 128 * 1024).toString(Charsets.UTF_8).trim()
+    suspend fun transcribeClip(wav: ByteArray, conversation: Boolean = false): String {
+        val raw = post(transcription(wav), 128 * 1024, conversation).toString(Charsets.UTF_8).trim()
         if (raw.isEmpty() || raw.startsWith('{') && !raw.endsWith('}')) throw java.io.EOFException()
         if (!raw.startsWith("{")) throw VoiceFailure(MobileDockVoice.ERROR_MODEL)
         val result = SolCloudAsrClient(http).parseTranscriptionText(raw) ?: throw VoiceFailure(MobileDockVoice.ERROR_MODEL)
@@ -151,7 +149,7 @@ internal class DockVoiceRoute private constructor(
 
     suspend fun synthesize(text: String) = post(speech(text), 8 * 1024 * 1024)
 
-    private suspend fun post(request: Request, limit: Int) = suspendCancellableCoroutine<ByteArray> { cont ->
+    private suspend fun post(request: Request, limit: Int, conversation: Boolean = false) = suspendCancellableCoroutine<ByteArray> { cont ->
         val call = http.newCall(request.singleVoiceUpload())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -159,6 +157,7 @@ internal class DockVoiceRoute private constructor(
             override fun onResponse(call: Call, response: Response) {
                 val data = runCatching {
                     response.use {
+                        if (conversation && !it.isSuccessful) throw SpeechServiceError(it.code)
                         if (it.code == 502 || it.code == 503 || it.code == 504 || it.code == 408) throw IOException()
                         if (!it.isSuccessful) throw VoiceFailure(MobileDockVoice.ERROR_MODEL)
                         val source = it.body?.source() ?: throw VoiceFailure(MobileDockVoice.ERROR_MODEL)
@@ -375,7 +374,7 @@ internal class MobileDockVoice(
             app.realtimeVoicePrefs.state.value.useBuiltInFreeCloudVoice
         val useFreeCloudFallback = device && !useSenseVoice && freeCloudAllowed() && !SolFreeCloudVoice.isAsrCoolingDown()
         fun routeCurrent() = when {
-            relay != null -> turn.policy.permitsCloud() && voiceProfile() == profile &&
+            relay != null -> turn.policy.permitsCloud() && sameVoiceRoute(profile, voiceProfile()) &&
                 offerSponsoredSpeech(app.realtimeVoicePrefs.state.value, app.ccSwitch.state.value, profile)
             cloud != null -> cloud.recognizes && cloud.unchanged(voiceProfile())
             useFreeCloudFallback -> freeCloudAllowed()

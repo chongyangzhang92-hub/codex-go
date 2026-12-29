@@ -44,7 +44,6 @@ internal class CodexConversationVoice(
     var line by mutableStateOf("")
         private set
     private var lineLocalizedPair by mutableStateOf<Pair<String, String>?>(null)
-    private var startTime = 0L
     private var mic: MobileLiveTalk? = null
     private var micId = ""
     private var timer: Job? = null
@@ -58,7 +57,7 @@ internal class CodexConversationVoice(
     private var relay: SponsoredSpeech? = null
     private var lastMeterAt = 0L
     private fun currentLanguage(): SolLanguage = languageProvider()
-    private fun ok() = active && valid() && config == app.realtimeVoicePrefs.state.value && explicitConversationVoice(app) == profile
+    private fun ok() = active && valid() && config == app.realtimeVoicePrefs.state.value && sameVoiceRoute(profile, explicitConversationVoice(app))
     private fun tr(zh: String, en: String) = SolZeroBlindspotLocalizer.tr(currentLanguage(), zh, en)
     private fun setLocalizedLine(zh: String, en: String) {
         lineLocalizedPair = zh to en
@@ -116,7 +115,6 @@ internal class CodexConversationVoice(
         current = target
         profile = explicitConversationVoice(app)
         config = app.realtimeVoicePrefs.state.value
-        startTime = android.os.SystemClock.elapsedRealtime()
         phase = Phase.PREPARE
         val client = SponsoredSpeech(app)
         val input = configuredSpeechProfile(config, profile)
@@ -164,7 +162,7 @@ internal class CodexConversationVoice(
     }
 
     private fun listen() {
-        if (!valid() || android.os.SystemClock.elapsedRealtime() - startTime > 600_000) return stop()
+        if (!ok()) return stop()
         phase = Phase.LISTEN
         when (route) {
             SpeechPath.SPONSORED -> setLocalizedLine("请直接开口说话", "Speak now")
@@ -284,7 +282,16 @@ internal class CodexConversationVoice(
 
     private fun failed() {
         ai.sol.next.kernel.MobileDiagnostics.record(app, app.auth.account.value?.uid, "voice_error")
-        stop(tr("请检查当前对话与草稿，未自动重发", "Check the chat and draft. No automatic retry."))
+        // A missing result is a turn failure, not a revoked microphone grant.
+        // Retire the generation so late ASR or a late renderer result cannot
+        // submit anything into the next turn. Never replay an uncertain send.
+        if (phase != Phase.WAIT || current != path || mic == null || !ok()) return stop()
+        timer?.cancel()
+        timer = null
+        mic?.finishChatTurn()
+        id = ""
+        phase = Phase.LISTEN
+        setLocalizedLine("请核对对话和草稿，未重发。正在听", "Check the chat and draft. Nothing resent. Listening.")
     }
     fun stop(reason: String = "") {
         if (phase == Phase.DESKTOP) post(JSONObject().put("type","official-voice-close").put("id",id))

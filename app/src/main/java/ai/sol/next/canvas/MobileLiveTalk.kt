@@ -37,11 +37,13 @@ internal enum class MobileVoiceBackend {
     SYSTEM_SPEECH,
 }
 
-/** Waiting for a chat reply may renew the idle window. The session deadline never moves. */
+/** Bounded for dock/task sessions. The visible, user-started chat is instead
+ * tied to the foreground voice bar, current chat and a valid microphone grant. */
 internal class MobileVoiceTimeout(private val started: Long) {
     private var lastHeard = started
     fun activity(now: Long) { lastHeard = now }
-    fun expired(now: Long, awaitingReply: Boolean = false): Boolean {
+    fun expired(now: Long, awaitingReply: Boolean = false, foregroundChat: Boolean = false): Boolean {
+        if (foregroundChat) return false
         if (awaitingReply) activity(now)
         return now - lastHeard >= 60_000L || now - started >= 600_000L
     }
@@ -69,6 +71,36 @@ internal class MobileChatUtterances {
         val stamp = wire.removeFirstOrNull()
         if (wire.isEmpty()) open = false
         return stamp
+    }
+}
+
+/** Only a recognition request can be retried. Never repeat a chat action.
+ * A temporary outage consumes just this clip. Do not upload queued corrections
+ * after their answer, or send an old clip when a rate limit expires. */
+internal class ConversationAsr(private val clock: () -> Long) {
+    private var throttledUntil = 0L
+
+    suspend fun recognize(current: () -> Boolean, upload: suspend () -> String): String? {
+        repeat(2) { attempt ->
+            currentCoroutineContext().ensureActive()
+            if (!current() || clock() < throttledUntil) return null
+            try {
+                return upload().takeIf { current() }
+            } catch (error: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                if (error is javax.net.ssl.SSLException) throw error
+                if (error is SpeechServiceError) {
+                    when (error.status) {
+                        429 -> { throttledUntil = clock() + 5_000L; return null }
+                        413, 422 -> return null
+                        408, 500, 502, 503, 504 -> Unit
+                        else -> throw error
+                    }
+                }
+                if (attempt == 0 && current()) delay(160L)
+            }
+        }
+        return null
     }
 }
 
@@ -195,7 +227,7 @@ internal class MobileLiveTalk(
         app.auth.account.value?.let { it.uid to it.loggedInAtMs }==account &&
         app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED &&
         power?.isInteractive==true && keys?.isKeyguardLocked==false &&
-        (if (chatPath != null) explicitConversationVoice(app) else app.ccSwitch.explicitModuleProfile("voice")) == profile
+        sameVoiceRoute(profile, if (chatPath != null) explicitConversationVoice(app) else app.ccSwitch.explicitModuleProfile("voice"))
 
     fun start() {
         if (closed) return
@@ -215,8 +247,7 @@ internal class MobileLiveTalk(
             while (isActive) {
                 delay(250)
                 if (!usable()) return@launch finish("已结束语音")
-                if (playing) timeout.activity(now())
-                if (timeout.expired(now(), chat != null && awaitingReply()))
+                if (timeout.expired(now(), playing || awaitingReply(), foregroundChat = chat != null))
                     return@launch finish("本次语音已结束，任务保留")
             }
         }
@@ -350,7 +381,7 @@ internal class MobileLiveTalk(
             if (usable()) {
                 when {
                     code==0 && !text.isNullOrBlank() -> if (chat == null || chat.current(onset)) deliver(text)
-                    chat != null && awaitingReply() &&
+                    (chat != null || playing || awaitingReply()) &&
                         code in setOf(0, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT) -> silentTurns=1
                     code in setOf(0, SpeechRecognizer.ERROR_NO_MATCH,SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
                         ++silentTurns<4 -> onInfo("正在听 · 点麦克风结束")
@@ -401,6 +432,8 @@ internal class MobileLiveTalk(
                 fun deliverClip(text: String) {
                     if (chat == null || chat.current(stamps?.poll())) deliver(text)
                 }
+                val conversationAsr = if (chat != null) ConversationAsr(::now) else null
+                fun clipCurrent() = usable() && policy.permitsCloud() && chat?.current(stamps?.peek()) == true
                 val captureJob = launch(Dispatchers.IO) {
                     try {
                         capture(socket, clips, stamps, rawPcm = useSenseVoice || useFreeCloud)
@@ -412,25 +445,32 @@ internal class MobileLiveTalk(
                     for (clip in clips.audio) {
                         if (!usable() || !policy.permitsCloud()) return@launch finish("")
                         timeout.activity(now())
-                        val text=withTimeoutOrNull(9_000L) { route.transcribeClip(clip) }
-                            ?: return@launch finish("语音模型未返回文字，任务保留")
-                        deliverClip(text)
-                        if (text.isBlank()) clips.missed()
+                        val text = withTimeoutOrNull(9_000L) {
+                            if (conversationAsr == null) route.transcribeClip(clip)
+                            else conversationAsr.recognize(::clipCurrent) { route.transcribeClip(clip, conversation = true) }
+                        }
+                        if (text == null && chat == null) return@launch finish("语音模型未返回文字，任务保留")
+                        if (!usable() || !policy.permitsCloud()) return@launch finish("")
+                        deliverClip(text.orEmpty())
+                        if (text.isNullOrBlank()) clips.missed()
                     }
                 } else if (useSponsor && sponsored != null) launch {
                     for (clip in clips.audio) {
                         if (!usable() || !policy.permitsCloud()) return@launch finish("")
                         timeout.activity(now())
-                        val text = try { sponsored.transcribe(clip) }
-                        catch (ex: CancellationException) { throw ex }
-                        catch (error: Exception) {
-                            if (error is SpeechServiceError && error.status == 401)
+                        val text = try {
+                            if (conversationAsr == null) sponsored.transcribe(clip)
+                            else withTimeoutOrNull(12_000L) {
+                                conversationAsr.recognize(::clipCurrent) { sponsored.transcribe(clip) }
+                            }
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (error: Exception) {
+                            if (!usable() || !policy.permitsCloud()) return@launch finish("")
+                            if (error is SpeechServiceError && error.status in setOf(401, 403))
                                 return@launch finish("登录已过期，请重新登录后使用语音")
                             if (SolSenseVoiceModelManager.isReady(app)) {
-                                val engine = localEngine ?: senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
-                                withContext(Dispatchers.Default) {
-                                    engine.transcribe(pcm16LeToShortArray(clip.copyOfRange(44,clip.size))).text.trim()
-                                }
+                                null // Transcribe the recorded clip locally below.
                             } else if (recognizer.localAvailable()) {
                                 // The recognizer owns its microphone. It cannot consume this recorded clip.
                                 onInfo("已切换到离线语音，请重新说一遍")
@@ -443,9 +483,16 @@ internal class MobileLiveTalk(
                                 else -> "语音连接中断，请检查网络后重试或切换本地语音"
                             })
                         }
-                        if (!usable()) return@launch finish("")
-                        deliverClip(text)
-                        if (text.isBlank()) clips.missed()
+                        if (!usable() || !policy.permitsCloud()) return@launch finish("")
+                        val transcript = if (text != null) text
+                        else if ((chat == null || clipCurrent()) && SolSenseVoiceModelManager.isReady(app)) {
+                            val engine = localEngine ?: senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
+                            withContext(Dispatchers.Default) {
+                                engine.transcribe(pcm16LeToShortArray(clip.copyOfRange(44,clip.size))).text.trim()
+                            }
+                        } else ""
+                        deliverClip(transcript)
+                        if (transcript.isBlank()) clips.missed()
                     }
                 } else if (useFreeCloud) launch {
                     for (clip in clips.audio) {

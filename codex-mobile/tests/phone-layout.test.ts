@@ -97,6 +97,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
       return raw;
     }},
     getComputedStyle:()=>({visibility:"visible"}),clearTimeout,setTimeout,crypto,
+    PointerEvent:class{constructor(type:string,options:object){Object.assign(this,{type},options)}},
     MessageEvent:class{constructor(type:string,options:object){Object.assign(this,{type},options)}},
     setInterval,clearInterval,performance,
     ...(clock?{setTimeout:clock.setTimeout,clearTimeout:clock.clearTimeout,performance:{now:clock.now}}:{}),
@@ -1491,6 +1492,59 @@ test("the same composer cannot be cleared if a focus handler replaces its conten
   expect(f.editor.innerText).toBe("下一次输入");
 });
 
+function todoPillFixture(){
+  const f=fixture();
+  f.flush();
+  const hover:any[]=[];
+  const pill=f.document.createElement(),label=f.document.createElement(),ring=f.document.createElement();
+  pill.dataset.state="closed";
+  pill.contains=(node:any)=>node===pill || node===label || node===ring;
+  pill.querySelector=(q:string)=>q===":scope > svg.text-chart-blue + span.whitespace-nowrap.tabular-nums"?label:null;
+  pill.dispatchEvent=(event:any)=>hover.push([event.type,event.pointerType,event.clientX,event.clientY]);
+  label.closest=ring.closest=(q:string)=>q==='span.cursor-interaction[data-state][tabindex="0"]'?pill:
+    q===composerSelector?f.composer:null;
+  const touch={target:label,isTrusted:true,isPrimary:true,button:0,pointerType:"touch",pointerId:14,
+    clientX:180,clientY:290,detail:1};
+  return {f,pill,ring,label,hover,touch};
+}
+
+test("tap the native todo pill with the keyboard open, close and re-open from the ring",()=>{
+  const {f,pill,ring,hover,touch}=todoPillFixture();
+  for(const [target,wasOpen] of [[touch.target,false],[touch.target,true],[ring,false]] as const){
+    pill.dataset.state=wasOpen?"delayed-open":"closed";
+    const tap={...touch,target};
+    f.document.emit("pointerdown",tap);
+    // Native Radix may already have dismissed the tooltip by click time.
+    pill.dataset.state="closed";
+    let prevented=false;
+    f.document.emit("mousedown",{...tap,preventDefault(){prevented=true}});
+    expect(prevented).toBe(true);
+    f.document.emit("click",tap);
+    expect(hover).toEqual([]);
+    f.flush();
+    expect(hover.splice(0)).toEqual(wasOpen?[]:[["pointerout","mouse",180,290],["pointermove","mouse",180,290]]);
+  }
+  expect(f.document.activeElement).toBe(f.editor);
+  expect(f.messages.some(m=>m.type==="composer-focus" || m.type==="send")).toBe(false);
+});
+
+test("todo tap adapter skips mouse, keyboard, synthetic, cancelled and stale interactions",()=>{
+  for(const scenario of ["mouse","keyboard","script","cancel","replaced","opened","ordinary tooltip"]){
+    const {f,pill,hover,touch}=todoPillFixture();
+    if(scenario==="mouse")touch.pointerType="mouse";
+    if(scenario==="keyboard")touch.detail=0;
+    if(scenario==="script")touch.isTrusted=false;
+    if(scenario==="ordinary tooltip")pill.querySelector=()=>null;
+    f.document.emit("pointerdown",touch);
+    if(scenario==="cancel")f.document.emit("pointercancel",touch);
+    f.document.emit("click",touch);
+    if(scenario==="replaced")pill.isConnected=false;
+    if(scenario==="opened")pill.dataset.state="instant-open";
+    f.flush();
+    expect(hover).toEqual([]);
+  }
+});
+
 test("tapping or focusing the composer editor emits composer-focus while buttons do not",()=>{
   let t=1000;
   const f=fixture({setTimeout,clearTimeout,now:()=>t});
@@ -1590,6 +1644,56 @@ test("voice draft insertion does not reopen the keyboard and always restores inp
       expect(editor.innerText).toBe("同一句话");
       expect(a.results()).toHaveLength(1);
     }
+  }
+});
+
+test("voice Send suppresses synchronous and late desktop refocus, including a replacement editor",()=>{
+  const a=voiceTurn("/"),{editor,composer,document,location}=a.f;
+  editor.setAttribute("inputmode","text");
+  const send=composer.querySelectorAll("trailing-controls")[0],click=send.click;
+  const prepare=(el:any)=>{
+    el.matches=(s:string)=>s.includes("data-codex-composer]");
+    el.blur=()=>{document.activeElement=document.body};
+    el.focus=()=>{document.activeElement=el;document.emit("focus",{target:el})};
+  };
+  prepare(editor);
+  send.click=()=>{
+    expect(editor.getAttribute("inputmode")).toBe("none");
+    click();editor.focus();
+  };
+  a.send("v1");
+  expect(a.clicks()).toBe(1);
+  expect(editor.getAttribute("inputmode")).toBe("text");
+  expect(document.activeElement).toBe(document.body);
+  editor.focus();
+  expect(document.activeElement).toBe(document.body);
+  location.pathname="/thread/alpha";
+  const next=document.createElement();
+  prepare(next);
+  next.focus();
+  expect(document.activeElement).toBe(document.body);
+  next.innerText="草稿";
+  next.focus();
+  expect(document.activeElement).toBe(next);
+  expect(next.innerText).toBe("草稿");
+  next.innerText="";
+  a.f.state({chatVoice:false});
+  next.focus();
+  expect(document.activeElement).toBe(next);
+});
+
+test("voice re-focus protection yields to manual editing, Tab and IME composition",()=>{
+  for(const gesture of ["pointerdown","click","Tab","compositionstart"]){
+    const a=voiceTurn(),{document,editor,window}=a.f;
+    editor.closest=(s:string)=>s.includes("contenteditable")?editor:null;
+    editor.matches=(s:string)=>s.includes("data-codex-composer]");
+    editor.blur=()=>{document.activeElement=document.body};
+    a.send("v1");
+    if(gesture==="Tab")window.emit("keydown",{key:"Tab",isTrusted:true,target:document.body});
+    else document.emit(gesture,{target:editor,isTrusted:true});
+    editor.focus();document.emit("focus",{target:editor});
+    expect(document.activeElement).toBe(editor);
+    expect(a.clicks()).toBe(1);
   }
 });
 

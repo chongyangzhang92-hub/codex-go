@@ -373,6 +373,7 @@ internal class ChatPip(
     val slot: State<SlotView?>?,
     val expanded: Boolean,
     val hidden: Boolean,
+    val corner: MutableState<SolPipPhysics.Corner>,
     val expand: (Boolean) -> Unit,
     val hide: (Boolean) -> Unit,
     val next: (() -> Unit)?,
@@ -382,25 +383,67 @@ internal class ChatPip(
     val feed: SharedFrameStream? = null,
 )
 
+/**
+ * Idle virtual displays often outlive their task. A compact control must still let the
+ * operator open the last screen. Only an explicit dismissal revokes the preview binding.
+ */
+internal fun compactChatPreview(
+    dismissed: Boolean,
+    expanded: Boolean,
+    reopened: Boolean,
+    screenBusy: Boolean,
+    recentScreen: Boolean,
+    sharing: Boolean,
+    voice: Boolean,
+    takeover: Boolean,
+    awaitingUser: Boolean,
+): Boolean = dismissed || !(expanded || reopened || screenBusy || recentScreen ||
+    sharing || voice || takeover || awaitingUser)
+
+// A replayed StateFlow value on chat entry is not a request to reopen the previous task.
+internal fun holdChatReveal(seq: Long, entrySeq: Long?, busy: Boolean, voice: Boolean) =
+    seq != entrySeq || busy || voice
+
 /** Sibling of the inset WebView. The original overlay accounts for the bars and IME once. */
 @Composable
 internal fun MobileChatPreview(
     app: SolNextApp, screens: List<MobileScreen>, preferred: String?, space: ComposerSpace, visible: Boolean,
     shareOwner: String?, chatPath: String,
     revealEvent: Pair<Long, String>? = null,
+    cliBusy: Boolean = false, voiceActive: Boolean = false,
 ) {
     var pinned by rememberSaveable { mutableStateOf<String?>(null) }
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(chatPath) { mutableStateOf(false) }
     var hidden by rememberSaveable { mutableStateOf(false) }
+    var activeKey by remember(chatPath) { mutableStateOf<String?>(null) }
+    val entrySeq = remember { revealEvent?.first }
     var lastRevealSeq by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(revealEvent, screens) {
         val resolved = resolveRevealScreen(screens, revealEvent, lastRevealSeq) ?: return@LaunchedEffect
         lastRevealSeq = resolved.first
+        if (!holdChatReveal(resolved.first, entrySeq, resolved.second.busy, voiceActive)) return@LaunchedEffect
         pinned = resolved.second.key
+        activeKey = resolved.second.key
         hidden = false
     }
     val foreground by app.session.appInForeground.collectAsState()
     val target = chooseChatScreen(screens, pinned, preferred) ?: return
+    // The IME and a replacement composer can temporarily leave too little
+    // space for the surface. Retain only its snapped corner, never the old
+    // frame, pixel offset, gesture, sharing grant or display callbacks.
+    val restingCorner = rememberSaveable(chatPath, target.key, target.displayId) {
+        mutableStateOf(SolPipPhysics.DEFAULT_CORNER)
+    }
+    var reopenedKey by rememberSaveable(chatPath) { mutableStateOf<String?>(null) }
+    // One CLI turn can alternate dozens of running/idle notifications. Hold the
+    // card through those gaps, but a plain text turn must not open an idle screen.
+    LaunchedEffect(chatPath, target.key, target.busy, activeKey, cliBusy) {
+        if (target.busy) activeKey = target.key
+        else if (!cliBusy && activeKey != null) {
+            kotlinx.coroutines.delay(650L)
+            activeKey = null
+        }
+    }
     LaunchedEffect(target.key) {
         if (pinned != null && pinned != target.key) {
             pinned = null
@@ -471,19 +514,28 @@ internal fun MobileChatPreview(
         picker = false
         if (next.slotId != null && next.chatSlot(app.vscreenPool.snapshot.value) == null) return
         if (next.key != target.key && active != null) app.computerUseShare.stop(active)
+        reopenedKey = next.key
         pinned = next.key
         hidden = false
     }
+    val compact = compactChatPreview(
+        dismissed = hidden, expanded = expanded, reopened = reopenedKey == target.key,
+        screenBusy = target.busy || shown?.taskActive == true,
+        recentScreen = activeKey == target.key, sharing = active != null, voice = voiceActive,
+        takeover = shown?.humanTakeover == true, awaitingUser = shown?.waitingForConfirmation == true,
+    )
     // Geometry is measured below, independently of task identity and input callbacks.
-    val controls = remember(app, target, slot, expanded, hidden, screens, shareOwner, active, thread, startChatHint, idleHint, failedHint, detail) {
-        ChatPip(target.displayId, slot, expanded, hidden,
+    val controls = remember(app, target, slot, expanded, compact, restingCorner, screens, shareOwner, active, thread, chatPath, startChatHint, idleHint, failedHint, detail) {
+        ChatPip(target.displayId, slot, expanded, compact, restingCorner,
             expand = {
                 expanded = it
+                reopenedKey = target.key
                 if (it) { pinned = target.key; hidden = false }
             },
             hide = {
                 if (it && active != null) app.computerUseShare.stop(active)
                 hidden = it
+                reopenedKey = if (it) null else target.key
                 expanded = false
             },
             next = if (screens.size < 2) null else ({

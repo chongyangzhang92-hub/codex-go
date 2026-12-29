@@ -514,6 +514,7 @@ class SolVirtualDisplay(
         quietWindowMs: Long = SkydiveFrameGrid.FASTEST_QUIET_WINDOW_MS,
         maxWaitMs: Long = SkydiveFrameGrid.FASTEST_MAX_WAIT_MS,
         windowSigProvider: (() -> String)? = null,
+        expectedTransition: (() -> Boolean)? = null,
         controlsChanged: (() -> Boolean)? = null,
     ): SkydiveFrameGrid.SettleResult {
         boostPreview(maxOf(1_600L, maxWaitMs + 800L))
@@ -527,6 +528,7 @@ class SolVirtualDisplay(
             frameSequence = frameSequence,
             snapshotProvider = ::captureLumaBaseline,
             windowSigProvider = windowSigProvider,
+            expectedTransition = expectedTransition,
             controlsChanged = controlsChanged,
             requestImmediateFrame = ::requestImmediateFrame,
             isDestroyed = { destroyed || removedBySystem.get() },

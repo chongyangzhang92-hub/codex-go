@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.9-build.1119",
+  "tag": "v0.3.9-build.1120",
   "versionName": "0.3.9",
-  "versionCode": 1119,
-  "version_code": 1119,
-  "publishedAt": "2026-12-29T17:47:33Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119",
+  "versionCode": 1120,
+  "version_code": 1120,
+  "publishedAt": "2026-12-29T23:19:19Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1120",
   "mirrors": [],
-  "tag_name": "v0.3.9-build.1119",
-  "name": "codex go 0.3.9 · Build 1119",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119",
-  "published_at": "2026-12-29T17:47:33Z",
+  "tag_name": "v0.3.9-build.1120",
+  "name": "codex go 0.3.9 · Build 1120",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1120",
+  "published_at": "2026-12-29T23:19:19Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.9-build.1119-arm64.apk",
-      "size": 597584075,
-      "digest": "sha256:598d672d91752fdea280f5a455f34ec359fc85efc68041d36285dbc18f4b0407",
-      "sha256": "598d672d91752fdea280f5a455f34ec359fc85efc68041d36285dbc18f4b0407",
-      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1119-arm64.apk",
+      "name": "Sol-Next-v0.3.9-build.1120-arm64.apk",
+      "size": 597608651,
+      "digest": "sha256:25e3df99abda5405b928e565c3b23f5abd41208105842b360bd81197ffe9f69f",
+      "sha256": "25e3df99abda5405b928e565c3b23f5abd41208105842b360bd81197ffe9f69f",
+      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1120-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1119-arm64.apk",
-  "arm64SizeBytes": 597584075,
-  "arm64Sha256": "598d672d91752fdea280f5a455f34ec359fc85efc68041d36285dbc18f4b0407",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1119/Sol-Next-v0.3.9-build.1119-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1120-arm64.apk",
+  "arm64SizeBytes": 597608651,
+  "arm64Sha256": "25e3df99abda5405b928e565c3b23f5abd41208105842b360bd81197ffe9f69f",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1120/Sol-Next-v0.3.9-build.1120-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1119.sidx",
-      "size": 1697028,
-      "sha256": "1fae4b39cf3ac151605c95cbbe3f4ce3b6f58fe82873ff1b54b4592acc8e2024"
+      "name": "arm64-1120.sidx",
+      "size": 1697328,
+      "sha256": "b2605523706b2ed56343447a8f3ae26c4b2f1f03e902f915c2fadd66e46b61cc"
     },
     "from": [
       {
-        "versionCode": 1118,
-        "baseSha256": "fa5a61a698e5c23484ab3bcb45c6bc572e26d3c5c70863f2853bb6cda6dc2325",
-        "name": "arm64-1118-1119.snd.gz",
-        "size": 31949820,
-        "sha256": "347e7370374dbcf818eb122a75e16744524021a27494b25b404fe5d578f5a746"
+        "versionCode": 1119,
+        "baseSha256": "598d672d91752fdea280f5a455f34ec359fc85efc68041d36285dbc18f4b0407",
+        "name": "arm64-1119-1120.snd.gz",
+        "size": 34517491,
+        "sha256": "9ff9287a98fceb727b4b97d6325c8c635014b94f2d2b3981ee53b5bfa04db3b4"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】支持系统主题图标的手机也能显示圣诞帽造型。\n【优化】统一桌面、启动画面、登录页和聊天首页的圣诞特别版图标。\n【修复】修复深色模式可能显示旧图标，以及部分窄屏手机上更新信息挤成竖排的问题。\n\n[Added] The Christmas hat is now visible with themed app icons on supported phones.\n[Improved] The Christmas icon now matches across the launcher, startup screen, sign-in page and chat home.\n[Fixed] Fixed the old icon appearing in dark mode and update details wrapping one letter at a time on some narrow screens.",
-  "body": "## codex go 0.3.9 · Build 1119\n\n【新增】支持系统主题图标的手机也能显示圣诞帽造型。\n\n【优化】统一桌面、启动画面、登录页和聊天首页的圣诞特别版图标。\n\n【修复】修复深色模式可能显示旧图标，以及部分窄屏手机上更新信息挤成竖排的问题。\n\n[Added] The Christmas hat is now visible with themed app icons on supported phones.\n\n[Improved] The Christmas icon now matches across the launcher, startup screen, sign-in page and chat home.\n\n[Fixed] Fixed the old icon appearing in dark mode and update details wrapping one letter at a time on some narrow screens.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1119` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1119-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1119-arm64.apk) · 597,584,075 bytes (569.9 MiB)\n- SHA-256 `598d672d91752fdea280f5a455f34ec359fc85efc68041d36285dbc18f4b0407`\n"
+  "notes": "【新增】在聊天中轻点计划进度，即可展开或收起全部步骤。\n【优化】提升手机操作的响应速度，键盘收起后小窗回到所选位置。\n【修复】修复实时语音答完一句就退出、悬浮窗恢复权限后不显示的问题。\n\n[Added] Tap plan progress in a chat to show or hide all steps.\n[Improved] Phone controls respond faster. The floating preview returns to your chosen corner when the keyboard closes.\n[Fixed] Voice conversations no longer end after the first reply. The floating window reappears when you restore its permission.",
+  "body": "## codex go 0.3.9 · Build 1120\n\n【新增】在聊天中轻点计划进度，即可展开或收起全部步骤。\n\n【优化】提升手机操作的响应速度，键盘收起后小窗回到所选位置。\n\n【修复】修复实时语音答完一句就退出、悬浮窗恢复权限后不显示的问题。\n\n[Added] Tap plan progress in a chat to show or hide all steps.\n\n[Improved] Phone controls respond faster. The floating preview returns to your chosen corner when the keyboard closes.\n\n[Fixed] Voice conversations no longer end after the first reply. The floating window reappears when you restore its permission.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1120` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1120-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1120-arm64.apk) · 597,608,651 bytes (569.9 MiB)\n- SHA-256 `25e3df99abda5405b928e565c3b23f5abd41208105842b360bd81197ffe9f69f`\n"
 }

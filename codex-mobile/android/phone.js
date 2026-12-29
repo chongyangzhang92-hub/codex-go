@@ -1660,6 +1660,7 @@
     if(pending?.el===watchedEditor)pending.edited=true;
     committedAt=null;
     composingEditor=watchedEditor;
+    if(spokenTurn)spokenTurn.manualFocus=true;
   },true);
   document.addEventListener("compositionend",event=>{
     if(!watchedEditor?.contains(event.target))return;
@@ -2015,10 +2016,12 @@
       voiceCommand("composer.steer");
     }catch{finishCorrection(turn,job,false)}
     finally{
+      const release=()=>{
+        if(!turn.manualFocus && document.activeElement===el && !composingEditor && !plainText(el))el.blur();
+      };
+      release();
       if(mode===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",mode);
-      requestAnimationFrame(()=>{
-        if(document.activeElement===el && !composingEditor && !plainText(el))el.blur();
-      });
+      if(document.activeElement===el)requestAnimationFrame(release);
     }
   }
   function correctSpoken(msg){
@@ -2168,8 +2171,15 @@
         return;
       }
       turn.sent=true;
-      button.click();
-      if(document.activeElement===el && !composingEditor)el.blur();
+      // Desktop also refocuses on Send, after the draft insertion has
+      // restored the editor's input mode. Don't let that click open the IME.
+      const prior=el.getAttribute("inputmode");
+      if(!turn.manualFocus)el.setAttribute("inputmode","none");
+      try{button.click()}
+      finally{
+        if(!turn.manualFocus && document.activeElement===el && !composingEditor)el.blur();
+        if(prior===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",prior);
+      }
       voiceTimer=setTimeout(()=>monitorSpoken(turn),250);
     }
     requestAnimationFrame(sendOnce);
@@ -2634,6 +2644,8 @@
     syncLanguagePreference();
   },true);
   window.addEventListener("keydown",event=>{
+    if(spokenTurn && event.isTrusted && (event.key==="Tab" || watchedEditor?.contains(event.target)))
+      spokenTurn.manualFocus=true;
     if((event.key==="Enter" || event.key===" ")&&!event.isComposing)routePet(event);
     if(event.key!=="Enter"){
       if(!event.isComposing && event.keyCode!==229)committedAt=null;
@@ -2914,12 +2926,38 @@
     lastComposerTypingAt=t;
     post({type:"composer-typing"});
   }
+  // The desktop todo pill uses a lazy interactive Radix tooltip. Its pointer
+  // handler ignores touch and its click handler closes the tooltip. Adapt a
+  // completed touch tap to hover, keeping the original list, portal and state.
+  const planSelector='span.cursor-interaction[data-state][tabindex="0"]';
+  function planTrigger(target){
+    const trigger=target.closest(planSelector);
+    if(trigger?.querySelector(':scope > svg.text-chart-blue + span.whitespace-nowrap.tabular-nums'))return trigger;
+    return null;
+  }
+  let planTap=null;
+  document.addEventListener("pointercancel",event=>{
+    if(event.pointerId===planTap?.id)planTap=null;
+  },{capture:true,passive:true});
+  document.addEventListener("mousedown",event=>{
+    // Keep the focused composer and IME in place during the compatibility
+    // mouse events following a touch. Never change real mouse/keyboard input.
+    if(event.isTrusted && planTap?.trigger.contains(event.target))event.preventDefault();
+  },true);
   document.addEventListener("pointerdown",event=>{
     if(!event.isTrusted)return;
     const target=event.target;
     if(!target || typeof target.closest!=="function")return;
+    planTap=null;
+    const plan=planTrigger(target);
+    if(plan){
+      if(event.isPrimary!==false && event.pointerType==="touch" && event.button===0)
+        planTap={trigger:plan,id:event.pointerId,open:plan.dataset.state!=="closed"};
+      return;
+    }
     if(target.closest('button,a,[role="button"],[data-composer-leading-controls],[data-composer-trailing-controls]'))return;
     if(target.closest(editableInputSelector)){
+      if(spokenTurn && target.closest(editorSelector))spokenTurn.manualFocus=true;
       // After hiding the keyboard the same field can still be focused.
       // A second tap shows the IME without firing another focusin event.
       if(event.isPrimary!==false)protectEditorScale(target);
@@ -2928,6 +2966,7 @@
     }
     const owner=target.closest(composerSelector);
     if(owner && owner.querySelector(editorSelector)){
+      if(spokenTurn)spokenTurn.manualFocus=true;
       if(event.isPrimary!==false)protectEditorScale(owner);
       notifyComposerFocus();
     }
@@ -2936,14 +2975,41 @@
     if(!event.isTrusted)return;
     const target=event.target;
     if(!target || typeof target.closest!=="function")return;
+    const tap=planTap;
+    planTap=null;
+    const plan=planTrigger(target);
+    if(plan){
+      if(tap?.trigger===plan && !tap.open && event.detail>0){
+        // Wait until native click-to-dismiss has finished. Reject stale
+        // triggers if the plan or the active conversation changed meanwhile.
+        requestAnimationFrame(()=>{
+          if(!visible(plan) || plan.dataset.state!=="closed")return;
+          const init={bubbles:true,pointerType:"mouse",clientX:event.clientX,clientY:event.clientY};
+          plan.dispatchEvent(new PointerEvent("pointerout",init));
+          plan.dispatchEvent(new PointerEvent("pointermove",init));
+        });
+      }
+      return;
+    }
     if(target.closest('button,a,[role="button"],[data-composer-leading-controls],[data-composer-trailing-controls]'))return;
     const edit=target.closest(editableInputSelector) || target.closest(composerSelector)?.querySelector(editorSelector);
     if(edit && visible(edit)){
+      if(spokenTurn && edit.matches(editorSelector))spokenTurn.manualFocus=true;
       if(document.activeElement!==edit)edit.focus({preventScroll:true});
       lastComposerFocusAt=0;
       notifyComposerFocus();
     }
   },{capture:true,passive:true});
+  // Desktop can restore focus on a later frame or on a replacement editor
+  // when the new thread mounts. Only dismiss its empty, automatic focus.
+  document.addEventListener("focus",event=>{
+    const el=event.target;
+    if(!chatVoice || !spokenTurn?.sent || spokenTurn.manualFocus || composingEditor ||
+       (spokenTurn.path!==location.pathname && spokenTurn.path!=="/") ||
+       el!==document.activeElement || !el?.matches?.(editorSelector) ||
+       el.getAttribute("inputmode")==="none" || plainText(el))return;
+    el.blur();
+  },true);
   document.addEventListener("focusin",event=>{
     const target=event.target;
     const owner=target?.closest?.(composerSelector);

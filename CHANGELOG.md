@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1120) — 2026-12-29
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1120)
+
+- 【新增】在聊天中轻点计划进度，即可展开或收起全部步骤。
+- 【优化】提升手机操作的响应速度，键盘收起后小窗回到所选位置。
+- 【修复】修复实时语音答完一句就退出、悬浮窗恢复权限后不显示的问题。
+
+- [Added] Tap plan progress in a chat to show or hide all steps.
+- [Improved] Phone controls respond faster. The floating preview returns to your chosen corner when the keyboard closes.
+- [Fixed] Voice conversations no longer end after the first reply. The floating window reappears when you restore its permission.
+
 ## v0.3.9 (Build 1119) — 2026-12-29
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119)

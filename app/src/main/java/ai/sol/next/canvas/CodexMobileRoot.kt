@@ -121,12 +121,14 @@ internal fun isWebTouchInComposerZone(touchY: Float, viewHeight: Int, space: Com
 private fun ChatPreviewAtComposer(
     app: SolNextApp, screens: List<MobileScreen>, preferred: String?, bounds: State<ComposerSpace>, visible: Boolean,
     owner: String?, chatPath: String,
+    cliBusy: Boolean, voiceActive: Boolean,
     revealEvent: Pair<Long, String>? = null,
 ) {
     val preview by remember(bounds) {
         derivedStateOf(structuralEqualityPolicy()) { bounds.value.chatPreviewSpace() }
     }
-    MobileChatPreview(app, screens, preferred, preview, visible, owner, chatPath, revealEvent)
+    MobileChatPreview(app, screens, preferred, preview, visible, owner, chatPath, revealEvent,
+        cliBusy = cliBusy, voiceActive = voiceActive)
 }
 
 /** A private, origin-bound channel. Only the top-level, local document receives a port. */
@@ -240,6 +242,23 @@ private class PhoneModelNotice(
 private fun Modifier.workspaceImeInsets(): Modifier =
     if (android.os.Build.VERSION.SDK_INT >= 30) windowInsetsPadding(WindowInsets.imeAnimationTarget)
     else imePadding()
+
+// Chromium can request the keyboard while submitting a voice draft even
+// after the host WebView has lost focus. A real touch in the editor restores
+// that focus on ACTION_DOWN. Never hide the keyboard from a focused editor.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DismissUnfocusedVoiceIme(view: WebView?, speech: CodexConversationVoice) {
+    if (view == null || !speech.active || speech.phase == CodexConversationVoice.Phase.DESKTOP) return
+    val keyboard = LocalSoftwareKeyboardController.current
+    val showing = WindowInsets.isImeVisible
+    LaunchedEffect(view, showing) {
+        if (showing && speech.active && view.isAttachedToWindow && !view.hasFocus()) {
+            SolImeFocusHelper.cancelPendingIme(view)
+            keyboard?.hide()
+        }
+    }
+}
 
 @Composable
 internal fun CodexMobileRoot(
@@ -1653,9 +1672,13 @@ internal fun CodexMobileRoot(
             ChatPreviewAtComposer(app, screens, preferredSlot, bounds,
                 visible = visible && interactive && endpoint != null && failure == null && !applyRoute,
                 owner = owner, chatPath = chatPath,
+                cliBusy = mobileServiceState.busy, voiceActive = voiceActive,
                 revealEvent = skydiveRevealEvent)
         }
-        if (speech.active && allowSpeech) ConversationVoiceBar(speech, webDark)
+        if (speech.active && allowSpeech) {
+            DismissUnfocusedVoiceIme(web, speech)
+            ConversationVoiceBar(speech, webDark)
+        }
         if (voiceActive && visible && interactive && failure == null) {
             SkydiveLiveStatusOverlay(
                 app = app,

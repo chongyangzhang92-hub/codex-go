@@ -657,6 +657,7 @@ internal fun VirtualPhoneOverlayContent(
                     frames = frames,
                     displayContentState = vdContentState,
                     chatMode = chat != null,
+                    chatCorner = chat?.corner,
                     frameStatus = if (stalled) "暂无画面" else frameStatus,
                     active = active,
                     topApp = topApp,
@@ -912,6 +913,7 @@ private fun FloatingVirtualPhonePip(
     frames: MobilePreviewFrames,
     displayContentState: SolVirtualDisplay.DisplayContentState,
     chatMode: Boolean,
+    chatCorner: androidx.compose.runtime.MutableState<SolPipPhysics.Corner>?,
     frameStatus: String?,
     active: Boolean,
     topApp: String,
@@ -1167,16 +1169,15 @@ private fun FloatingVirtualPhonePip(
     val expandAction by rememberUpdatedState(onExpand)
 
     // Default resting anchor is strictly BottomEnd (73px above composer/mode bar); only changes on explicit user drag!
-    var corner by rememberSaveable { mutableStateOf(SolPipPhysics.DEFAULT_CORNER) }
-    var userPinnedCorner by rememberSaveable { mutableStateOf(false) }
+    val cornerState: androidx.compose.runtime.MutableState<SolPipPhysics.Corner> =
+        chatCorner ?: rememberSaveable { mutableStateOf(SolPipPhysics.DEFAULT_CORNER) }
     // Keep rapidly-changing drag/spring/position states UNREAD in composition (read ONLY in Layout Modifier.offset { ... }!)
     val freeState = remember { mutableStateOf<Offset?>(null) }
     val expandedManualPosState = remember { mutableStateOf<Offset?>(null) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
-    val activeCorner = if (userPinnedCorner) corner else SolPipPhysics.DEFAULT_CORNER
     val restingTargetPos = run {
-        val (cx, cy) = if (expanded) bounds.centeredPosition() else bounds.position(activeCorner)
+        val (cx, cy) = if (expanded) bounds.centeredPosition() else bounds.position(cornerState.value)
         Offset(cx, cy)
     }
     val posX = remember { Animatable(restingTargetPos.x) }
@@ -1206,10 +1207,7 @@ private fun FloatingVirtualPhonePip(
             settleJob = null
             freeState.value = null
             expandedManualPosState.value = null
-            corner = SolPipPhysics.DEFAULT_CORNER
-            userPinnedCorner = false
-        } else if (!userPinnedCorner) {
-            corner = SolPipPhysics.DEFAULT_CORNER
+            cornerState.value = SolPipPhysics.DEFAULT_CORNER
         }
     }
 
@@ -1228,9 +1226,6 @@ private fun FloatingVirtualPhonePip(
         settleJob?.cancel()
         settleJob = null
         freeState.value = null
-        if (!userPinnedCorner) {
-            corner = SolPipPhysics.DEFAULT_CORNER
-        }
         expandedManualPosState.value = expandedManualPosState.value?.let { pos ->
             val (cx, cy) = currentBounds.clamp(pos.x, pos.y)
             Offset(cx, cy)
@@ -1272,12 +1267,9 @@ private fun FloatingVirtualPhonePip(
         }
     }
 
-    fun springTo(targetCorner: SolPipPhysics.Corner, start: Offset, vx: Float, vy: Float, byUserDrag: Boolean) {
+    fun springTo(targetCorner: SolPipPhysics.Corner, start: Offset, vx: Float, vy: Float) {
         settleJob?.cancel()
-        corner = targetCorner
-        if (byUserDrag) {
-            userPinnedCorner = targetCorner != SolPipPhysics.DEFAULT_CORNER
-        }
+        cornerState.value = targetCorner
         if (motionOff) {
             val (tx, ty) = currentBounds.position(targetCorner)
             scope.launch {
@@ -1384,7 +1376,7 @@ private fun FloatingVirtualPhonePip(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val (ox, oy) = freeState.value?.let { currentBounds.clamp(it.x, it.y) }
-                                    ?: currentBounds.position(if (userPinnedCorner) corner else SolPipPhysics.DEFAULT_CORNER)
+                                    ?: currentBounds.position(cornerState.value)
                                 val origin = Offset(ox, oy)
                                 var total = Offset.Zero
                                 var dragging = false
@@ -1420,7 +1412,7 @@ private fun FloatingVirtualPhonePip(
                                     val v = tracker.calculateVelocity()
                                     val start = freeState.value ?: readCurrentVisualPos()
                                     val targetCorner = SolPipPhysics.snapCorner(start.x, start.y, v.x, v.y, currentBounds)
-                                    springTo(targetCorner, start, v.x, v.y, byUserDrag = true)
+                                    springTo(targetCorner, start, v.x, v.y)
                                 } else if (liftedCleanly && !multiTouch && !expandedNow) {
                                     settleJob?.cancel()
                                     expandAction()

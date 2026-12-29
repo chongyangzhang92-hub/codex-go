@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-29T17:47:33Z</updated>
+  <updated>2026-12-29T23:19:19Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1120 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1120" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1120-arm64.apk" length="597608651" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1120/Sol-Next-v0.3.9-build.1120-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-29:v0.3.9-build.1120</id>
+    <updated>2026-12-29T23:19:19Z</updated>
+    <summary>[Added] Tap plan progress in a chat to show or hide all steps.
+[Improved] Phone controls respond faster. The floating preview returns to your chosen corner when the keyboard closes.
+[Fixed] Voice conversations no longer end after the first reply. The floating window reappears when you restore its permission.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1119 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119" />

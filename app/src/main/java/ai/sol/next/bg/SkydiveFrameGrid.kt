@@ -159,6 +159,7 @@ object SkydiveFrameGrid {
         requestImmediateFrame: () -> Unit = {},
         isDestroyed: () -> Boolean = { false },
         nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+        expectedTransition: (() -> Boolean)? = null,
         controlsChanged: (() -> Boolean)? = null,
     ): SettleResult {
         val safeMin = minWaitMs.coerceIn(0L, 1_000L)
@@ -175,7 +176,8 @@ object SkydiveFrameGrid {
         var latestDiffCells = 0
         var latestHash = beforeHash
         var nudged = false
-        var nextControlCheck = maxOf(44L, safeMin)
+        var lastProbedFrame = frameSequence.value
+        var nextControlCheck = maxOf(if (expectedTransition != null) 24L else 44L, safeMin)
         var checks = 0
 
         while (!isDestroyed()) {
@@ -219,12 +221,19 @@ object SkydiveFrameGrid {
             }
             // Native controls can switch well before a transition animation ends. A ripple
             // alone is insufficient. Never sample the tree at the video frame rate.
-            if (controlsChanged != null && netVisualChanged && !everWindowChanged &&
-                elapsed >= nextControlCheck && checks < 2 && now < deadline
-            ) {
+            // Tiny status text often falls between luma samples. Only consult a
+            // strict receipt on a new frame of the same known Android window.
+            val probe = when {
+                expectedTransition != null && beforeWindowSig.isNotBlank() && curWinSig == beforeWindowSig &&
+                    seqBefore > lastProbedFrame -> expectedTransition
+                netVisualChanged -> controlsChanged
+                else -> null
+            }
+            if (probe != null && !everWindowChanged && elapsed >= nextControlCheck && checks < 2 && now < deadline) {
                 checks++
+                lastProbedFrame = seqBefore
                 nextControlCheck = elapsed + 58L
-                if (controlsChanged()) {
+                if (probe()) {
                     return SettleResult(true, false, nowMs() - start, diffCells, latestHash, false)
                 }
             }

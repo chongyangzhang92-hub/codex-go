@@ -245,6 +245,14 @@ internal class MobileFloatView(
     private val compact=column().apply {gravity=Gravity.CENTER_HORIZONTAL}
     private val launcher=ImageView(context).apply {
         scaleType=ImageView.ScaleType.FIT_CENTER
+        // Same circular mask as the launcher, even when the day/night icon
+        // bitmap includes its full square background. Keep the full hit area.
+        outlineProvider=object:ViewOutlineProvider() {
+            override fun getOutline(view:View, outline:Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        clipToOutline=true
         contentDescription=SolLabels.show("展开 codex go 悬浮窗，拖动可移动")
         press(DockAction.OPEN)
         setOnTouchListener(drag)

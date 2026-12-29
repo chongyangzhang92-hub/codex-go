@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1119) — 2026-12-29
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119)
+
+- 【新增】支持系统主题图标的手机也能显示圣诞帽造型。
+- 【优化】统一桌面、启动画面、登录页和聊天首页的圣诞特别版图标。
+- 【修复】修复深色模式可能显示旧图标，以及部分窄屏手机上更新信息挤成竖排的问题。
+
+- [Added] The Christmas hat is now visible with themed app icons on supported phones.
+- [Improved] The Christmas icon now matches across the launcher, startup screen, sign-in page and chat home.
+- [Fixed] Fixed the old icon appearing in dark mode and update details wrapping one letter at a time on some narrow screens.
+
 ## v0.3.9 (Build 1118) — 2026-12-29
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118)

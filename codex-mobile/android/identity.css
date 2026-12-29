@@ -5,8 +5,6 @@
 /* Retain the renderer's own hit area, spacing and motion on the home icon. */
 [class~="group/home-composer-layout"] [data-testid="home-icon"][aria-hidden="true"]:has(> svg) {
   position: relative;
-}
-html:not([data-phone-wide]) [class~="group/home-composer-layout"] [data-testid="home-icon"][aria-hidden="true"]:has(> svg) {
   opacity: 1 !important;
 }
 [class~="group/home-composer-layout"] [data-testid="home-icon"][aria-hidden="true"] > svg {

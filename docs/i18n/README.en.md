@@ -44,17 +44,17 @@ These recordings show earlier builds. Start with the [28-second Taobao price com
 
 <a name="release"></a>
 
-## Download · v0.3.9 · ARM64 Build 1118
+## Download · v0.3.9 · ARM64 Build 1119
 
 For virtual screens, use Android 10–17. Install over your existing official app to keep your data.
 
-- [Added] Take a photo for a chat draft, ask Codex to browse the web, and save a virtual screen, a selected area or a three-second silent clip. Preview and share local diagnostic logs. A special Christmas edition app icon.
-- [Improved] Phone tools are now directly available in the sidebar. Independent tasks can run in parallel. The virtual screen keeps tracking changes during actions. Interrupt spoken replies and add instructions while Codex works. Automatic recovery from some temporary errors, and update checks when returning to the app. If no use case is specified, the app picks a suitable model from those configured. Your manual choice takes priority.
-- [Fixed] Fixed clipped chat titles and overlapping buttons on some phones, incorrect taps after page changes, duplicate messages, interrupted replies, and missing models such as Raccoon.
+- [Added] The Christmas hat is now visible with themed app icons on supported phones.
+- [Improved] The Christmas icon now matches across the launcher, startup screen, sign-in page and chat home.
+- [Fixed] Fixed the old icon appearing in dark mode and update details wrapping one letter at a time on some narrow screens.
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119)
 
-- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1118-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1118/Sol-Next-v0.3.9-build.1118-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
+- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1119-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1119/Sol-Next-v0.3.9-build.1119-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
 - [Legacy universal APK](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) for ARM64 and x86_64, Build 1059, manual updates only.
 - [iOS and HarmonyOS installation](../../README.md#platforms) · [All download options](../../README.md#release)
 

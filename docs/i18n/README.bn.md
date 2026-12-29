@@ -1,21 +1,21 @@
 > **Enjoying `codex go`?** Built independently — free, BYOK, no root. Tap **[☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** to support the author, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4))!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1118</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1119</sub></p>
 
 <p align="center"><strong>আপনার অ্যান্ড্রয়েড ফোনেই চলে Codex CLI</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1118**
+> **Android Build 1119**
 >
-> - [নতুন] ছবি তুলে চ্যাটের খসড়ায় যোগ করুন বা Codex-কে ওয়েব ব্রাউজ করতে বলুন। ভার্চুয়াল স্ক্রিনের পুরোটা বা নির্বাচিত অংশের স্ক্রিনশট কিংবা ৩ সেকেন্ডের শব্দহীন ভিডিও সেভ করুন। ফোনে রাখা ডায়াগনস্টিক লগ দেখে শেয়ার করতে পারেন। বড়দিনের বিশেষ অ্যাপ আইকন।
-> - [উন্নতি] সাইডবার থেকে সরাসরি ফোনের টুল খুলুন। আলাদা কাজগুলো একই সঙ্গে চলে এবং কাজের সময় ভার্চুয়াল স্ক্রিনের পরিবর্তন নজরে রাখা হয়। পড়ে শোনানো থামাতে ও নতুন নির্দেশ দিতে পারেন। কিছু সাময়িক ত্রুটির পর অ্যাপ নিজে আবার চেষ্টা করে এবং ফিরে এলে আপডেট খোঁজে। কাজের উদ্দেশ্য না জানালে সেট করা মডেলগুলো থেকে উপযুক্তটি বেছে নেওয়া হয়। আপনার পছন্দ অগ্রাধিকার পায়।
-> - [সংশোধন] কিছু ফোনে চ্যাটের শিরোনাম কেটে যাওয়া ও বোতাম একটির ওপর আরেকটি পড়া, পৃষ্ঠা বদলালে ভুল জায়গায় ট্যাপ, বার্তা দুবার পাঠানো, উত্তর থেমে যাওয়া এবং তালিকায় Raccoon-এর মতো মডেল না দেখানোর সমস্যা ঠিক করা হয়েছে।
+> - [নতুন] সমর্থিত ফোনে থিম অনুযায়ী আইকন ব্যবহার করলেও এখন বড়দিনের টুপি দেখা যায়।
+> - [উন্নতি] লঞ্চার, অ্যাপ চালুর পর্দা, সাইন-ইন ও চ্যাটের হোমপেজে এখন একই বড়দিনের আইকন।
+> - [সংশোধন] ডার্ক মোডে পুরোনো আইকন এবং কিছু সরু পর্দায় আপডেটের বিবরণ এক লাইনে এক অক্ষর করে দেখানোর সমস্যা ঠিক করা হয়েছে।
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1118-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1119-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1118 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1119 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -148,15 +148,15 @@
 
 <p>একই চ্যাটে প্রশ্ন করুন, কাজ দিন আর কাজ চলাকালেই নির্দেশ বদলান। 17টি টুল খুলতে /assist লিখুন আর ছবির কোনো অংশ বেছে নিয়ে যাচাই করে খুঁজতে /circle লিখুন। কাজ ভাগ করার প্রস্তাব এলে একটি স্ক্রিন বা একাধিক ভার্চুয়াল স্ক্রিন বেছে নিতে পারেন।</p>
 
-## ডাউনলোড · v0.3.9 · ARM64 Build 1118
+## ডাউনলোড · v0.3.9 · ARM64 Build 1119
 
-[ARM64 · 1118](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1118/Sol-Next-v0.3.9-build.1118-arm64.apk) · [Universal · ARM64 + x86_64 · পুরনো সংস্করণ 1059 · 779.7 MiB · শুধু ম্যানুয়াল আপডেট](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1119](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1119/Sol-Next-v0.3.9-build.1119-arm64.apk) · [Universal · ARM64 + x86_64 · পুরনো সংস্করণ 1059 · 779.7 MiB · শুধু ম্যানুয়াল আপডেট](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>আগের সংস্করণ না মুছে তার ওপরই আপডেট ইনস্টল করুন। কিছু সুবিধা ব্যবহার করতে অনুমতি দিতে বা এআই মডেল সেট আপ করতে হয়।</p>
 
-Android 10+ · ARM64 APK 1118 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1119 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[এই সংস্করণে যা বদলেছে](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1118) · [পরীক্ষার ফল ও সীমাবদ্ধতা](../guides/v036-verification.md) · [কমিউনিটি](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[এই সংস্করণে যা বদলেছে](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1119) · [পরীক্ষার ফল ও সীমাবদ্ধতা](../guides/v036-verification.md) · [কমিউনিটি](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>আগের সংস্করণগুলোর ডেমো সংগ্রহ</summary>

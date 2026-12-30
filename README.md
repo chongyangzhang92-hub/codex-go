@@ -18,6 +18,9 @@
 <a name="media-showcase"></a>
 <a name="live-demos"></a>
 
+<!-- codex-go-101 -->
+<p align="center"><a href="https://solnext.app/101.html?lang=en"><strong>Watch a 101-move Xiangqi game in 35 seconds · Emulator footage, sped up</strong></a></p>
+
 <p align="center">
   <a href="https://solnext.app/watch/en/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="Ask a Taobao seller whether the RTX 5090 is new or used"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="Calculate tax on an RTX 5090 and send a counteroffer"></picture></a>

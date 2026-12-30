@@ -18,6 +18,9 @@
 <a name="media-showcase"></a>
 <a name="live-demos"></a>
 
+<!-- codex-go-101 -->
+<p align="center"><a href="https://solnext.app/101.html?lang=zh"><strong>看 35 秒实录 · 一句话下完 101 手象棋（模拟器，含加速）</strong></a></p>
+
 <p align="center">
   <a href="https://solnext.app/watch/zh/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-audit-bargain-preview.gif" width="24%" alt="淘宝商家说是拆机卡，codex go 追问标题为何写全新"></picture></a>
   <a href="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-poster.png"><img src="https://solnext.app/media/v038/demo-v038-taobao-5090-bargain-preview.gif" width="24%" alt="核算 RTX 5090 含税价格并向卖家还价"></picture></a>

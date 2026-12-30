@@ -18,6 +18,13 @@ test("desktop module preload is local, early and idempotent on fresh and importe
   expect(fresh).not.toContain(`src="${runtime}"`);
   expect(patchWebviewHtml(fresh, {fromApk: true})).toBe(fresh);
   expect(patchWebviewHtml(fresh.replace(link, ""), {fromApk: true})).toBe(fresh);
+  const repeated = fresh.replace(link, link + link);
+  expect(patchWebviewHtml(repeated, {fromApk: true})).toBe(fresh);
+  const detached = patchWebviewHtml(html, {detached: true});
+  expect(detached).toBe(fresh.replace(link, ""));
+  for (const source of [fresh, repeated, detached]) {
+    expect(patchWebviewHtml(source, {fromApk: true, detached: true})).toBe(detached);
+  }
   for (const path of ["", "//outside.com/entry.js", "/assets/async/../entry.js", "/__backend/ipc"]) {
     expect(patchWebviewHtml(html.replace(runtime, path))).not.toContain('rel="modulepreload"');
   }

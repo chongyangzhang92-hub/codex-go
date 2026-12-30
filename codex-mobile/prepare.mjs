@@ -55,7 +55,7 @@ export function verifyWebviewI18nAsset(viewDir) {
   if (!stat.isFile() || stat.size <= 0) throw new Error("Empty webview/i18n.js asset");
 }
 
-export function patchWebviewHtml(rawHtml, { fromApk = false } = {}) {
+export function patchWebviewHtml(rawHtml, { fromApk = false, detached = false } = {}) {
   let html = String(rawHtml);
   if (!fromApk) {
     html = html.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/, '')
@@ -75,7 +75,10 @@ export function patchWebviewHtml(rawHtml, { fromApk = false } = {}) {
   const runtime = html.match(/<meta\s+name=["']codex-primary-runtime-preload["']\s+content=["'](\/assets\/async\/[\w-]+\.[\da-f]+\.js)["']/i)?.[1];
   if (runtime) {
     const preload = `<link rel="modulepreload" href="${runtime}">`;
-    if (!html.includes(preload)) html = html.replace(SESSION_SCRIPT_RE, (session) => preload + session);
+    // APK imports already contain the main window's preload. Normalize it
+    // before deriving both windows so the detached overlay never preloads it.
+    html = html.replaceAll(preload, "");
+    if (!detached) html = html.replace(SESSION_SCRIPT_RE, (session) => preload + session);
   }
   // Keep the original renderer root and the CSS layer order. Drop the bundled
   // duplicate blossom loader. CodexLaunchMark renders the native motion once,
@@ -272,13 +275,10 @@ patchRenderer(runtime);
 const view=path.join(app,"webview");
 fs.rmSync(path.join(view,"assets"),{recursive:true,force:true});
 mkdir(path.join(view,"assets"));
-let html = patchWebviewHtml(readWeb("webview/index.html").toString(), { fromApk });
-save(path.join(view,'index.html'),html);
-// Ensure official detached-window.html exists on disk so Codex main process's
-// windowManager.loadURL check (`existsSync(detached-window.html)`) succeeds for /avatar-overlay.
-if (!fs.existsSync(path.join(view, "detached-window.html"))) {
-  save(path.join(view, "detached-window.html"), html);
-}
+const startupHtml = readWeb("webview/index.html").toString();
+save(path.join(view, "index.html"), patchWebviewHtml(startupHtml, { fromApk }));
+// The host checks for this file on disk when opening /avatar-overlay.
+save(path.join(view, "detached-window.html"), patchWebviewHtml(startupHtml, { fromApk, detached: true }));
 for(const name of ["src","vite.browser.config.ts","package.json"])copy(path.join(repo,name),path.join(stage,name));
 for(const [name,target] of [["node_modules",path.resolve(process.env.CODEX_WEB_MODULES||path.join(repo,"node_modules"))],["scratch",path.join(runtime,"scratch")]]){
  const link=path.join(stage,name);

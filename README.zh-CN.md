@@ -9,6 +9,8 @@
 <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://solnext.app/media/readme/download-zh.svg" alt="下载 Android ARM64 版"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://solnext.app/media/readme/star-zh.svg" alt="在 GitHub 上给 codex go 点 Star"></a><br>
 <sub>[Build 1122](#release) · Android 10–17 · 免 Root · [其他平台](#platforms)</sub>
 
+[下载 Build 1122 源码 ZIP](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/android-source-1122.1.zip) · [一键编译 ARM64 正式版和签名说明](docs/BUILD-ANDROID.md#中文说明)
+
 <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/releases"><img src="https://img.shields.io/github/downloads/chongyangzhang92-hub/codex-go/total?style=flat-square&color=2563eb" alt="GitHub 发布包下载量"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/forks"><img src="https://img.shields.io/github/forks/chongyangzhang92-hub/codex-go?style=flat-square&color=7c3aed" alt="GitHub Fork 数"></a> <a href="https://trendshift.io/repositories/384785"><img src="https://img.shields.io/badge/Trendshift-%E8%B6%8B%E5%8A%BF-3f51b5?style=flat-square" alt="查看 Trendshift 趋势"></a>
 
 [演示](#live-demos) · [实机图](#screenshots) · [三步上手](#start) · [文档](docs/README.zh-CN.md) · [趋势与榜单](#star-history)

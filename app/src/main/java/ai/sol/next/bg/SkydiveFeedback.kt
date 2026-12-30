@@ -4,7 +4,11 @@ package ai.sol.next.bg
 import ai.sol.next.bg.SkydiveVirtualCore.UiItem
 import ai.sol.next.bg.SkydiveVirtualCore.ScreenRead
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -13,14 +17,37 @@ internal object SkydiveFeedback {
     // Coalesce bursts to at most one read per high-refresh interval. Static
     // surfaces still get a bounded accessibility recheck without busy polling.
     suspend fun awaitNextFrame(frames: StateFlow<Long>, remainingMs: Long) {
-        if (remainingMs <= 0) return
-        val before = frames.value
-        val budget = minOf(48L, remainingMs)
-        val coalesce = minOf(7L, budget)
+        waitForPulse(frames, frames.value, minOf(48L, remainingMs))
+    }
+
+    /** Use the sequence observed before the read so a repaint during it isn't lost.
+     * The caller must recheck the target. A pulse by itself never confirms a change. */
+    suspend fun waitForPulse(frames: StateFlow<Long>, seen: Long, budget: Long, minGap: Long = 7L) {
+        if (budget <= 0L) return
+        val coalesce = minOf(minGap, budget)
         delay(coalesce)
-        if (budget > coalesce && frames.value == before) {
-            withTimeoutOrNull(budget - coalesce) { frames.first { it != before } }
+        if (budget > coalesce && frames.value == seen) {
+            withTimeoutOrNull(budget - coalesce) { frames.first { it != seen } }
         }
+    }
+
+    /** A matching event or a new frame can schedule a re-read. Preserve the
+     * bounded fallback on static pages, and never treat a signal as a match. */
+    suspend fun <T> awaitContentHint(
+        frames: StateFlow<Long>, seen: Long, remaining: Long, allowFrame: Boolean,
+        events: Flow<T>, elapsedMs: () -> Long, matches: (T) -> Boolean,
+    ): Boolean {
+        if (remaining <= 0) return false
+        val budget = minOf(120L, remaining)
+        return withTimeoutOrNull(budget) {
+            val event = events.filter { matches(it) }.map { false }
+            val wake = if (allowFrame) {
+                merge(event, frames.filter { it != seen }.map { true }).first()
+            } else event.first()
+            val left = 20L - elapsedMs()
+            if (left > 0L) delay(left)
+            wake
+        } ?: false
     }
 
     private val sendLabels = setOf("发送", "发送消息", "发送信息", "发消息", "發送", "傳送", "傳送訊息",
@@ -47,6 +74,47 @@ internal object SkydiveFeedback {
             bound.label == sender.label && bound.hint == sender.hint)
     }
 
+    // Only selects a candidate for a fresh hierarchy walk. An enclosing rectangle
+    // can also be an overlay and never authorizes a coordinate tap on its own.
+    fun wrappedTarget(hits: List<UiItem>, bound: UiItem?): UiItem? {
+        val pinned = bound ?: hits.singleOrNull { it.clickable && sendControl(it) } ?: return null
+        val leaf = hits.singleOrNull { it.copy(id = pinned.id, focused = pinned.focused) == pinned } ?: return null
+        fun safe(item: UiItem) = item.enabled && item.role != "ocr" && item.visual == null &&
+            !item.editable && !item.isPassword && !item.checkable && !item.scrollable && !item.isWebView
+        if (!safe(leaf) || !leaf.clickable || leaf.label.isBlank() || leaf.label.length >= 96) return null
+        val others = hits.filter { it !== leaf && it.clickable }
+        return leaf.takeIf {
+            others.isNotEmpty() && others.all { parent ->
+                safe(parent) && parent.label.isBlank() && parent.hint.isBlank() &&
+                    parent.leftPx <= leaf.leftPx && parent.topPx <= leaf.topPx &&
+                    parent.rightPx >= leaf.rightPx && parent.bottomPx >= leaf.bottomPx
+            }
+        }
+    }
+
+    private fun String.lineText() = trim().replace('\n', ' ')
+
+    fun draft(items: List<UiItem>): String? {
+        val editor = items.singleOrNull { it.editable } ?: return null
+        if (!editor.enabled || editor.isPassword || editor.role == "ocr") return null
+        return editor.label.lineText().takeIf {
+            it.isNotBlank() && it.length < 96 && it != editor.hint.lineText()
+        }
+    }
+
+    /** A send selected by name has to refer to one real, enabled control. */
+    fun sender(items: List<UiItem>): UiItem? =
+        items.singleOrNull(::sendControl)?.takeIf {
+            it.enabled && it.clickable && it.role != "ocr" && !it.checkable && !it.scrollable && it.visual == null
+        }
+
+    fun sameDraft(prior: List<UiItem>, fresh: List<UiItem>): Boolean {
+        val old = prior.singleOrNull { it.editable } ?: return false
+        val now = fresh.singleOrNull { it.editable } ?: return false
+        return old.resId == now.resId && old.className == now.className && old.hint == now.hint &&
+            draft(prior)?.let { it == draft(fresh) } == true
+    }
+
     fun canFocus(hits: List<UiItem>, bound: UiItem?, nx: Int, ny: Int): Boolean {
         if (hits.any { it.isPassword || sendControl(it) }) return false
         val editor = hits.singleOrNull { it.editable } ?: return false
@@ -65,12 +133,23 @@ internal object SkydiveFeedback {
         val now = latest.singleOrNull { it.id == latestId } ?: return false
         if (prior.role == "ocr" || prior.isPassword || !prior.enabled ||
             prior.copy(id = latestId, focused = now.focused) != now) return false
-        // Recycled list rows can have identical buttons and bounds but a different recipient.
-        fun row(items: List<UiItem>, except: Int) = items.asSequence().filter {
-            it.id != except && it.role != "ocr" && !it.isPassword && !it.editable && it.label.isNotBlank() &&
-                it.nt < prior.nb && it.nb > prior.nt
-        }.map { Triple(it.resId, it.label, it.nx) }.toList()
-        return row(original, id) == row(latest, latestId)
+        return sameRow(prior, original, latest, latestId)
+    }
+
+    // Native rows can be recycled while a request is in flight. Read only
+    // sibling labels in this row, in place, without building a second tree.
+    fun sameRow(target: UiItem, original: List<UiItem>, latest: List<UiItem>, latestId: Int): Boolean {
+        fun sibling(item: UiItem, except: Int) = item.id != except && item.nt < target.nb && item.nb > target.nt &&
+            item.role != "ocr" && !item.isPassword && !item.editable && item.label.isNotBlank()
+        var cursor = 0
+        for (old in original) {
+            if (!sibling(old, target.id)) continue
+            while (cursor < latest.size && !sibling(latest[cursor], latestId)) cursor++
+            val next = latest.getOrNull(cursor++) ?: return false
+            if (old.resId != next.resId || old.label != next.label || old.nx != next.nx) return false
+        }
+        while (cursor < latest.size) if (sibling(latest[cursor++], latestId)) return false
+        return true
     }
 
     fun sameHit(target: UiItem, hits: List<UiItem>): Boolean {
@@ -315,12 +394,12 @@ internal object SkydiveFeedback {
     class Message(before: List<UiItem>) {
         private val draft = before.filter { it.editable && !it.isPassword }
             .let { editors -> editors.singleOrNull { it.focused } ?: editors.singleOrNull() }
-            ?.let { it.label.trim().takeUnless { text -> text.isEmpty() || text == it.hint } }
+            ?.let { it.label.lineText().takeUnless { text -> text.isEmpty() || text == it.hint || text.length >= 96 } }
         private val previous = signs(before)
 
         private fun signs(items: List<UiItem>) = items.asSequence()
             .filter { !it.editable && !it.isPassword && it.role != "ocr" }
-            .map { it.label.trim() }
+            .map { it.label.lineText() }
             .filter { it.isNotEmpty() && (it == draft || status.matches(it) || failure.matches(it)) }
             .groupingBy { it }.eachCount()
 

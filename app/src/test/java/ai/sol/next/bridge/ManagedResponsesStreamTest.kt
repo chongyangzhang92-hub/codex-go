@@ -611,6 +611,9 @@ class ManagedResponsesStreamTest {
         assertTrue(wire.contains("hello"))
         assertFalse(wire.contains("function_call"))
         assertFalse(wire.contains("response.completed"))
+        assertEquals(1, wire.split("event: response.failed").size - 1)
+        assertTrue("stream_context_changed" in wire)
+        assertFalse("private-source" in wire)
         assertFalse(delivery.claimError())
     }
 

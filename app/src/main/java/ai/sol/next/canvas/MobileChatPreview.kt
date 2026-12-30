@@ -10,8 +10,6 @@ import ai.sol.next.i18n.LocalSolLanguage
 import ai.sol.next.i18n.SolLabels
 import ai.sol.next.i18n.solTr
 import ai.sol.next.bg.SolDualDisplayDriver.PreviewSource
-import ai.sol.next.bg.SharedFrameStream
-import ai.sol.next.bg.SharedFrameStream.Pace
 import ai.sol.next.bg.SolMultiVirtualScreenPool.PoolSnapshot
 import ai.sol.next.bg.SolMultiVirtualScreenPool.SlotView
 import ai.sol.next.bg.canStopTask
@@ -407,9 +405,71 @@ internal fun rememberMobileScreens(app: SolNextApp): List<MobileScreen> {
 // Only our first touch can legitimately change the control epoch within this gesture.
 internal fun SlotView.isSamePipGesture(start: SlotView): Boolean =
     id == start.id && displayId == start.displayId && previewEpoch == start.previewEpoch &&
-        displayId > 0 && backendMode == "shell_vd" && task == start.task && !isSecureProtected &&
+        displayId > 0 && backendMode == "shell_vd" && task == start.task && appPkg == start.appPkg &&
+        inputWidth == start.inputWidth && inputHeight == start.inputHeight &&
+        frameWidth == start.frameWidth && frameHeight == start.frameHeight && !isSecureProtected &&
         contentReady && ((controlEpoch == start.controlEpoch && humanTakeover == start.humanTakeover && status == start.status) ||
         (!start.humanTakeover && humanTakeover && controlEpoch == start.controlEpoch + 1 && status == "human_takeover"))
+
+/**
+ * rememberUpdatedState can change the visible slot between DOWN and UP. Retain the actual
+ * DOWN target and never adopt another display, task or control lease mid-gesture.
+ */
+internal class PipSlotGesture {
+    enum class Result { QUEUED, REJECTED, INTERRUPTED, DROPPED }
+    private var start: SlotView? = null
+    private var blocked = false
+
+    // A changed window or size invalidates MOVE/UP but still needs ACTION_CANCEL for
+    // any held pointers on the same lease. Do not cancel a replacement controller.
+    fun canCancel(live: SlotView?): Boolean {
+        val origin = start ?: return false
+        return live != null && live.humanTakeover && live.id == origin.id &&
+            live.displayId == origin.displayId && live.previewEpoch == origin.previewEpoch &&
+            live.controlEpoch == (if (origin.humanTakeover) origin.controlEpoch else origin.controlEpoch + 1)
+    }
+
+    fun clear() {
+        start = null
+        blocked = false
+    }
+
+    fun offer(
+        shown: SlotView, live: SlotView?, displayedShare: MobileComputerUseShare.State?,
+        liveShare: MobileComputerUseShare.State?, states: IntArray,
+        submit: (SlotView) -> Boolean, stopMirror: (MobileComputerUseShare.State) -> Unit,
+    ): Result {
+        val finished = states.all { it == SOL_MULTI_TOUCH_UP || it == SOL_MULTI_TOUCH_CANCEL }
+        val initial = start == null
+        val origin = start ?: shown
+        val sameTarget = live != null && origin.contentReady && !origin.isSecureProtected &&
+            live.isSamePipGesture(origin) &&
+            (if (initial) states.any { it == SOL_MULTI_TOUCH_DOWN } && live.controlEpoch == shown.controlEpoch
+                else live.humanTakeover)
+        val owner = liveShare?.takeIf { it.slot.id == origin.id && it.slot.displayId == origin.displayId }
+        val available = if (initial) owner === displayedShare &&
+            (owner == null || (owner.mirror && owner.retainsSlot(live))) else owner == null
+        val result = when {
+            blocked -> Result.DROPPED
+            !sameTarget || !available || !submit(live) -> {
+                blocked = true
+                if (initial) Result.REJECTED else Result.INTERRUPTED
+            }
+            else -> {
+                // Queue the original DOWN synchronously, never wait for the share teardown
+                // and synthesize a tap afterwards. The pool claims manual control with an
+                // exact epoch check. Any concurrently acquired computer lease rejects it.
+                if (initial) {
+                    start = origin
+                    if (owner != null) stopMirror(owner)
+                }
+                Result.QUEUED
+            }
+        }
+        if (finished) clear()
+        return result
+    }
+}
 
 internal class ChatPip(
     val displayId: Int,
@@ -421,10 +481,10 @@ internal class ChatPip(
     val hide: (Boolean) -> Unit,
     val next: (() -> Unit)?,
     val share: (() -> Unit)?,
-    val sharing: Boolean,
-    val shareDetail: String = "",
-    val feed: SharedFrameStream? = null,
-)
+    val session: MobileComputerUseShare.State?,
+) {
+    val sharing: Boolean get() = session != null
+}
 
 /**
  * Idle virtual displays often outlive their task. A compact control must still let the
@@ -450,7 +510,7 @@ internal fun holdChatReveal(seq: Long, entrySeq: Long?, busy: Boolean, voice: Bo
 /** Sibling of the inset WebView. The original overlay accounts for the bars and IME once. */
 @Composable
 internal fun MobileChatPreview(
-    app: SolNextApp, screens: List<MobileScreen>, preferred: String?, space: ComposerSpace, visible: Boolean,
+    app: SolNextApp, screens: List<MobileScreen>, preferred: String?, space: ChatPreviewBounds, visible: Boolean,
     shareOwner: String?, chatPath: String,
     revealEvent: Pair<Long, String>? = null,
     cliBusy: Boolean = false, voiceActive: Boolean = false,
@@ -508,24 +568,6 @@ internal fun MobileChatPreview(
         onDispose { if (active != null) app.computerUseShare.stop(active) }
     }
     if (!space.available && active == null) return
-    val rate = active?.feed?.rate?.collectAsState()?.value
-    val videoFps = active?.feed?.videoFps?.collectAsState()?.value
-    val submittedFps = active?.feed?.submittedFps?.collectAsState()?.value
-    val engine = active?.engine?.collectAsState()?.value.orEmpty()
-    val mode = if (active?.liveReactions == true) solTr("已共享至 CLI", "Shared with CLI") else engine
-    val cadence = when (rate?.pace) {
-        null, Pace.STARTING -> null
-        Pace.WAITING -> solTr("等待新帧", "Waiting for frames")
-        Pace.LOW_INPUT -> solTr("低频更新", "Low input") + " ${rate.fps} fps"
-        Pace.CAPTURE_SLOW -> solTr("采集慢", "Capture slow") + " ${rate.fps} fps"
-        Pace.THERMAL -> solTr("温控", "Thermal") + " ${rate.fps} fps"
-        Pace.LIVE -> when {
-            submittedFps != null && submittedFps > 0 -> solTr("GPU 提交", "GPU submissions") + " $submittedFps fps"
-            videoFps != null && videoFps > 0 -> "H.264 · $videoFps fps"
-            else -> "${rate.fps} fps"
-        }
-    }
-    val detail = listOfNotNull(mode.takeIf { it.isNotBlank() }, cadence).joinToString(" · ")
     val startChatHint = solTr("请先在此聊天发送一条消息，再共享虚拟屏。", "Send a message in this chat before sharing the virtual screen.")
     val idleHint = solTr("请选用已打开应用的空闲虚拟屏，并先结束接管。", "Choose an idle virtual screen with an open app and end manual control first.")
     val failedHint = solTr("未能共享。请检查无障碍、虚拟屏助手及当前应用是否允许共享。", "Could not share. Check Accessibility, the screen helper and whether this app allows sharing.")
@@ -568,7 +610,7 @@ internal fun MobileChatPreview(
         takeover = shown?.humanTakeover == true, awaitingUser = shown?.waitingForConfirmation == true,
     )
     // Geometry is measured below, independently of task identity and input callbacks.
-    val controls = remember(app, target, slot, expanded, compact, restingCorner, screens, shareOwner, active, thread, chatPath, startChatHint, idleHint, failedHint, detail) {
+    val controls = remember(app, target, slot, expanded, compact, restingCorner, screens, shareOwner, active, thread, chatPath, startChatHint, idleHint, failedHint) {
         ChatPip(target.displayId, slot, expanded, compact, restingCorner,
             expand = {
                 expanded = it
@@ -596,9 +638,7 @@ internal fun MobileChatPreview(
                         Toast.makeText(app, failedHint, Toast.LENGTH_LONG).show()
                 }
             }),
-            sharing = active != null,
-            shareDetail = detail,
-            feed = active?.feed,
+            session = active,
         )
     }
     // Keep the selected screen across transient menus without leaving a
@@ -608,9 +648,10 @@ internal fun MobileChatPreview(
         val system = WindowInsets.statusBars.union(WindowInsets.navigationBars)
             .union(WindowInsets.ime).union(WindowInsets.displayCutout)
         val height = (constraints.maxHeight - system.getTop(density) - system.getBottom(density)).coerceAtLeast(0)
-        val top = height * space.top
-        val bottom = height * (1f - space.bottom)
-        if (!space.available || height - top - bottom < with(density) { 94.dp.toPx() }) {
+        val area = space.area
+        val top = height * area.top
+        val bottom = height * (1f - area.bottom)
+        if (!area.available || height - top - bottom < with(density) { 94.dp.toPx() }) {
             if (active != null) {
                 // Do not leave an invisible grant behind a persistent modal.
                 // A new layout cancels this timer, explicit hide/navigation never waits.

@@ -45,21 +45,50 @@ internal fun canReconnectBeforeSend(e: IOException): Boolean =
     e is java.net.SocketException || e is java.net.UnknownHostException ||
         e is java.net.SocketTimeoutException || e is java.io.EOFException
 
-// Only failures before the network interceptor can acquire a new connection.
-// No replay after any HTTP response or a write with an unknown result.
+/** One budget per unsent HTTP exchange, starting at the first confirmed miss.
+ * A slow failed connect also uses this budget. Never wrap a live stream in a
+ * reconnect timeout. Spread reconnects across a burst of waiting agents. */
+internal class ManagedReconnectWindow(
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+) {
+    private val start = nowMs()
+    private var retries = 0
+
+    fun open(): Boolean = nowMs() - start in 0L until 5_000L
+
+    fun nextDelay(): Long? {
+        val base = when (retries++) {
+            0 -> 140L
+            1 -> 410L
+            2 -> 980L
+            3 -> 1_800L
+            else -> return null
+        }
+        val wait = base + kotlin.random.Random.nextLong(base / 3)
+        return wait.takeIf { nowMs() - start in 0L until (5_000L - wait) }
+    }
+}
+
+// Only exchangeOnce can prove that a chat/ticket never reached the network
+// interceptor. A raw socket exception, half-written POST, response or expired
+// grant cannot authorize another attempt here, even during recovery.
 internal suspend fun <T> beforeManagedSend(
     eligible: Boolean, current: () -> Boolean, attempt: suspend (Boolean) -> T,
 ): T {
-    try {
-        return attempt(false)
-    } catch (e: UnsentManagedRequest) {
-        if (!eligible || e.expired) throw e
+    var recovery: ManagedReconnectWindow? = null
+    while (true) {
         currentCoroutineContext().ensureActive()
         if (!current()) throw ModelServiceDenied()
-        // Give a short network handoff time to settle before opening the fresh connection.
-        delay(180L)
-        if (!current()) throw ModelServiceDenied()
-        return attempt(true)
+        try {
+            return attempt(recovery != null)
+        } catch (e: UnsentManagedRequest) {
+            if (!eligible || e.expired) throw e
+            currentCoroutineContext().ensureActive()
+            if (!current()) throw ModelServiceDenied()
+            val window = recovery ?: ManagedReconnectWindow().also { recovery = it }
+            delay(window.nextDelay() ?: throw e)
+            if (!window.open()) throw e
+        }
     }
 }
 

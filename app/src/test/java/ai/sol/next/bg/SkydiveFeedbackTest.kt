@@ -374,6 +374,21 @@ class SkydiveFeedbackTest {
         assertFalse(SkydiveFeedback.sameBatchTarget(ocr, ocr, 5))
     }
 
+    @Test fun singleTapOnReusedListRowChecksTheOtherLabelEvenWhenTheButtonIsIdentical() {
+        val action = node("打开").copy(clickable = true, id = 15, resId = "open", nx = 890)
+        val peer = node("工作区甲").copy(id = 14, nx = 110)
+        val outside = node("状态 1").copy(id = 16, nt = 41, nb = 60)
+        val old = listOf(peer, action, outside)
+        val fresh = action.copy(id = 21)
+        fun same(vararg items: SkydiveVirtualCore.UiItem) =
+            SkydiveFeedback.sameRow(action, old, items.toList(), fresh.id)
+        assertTrue(SkydiveFeedback.sameHit(action, listOf(fresh)))
+        assertTrue(same(peer.copy(id = 20), fresh, outside.copy(label = "状态 2")))
+        assertFalse(same(peer.copy(id = 20, label = "工作区乙"), fresh))
+        assertFalse(same(fresh))
+        assertFalse(same(peer, fresh, peer.copy(id = 25, label = "新控件")))
+    }
+
     @Test fun tapRequiresOneUnchangedClickableAtThePoint() {
         val action = send.copy(label = "编辑")
         assertTrue(SkydiveFeedback.sameHit(action, listOf(action.copy(id = 20), node("说明"))))
@@ -452,6 +467,58 @@ class SkydiveFeedbackTest {
             assertFalse(SkydiveFeedback.sendControl(node(other).copy(resId = "send")))
         }
         assertFalse(SkydiveFeedback.sendControl(send.copy(editable = true)))
+    }
+
+    @Test fun wrappedButtonsRequireARealHierarchyCheckNotAHitBySize() {
+        val parent = node("").copy(id = 11, clickable = true, className = "android.widget.FrameLayout",
+            rightPx = 720, bottomPx = 800)
+        val inner = parent.copy(id = 13, className = "android.widget.LinearLayout", bottomPx = 160)
+        for (leaf in listOf(send, send.copy(label = "归档"), send.copy(label = "条目 2"))) {
+            val hits = listOf(parent, inner, leaf)
+            assertFalse(SkydiveFeedback.sameHit(leaf, hits))
+            assertFalse(SkydiveFeedback.liveSend(hits, leaf))
+            assertEquals(leaf, SkydiveFeedback.wrappedTarget(hits, leaf))
+            assertNull(SkydiveFeedback.wrappedTarget(hits, leaf.copy(label = "旧内容")))
+            assertNull(SkydiveFeedback.wrappedTarget(hits + leaf.copy(id = 12), leaf))
+            for (cover in listOf(parent.copy(label = "其它"), parent.copy(editable = true),
+                parent.copy(checkable = true), parent.copy(rightPx = 73), parent.copy(isWebView = true))) {
+                assertNull(SkydiveFeedback.wrappedTarget(hits + cover, leaf))
+            }
+        }
+        for (leaf in listOf(send.copy(checkable = true), send.copy(enabled = false), send.copy(role = "ocr"),
+            send.copy(isPassword = true), send.copy(isWebView = true))) {
+            assertNull(SkydiveFeedback.wrappedTarget(listOf(parent, leaf), leaf))
+        }
+    }
+
+    @Test fun sendRequiresTheSameUnambiguousNativeComposerAndExactButton() {
+        val draft = editor.copy(label = "甲\n乙", resId = "input")
+        val product = send.copy(label = "发送商品", id = 44)
+        val items = listOf(draft, product, send)
+        assertEquals(send, SkydiveFeedback.sender(items))
+        assertNull(SkydiveFeedback.sender(items + send.copy(id = 9)))
+        assertNull(SkydiveFeedback.sender(listOf(product, send.copy(enabled = false))))
+        assertTrue(SkydiveFeedback.sameDraft(items, listOf(draft.copy(label = "甲 乙", focused = false))))
+        for (other in listOf(draft.copy(resId = "search"), draft.copy(label = "甲  乙"),
+            draft.copy(label = ""), draft.copy(isPassword = true), draft.copy(hint = draft.label),
+            draft.copy(label = "x".repeat(96)))) {
+            assertFalse(SkydiveFeedback.sameDraft(items, listOf(other)))
+        }
+        assertFalse(SkydiveFeedback.sameDraft(items, items + editor))
+    }
+
+    @Test fun lateMultilineBubbleConfirmsExactlyOneNewCopy() = runBlocking {
+        val prior = listOf(editor.copy(label = "甲\n乙"), node("甲 乙"), send)
+        val pending = listOf(editor.copy(label = ""), node("甲 乙"))
+        val message = SkydiveFeedback.Message(prior)
+        var now = 0L
+        val outcome = SkydiveFeedback.awaitMessage(message, 1500L, { now }, { true }, {
+            if (now < 1250L) pending else pending + node("甲\n乙")
+        }, { now += it })
+        assertEquals(Update.VISIBLE, outcome)
+        assertTrue(now in 1250L..1320L)
+        assertEquals(Update.PENDING, message.update(pending))
+        assertEquals(Update.PENDING, message.update(pending + node("甲  乙")))
     }
 
     @Test fun cursorRemovalOrOldBubblesDoNotVerifyAnotherSend() {

@@ -40,6 +40,7 @@ internal object SkydiveSequenceHint {
             """\b(?:cancel|stop|pause|skip|random|either|or|not|allow|agree|authorize|accept|login|sign in|register|share|install|reset|vote|like|subscribe)\b""",
         RegexOption.IGNORE_CASE,
     )
+    internal fun unsafeText(text: String) = unsafe.containsMatchIn(text)
     private val slot = Regex("""[a-zA-Z0-9_.-]{1,48}""")
     private val packageName = Regex("""[a-zA-Z][a-zA-Z0-9_.]*""")
     private val strict = SolSensitiveGuard.SensitivePolicy(false, false, false)
@@ -67,6 +68,18 @@ internal object SkydiveSequenceHint {
     // Only a single, explicitly app-scoped order with no independent job key
     // can return synchronously. A worker or delegated goal keeps its own queue.
     fun singleOrder(original: String?, proposal: String, fields: Set<String>): Boolean {
+        val choice = SkydiveChoice.parse(original)
+        if (choice != null) {
+            if (fields.any { it !in setOf("goal", "await_result", "screen") }) return false
+            // A matching app prefix is not proof of a matching order. A proposal
+            // may identify just the app, or repeat the entire verified instruction.
+            fun normalized(text: String) = text.trim().removePrefix("请").removePrefix("帮我").trimEnd('。', '.')
+            val command = normalized(proposal)
+            if (command == normalized(requireNotNull(original))) return true
+            return listOf("打开", "进入", "启动").any { verb ->
+                command.startsWith(verb) && command.drop(verb.length).trim() == choice.app
+            }
+        }
         if (original == null || fields.any { it != "goal" && it != "await_result" } ||
             parseOrder(original) == null) return false
         fun app(text: String) = SkydiveVirtualCore.launchSubject(text)?.takeWhile { it !in "，,。" }?.trim()
@@ -100,11 +113,21 @@ internal object SkydiveSequenceHint {
             args.toString() + ". Check it against the goal first. Inspect the returned progress. Never replay uncertain taps."
     }
 
-    fun arguments(goal: String, screen: ScreenRead, slotId: String, verifiedSteps: Int = 0): JsonObject? {
+    fun arguments(goal: String, screen: ScreenRead, slotId: String, verifiedSteps: Int = 0,
+                  choice: SkydiveChoice? = null): JsonObject? {
         if (goal.length !in 1..384 || goal.any { it.isISOControl() } || verifiedSteps < 0 ||
             !slot.matches(slotId) || !packageName.matches(screen.pkg) || screen.stateId.isBlank() ||
             screen.hasCanvasSurface || screen.hasWebView || screen.displayId <= 0) return null
-        val (cycle, prefix, suffix, limit, checks) = parseOrder(goal) ?: return null
+        val (cycle, prefix, suffix, limit, checks) = if (choice == null) parseOrder(goal) ?: return null else {
+            val end = progress.matchEntire(choice.until) ?: return null
+            if (errorName.containsMatchIn(choice.until) || choice.select(screen) == null) return null
+            val (leading, number, trailing) = end.destructured
+            val sample = screen.items.mapNotNull { progress.matchEntire(it.label) }.singleOrNull {
+                it.groupValues[1].trim() == leading.trim() && it.groupValues[3].trim() == trailing.trim()
+            } ?: return null
+            Order(choice.targets, sample.groupValues[1], sample.groupValues[3],
+                number.toLongOrNull() ?: return null, emptyList())
+        }
         val sample = screen.items.singleOrNull {
             val parts = progress.matchEntire(it.label) ?: return@singleOrNull false
             parts.groupValues[1] == prefix && parts.groupValues[3] == suffix
@@ -127,9 +150,11 @@ internal object SkydiveSequenceHint {
         // at the user's limit, including when fewer than one cycle of taps remain.
         val remaining = limit - current
         val max = SkydiveSequence.MAX_COUNT
-        val count = if (remaining > max) max - max % cycle.size else remaining.toInt()
+        if (choice != null && remaining > SkydiveChoice.MAX_COUNT) return null
+        val count = if (choice == null && remaining > max) max - max % cycle.size else remaining.toInt()
         val offset = verifiedSteps % cycle.size
-        val targets = List(minOf(count, cycle.size)) { cycle[(offset + it) % cycle.size] }
+        // Keep every allowed target even when only one decision remains.
+        val targets = choice?.targets ?: List(minOf(count, cycle.size)) { cycle[(offset + it) % cycle.size] }
         val args = buildJsonObject {
             put("op", "run_sequence")
             put("screen", slotId)
@@ -140,7 +165,7 @@ internal object SkydiveSequenceHint {
             put("counter", sample)
             if (invariants.isNotEmpty()) put("invariants", JsonArray(invariants.map(::JsonPrimitive)))
         }
-        val plan = SkydiveSequence.parse(args) ?: return null
+        val plan = SkydiveSequence.parse(args, choice) ?: return null
         return args.takeIf { plan.check(screen, 0) }
     }
 }

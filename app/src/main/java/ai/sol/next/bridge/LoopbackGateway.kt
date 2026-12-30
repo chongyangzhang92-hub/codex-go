@@ -54,9 +54,53 @@ internal class LoopbackReply(
         }
     }
 
-    override fun flush() {
+    // Cancellation can return the handler to the gateway before the provider
+    // callback unwinds. Keep HTTP commitment and frame boundaries on this socket.
+    private var openResponse: String? = null
+    private var pendingHeader: ByteArray? = null
+
+    @Synchronized fun startStream(header: ByteArray, id: String, commit: () -> Unit) {
+        commit()
+        write(header)
+        openResponse = id
+        pendingHeader = header
+    }
+
+    @Synchronized fun writeStreamEvent(event: okio.Buffer, terminal: Boolean) {
+        check(openResponse != null && inference?.job?.isCancelled != true)
+        try {
+            // Okio writes in segments. Do not strand a partial frame in the
+            // discardable buffer if a large event crossed the socket boundary.
+            val spill = event.size > buf.size - count
+            if (spill) flush()
+            event.writeTo(this)
+            if (terminal || spill) flush()
+            if (terminal) openResponse = null
+        } catch (failure: Exception) {
+            openResponse = null // a broken downstream cannot accept a second envelope
+            throw failure
+        }
+    }
+
+    @Synchronized fun finishStream() {
+        val id = openResponse ?: return
+        openResponse = null
+        count = 0 // discard any unsent text or tools belonging to the revoked grant
+        if (inference?.userInterrupted == true) return
+        pendingHeader?.let { write(it) }
+        write(ManagedResponsesStream.contextChanged(id))
+        flush()
+    }
+
+    @Synchronized override fun flush() {
         awaitClientStop()
-        super.flush()
+        try {
+            super.flush()
+            pendingHeader = null
+        } catch (failure: java.io.IOException) {
+            openResponse = null
+            throw failure
+        }
     }
 }
 
@@ -188,6 +232,7 @@ internal class LoopbackGateway<T : Any>(
                         handle(expected, request, metadata, reply)
                     } finally {
                         try {
+                            reply.finishStream()
                             reply.awaitClientStop()
                         } finally {
                             finish(socket)

@@ -46,6 +46,8 @@ internal class CodexConversationVoice(
     private var lineLocalizedPair by mutableStateOf<Pair<String, String>?>(null)
     private var mic: MobileLiveTalk? = null
     private var micId = ""
+    var conversationId = ""
+        private set
     private var timer: Job? = null
     private var id = ""
     private var path = ""
@@ -115,6 +117,7 @@ internal class CodexConversationVoice(
         current = target
         profile = explicitConversationVoice(app)
         config = app.realtimeVoicePrefs.state.value
+        conversationId = UUID.randomUUID().toString()
         phase = Phase.PREPARE
         val client = SponsoredSpeech(app)
         val input = configuredSpeechProfile(config, profile)
@@ -181,11 +184,12 @@ internal class CodexConversationVoice(
             onMissedSpeech = {
                 if (listening()) setLocalizedLine("没听清，请再说一遍", "I didn’t catch that. Please speak again.")
             },
-            onBeginning = {
-                if (listening() && phase == Phase.READ) resume()
-            },
             onPartial = { partial ->
-                if (listening()) setRawLine(partial.take(100))
+                // MobileLiveTalk filters speaker feedback before this callback.
+                if (listening()) {
+                    if (phase == Phase.READ) resume()
+                    setRawLine(partial.take(100))
+                }
             },
             onText = { transcript ->
                 if (listening()) {
@@ -301,6 +305,7 @@ internal class CodexConversationVoice(
         timer?.cancel()
         mic?.close()
         micId = ""
+        conversationId = ""
         relay = null
         engine?.let { old -> app.appScope.launch(Dispatchers.IO) { runCatching { old.close() } } }
         engine = null

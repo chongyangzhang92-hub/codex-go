@@ -44,17 +44,17 @@ These recordings show earlier builds. Start with the [28-second Taobao price com
 
 <a name="release"></a>
 
-## Download · v0.3.9 · ARM64 Build 1121
+## Download · v0.3.9 · ARM64 Build 1122
 
 For virtual screens, use Android 10–17. Install over your existing official app to keep your data.
 
-- [Added] Tap plan progress in chat to show or hide all steps.
-- [Improved] Faster startup, smoother typing, scrolling and multitasking. The preview returns to its original position when the keyboard closes.
-- [Fixed] Fixed companion dragging, first-tap typing, sending with Enter, voice chats ending after one reply, and issues with the floating icon and phone controls.
+- [Added]Tell chat how many files to select and in what order, even across multiple screens.
+- [Improved]Apps open faster, pages switch more quickly and chat reads the screen sooner.
+- [Fixed]Fixed selections being lost after scrolling and apps being reported as unconfirmed after opening.
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122)
 
-- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1121-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1121/Sol-Next-v0.3.9-build.1121-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
+- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1122-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1122/Sol-Next-v0.3.9-build.1122-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
 - [Legacy universal APK](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) for ARM64 and x86_64, Build 1059, manual updates only.
 - [iOS and HarmonyOS installation](../../README.md#platforms) · [All download options](../../README.md#release)
 

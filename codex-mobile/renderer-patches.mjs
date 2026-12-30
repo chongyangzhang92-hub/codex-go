@@ -266,12 +266,135 @@ export const androidComposerKeys = String.raw`function androidComposerKeys(befor
   };
 }`;
 
+// Both the live activity row and restored banner use this system-error span.
+// Leave the reconnecting stream-error component, links, conversation record,
+// recovery actions and original guided-diagnostics message unchanged.
+// Keep Chinese literals byte-identical when building with Node and repacking
+// with Bun, whose tagged raw template can escape non-ASCII text.
+export const mobileSystemError = `function mobileSystemError(jsx, className, parts, content, useState) {
+  const i18n = globalThis.__codexMobileI18n;
+  const raw = typeof content === "string" ? content.trim() : "";
+  const body = raw.replace(/^stream disconnected before completion\\s*:\\s*/i, "")
+    .replace(/,\\s*url:\\s*https?:\\/\\/\\S+$/i, "");
+  const http = /^(?:(?:unexpected status|HTTP(?:\\/[\\d.]+)?(?: status)?|status(?: code)?|error|模型服务返回 HTTP)\\s*[:=]?\\s*)?([45]\\d{2})(?!\\d)(?=[\\s:：,。]|$)/i.exec(body);
+  const status = Number(http?.[1]) || 0;
+  const reason = http ? body.slice(http[0].length).trim()
+    .replace(/^(?:[a-z -]{1,56})?[:：]\\s*/i, "") : body;
+  // Keep the original message entirely out of the collapsed DOM. Render it
+  // on demand as plain text, without following links or sending a report.
+  function Original() {
+    const [open, setOpen] = useState(false);
+    return jsx("span", {className:"codex-phone-original", children:[
+      jsx("button", {type:"button", "aria-expanded":open,
+        onClick:event=>{event.stopPropagation();setOpen(!open)},
+        children:i18n?.errorLabel?.(open?"hide":"show") || (open?"Hide original error":"Show original error")}, "toggle"),
+      open ? jsx("span", {dir:"auto", children:content}, "text") : null
+    ]});
+  }
+  function present(kind, resume=false, label=i18n?.errorLabel?.(kind)) {
+    return jsx("span", {className,
+      "data-codex-phone-problem":kind,
+      "data-codex-phone-status":status || undefined,
+      "data-codex-phone-interrupted":resume ? "" : undefined,
+      children:label ? [label, jsx(Original, {}, "original")] : parts
+    });
+  }
+  const native = () => jsx("span", {className, children:parts});
+  // Preserve explicit cancellation, tool receipts and purpose-built actions.
+  // An HTTP wrapper must never turn them into a generic retry suggestion.
+  if (!raw || /^(?:reconnecting\\b|quoted:)/i.test(raw)) return native();
+  if (/\\b(?:cancelled|canceled|aborted|turn_ended|stopped by user)\\b|已停止|已取消|用户中止/i.test(reason))
+    return present("stopped", false, undefined);
+  // Only exact local diagnostics have a known delivery state.
+  const detail = [
+    [["工具调用在结束标记前中断，本批工具未交给 CLI 执行。请核对之前的任务进度后继续。", "模型返回的工具名称、顺序或参数不完整，本批工具未交给 CLI 执行。请核对之前的进度后继续。"], "本次操作指令没有收全，这批操作未执行。请先核对之前的进度。", "These instructions were incomplete. No actions in this batch ran. Check earlier progress first."],
+    [["等待模型超时。请先核对进度，再从上次完成处继续。", "等待模型回复超时。请核对任务进度，未自动重发。", "等待模型继续返回内容超时。已保留收到的文字，请核对任务进度。未自动重发。"], "等待回复超时。请核对进度，再继续未完成的部分。", "The reply timed out. Check progress before resuming unfinished work."],
+    [["已达到本次输出上限。请核对已写入的内容，再分段继续。", "模型达到输出上限，回复尚未完成。请核对当前进度后分段继续。"], "本次回复达到长度上限。请核对已完成的部分，再分段继续。", "The reply reached its length limit. Check progress, then continue in shorter parts."],
+    [["内置模型未返回完整用量信息，无法确认本轮结束。请核对任务进度，未自动重发。"], "未收到完整用量信息，无法确认回复已结束。请先核对进度。", "Usage details were incomplete. Check progress before continuing."],
+  ].find(([reasons]) => reasons.includes(reason));
+  if (detail) {
+    const label = globalThis.__codexMobileI18n?.t?.(detail[1]) || detail[2];
+    return present(detail[1].startsWith("等待回复") ? "timeout" : "interrupted", true, label);
+  }
+  if (/^stream closed before response\\.completed\\.?$/i.test(reason) || [
+    "本次回复已中断，请核对当前进度后继续。",
+    "回复传输中断。请核对文件或屏幕进度，再继续任务。",
+    "模型未返回有效的结束标记。请核对任务进度，未自动重发。",
+    "模型连接在结束标记前中断。请核对任务进度，未自动重发。",
+    "模型回复在结束标记前中断。请核对已收到的内容后继续，未自动重发。",
+    "模型服务连接中断。请先核对任务进度，本次请求未自动重发。",
+    "模型响应未完成，请先核对任务状态。",
+    "内置模型服务未能完成本次回复。请核对已完成的操作，稍后从上次进度继续，未自动重发。",
+  ].includes(reason)) {
+    const interrupted = globalThis.__codexMobileI18n?.t?.("回复中断，部分操作可能已执行。请先核对进度，再决定是否继续。")
+      || "The reply was interrupted. Some actions may have run. Check your progress before continuing.";
+    return present("interrupted", true, interrupted);
+  }
+  if (/\\b(?:tools?|mcp|shell|command|function_call)\\b|工具|命令|未交给 CLI/i.test(reason))
+    return present("tool", false, undefined);
+  // Only the terminal system-error branch reaches here. Keep actionable
+  // gateway guidance, including delivery state and setup instructions.
+  const hint = /(?:尚未发出|尚未发送|无需个人充值|请重新登录|在模型服务中重新确认|请缩小当前附件|请核对当前附件和工具格式)/.test(reason)
+    && !/(?:https?:|[<>{}\\n]|api[_ -]?key|bearer )/i.test(reason) && reason.length <= 150 ? reason : undefined;
+  const text = reason.slice(0,2048);
+  if (status === 401 || /\\b(?:unauthorized|unauthenticated|authentication[_ ](?:failed|error)|login_required|invalid[_ ]api[_ ]key|incorrect api key|token expired)\\b|登录已失效|身份验证失败|密钥无效/i.test(text)) return present("auth", false, hint);
+  if (status === 402 || /\\b(?:insufficient[_ ](?:balance|credits?|quota|funds)|payment required|quota[_ ]exceeded|billing_hard_limit_reached)\\b|(?:余额|额度|配额)(?:不足|已用尽|耗尽)/i.test(text)) return present("quota");
+  if (status === 403 || /\\b(?:forbidden|access denied|model_authorization|permission_denied_error)\\b|无权使用|模型授权或服务条件/i.test(text)) return present("access", false, hint);
+  if (status === 429 || /\\b(?:too many requests|rate[_ -]?limit(?:ed| exceeded|_exceeded|_error)?)\\b|请求频率或并发限制|触发限流/i.test(text)) return present("limit", false, hint);
+  if (status === 413 || /\\b(?:context_length_exceeded|maximum context length|payload too large)\\b/i.test(text)) return present("size", false, hint);
+  if (status === 404 || /\\bmodel[_ ]not[_ ]found\\b/i.test(text)) return present("model");
+  if (status === 408 || status === 504 || /\\b(?:timeout|timed out|etimedout|deadline exceeded|sockettimeoutexception)\\b|请求超时|响应超时/i.test(text))
+    return present("timeout", true, i18n?.t?.("等待回复超时。请核对进度，再继续未完成的部分。") || "The reply timed out. Check progress before resuming unfinished work.");
+  if (status >= 500) return present("service", !hint && [500,502,503].includes(status), hint);
+  if (status) return present("request", false, hint);
+  if (/\\b(?:ENOSPC|no space left on device|disk full)\\b|存储空间不足/i.test(text)) return present("storage");
+  if (/\\b(?:EACCES|EPERM|permission denied|operation not permitted)\\b|本地权限不足/i.test(text)) return present("permission");
+  if (/\\b(?:ENOENT|ENOMEM|EPIPE|out of memory|app[- ]server|local runtime|failed to spawn)\\b|本地服务|本机服务|运行时启动失败/i.test(text)) return present("local");
+  if (/\\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|unknownhostexception|network(?:error| is unreachable| error| request failed)|failed to fetch|failed to connect|connection (?:closed|reset|refused)|dns error|error sending request)\\b|网络异常|连接失败/i.test(text)) return present("network", true);
+  if (/^stream disconnected before completion\\s*:/i.test(raw) || /^(?:error\\b|failed\\b|unexpected\\b|unknown\\b|internal\\b|invalid\\b|[a-z0-9_.]+(?:error|exception)\\b|[a-z]+_\\w+|[{\\[]|错误[:：]|请求失败[:：])/i.test(raw)
+      || /https?:\\/\\/(?:localhost|127\\.0\\.0\\.1)|\\n\\s+at \\w+/i.test(raw)) return present("unknown");
+  return native();
+}`;
+
+// Patch only the danger alert for one verified, unsent virtual-screen
+// operation. The renderer still owns its raw-output action and error state.
+export const mobileStaleTool = `function mobileStaleTool(jsx, item) {
+  const result = item.result, text = result?.error;
+  if (item.type !== "mcp-tool-call" || item.invocation?.server !== "sol_bridge" ||
+      item.invocation.tool !== "sol_vscreen_skydive" || result?.type !== "error" ||
+      result.kind !== "tool" || typeof text !== "string") return text;
+  // A later step might already have had side effects. Do not infer delivery
+  // state from a tree node, a substring, a protocol error or a longer batch.
+  const matches = /^(?:do_steps stopped at step 1\\/1:\\r?\\n1\\. \\[(?:tap|double_tap|long_press)\\] FAIL: )?STALE_SCREEN: no input sent\\. Recheck the current send control and draft\\.(?:\\s*$|\\r?\\n\\s*(?:VIRTUAL_SCREEN frame=\\d+|--- UI Tree(?: \\+ OCR Fusion)? \\())/.test(text);
+  if (!matches) return text;
+  const label = globalThis.__codexMobileI18n?.errorLabel?.("staleSend")
+    || "This step was blocked. No input was sent. Check the send button and draft.";
+  return jsx("details", {className:"codex-phone-tool-details", children:[
+    jsx("summary", {children:label}, "summary"),
+    jsx("div", {dir:"auto", children:text}, "original")
+  ]});
+}`;
+
 // Use the desktop's Codex-only presentation on Android. Never dispatch a
 // navigation command, change the user's global detail setting, or rewrite
 // conversation records. Keep the native unsupported-account fallback and
 // capability checks on every tool. A saved sidebar hint from an old /c/ page
 // must not override the current presentation or change the thread's route.
 const codexPresentation = [
+  // With animation off the native reader returns the incoming text directly.
+  // Listening to its own buffer would schedule a second synchronous render for
+  // each chunk. Keep both hooks, layout updates and cleanup for live toggles.
+  // External buffers and active readers keep their original subscriptions.
+  ['s=n("DYLt");function u(){return!0}n.d(t,{},{r:function(e)',
+   's=n("DYLt");const idleSubscribe=()=>()=>{};function u(){return!0}n.d(t,{},{r:function(e)'],
+  ['I=(0,i.useSyncExternalStore)(l.$,l.Z,u),E=g&&!b&&I',
+   'idle=null==f&&(!g||b),I=(0,i.useSyncExternalStore)(idle?idleSubscribe:l.$,idle?u:l.Z,u),E=g&&!b&&I'],
+  ['T=f??C,w=(0,i.useSyncExternalStore)(T.subscribe,T.getSnapshot,T.getSnapshot)',
+   'T=f??C,w=(0,i.useSyncExternalStore)(idle?idleSubscribe:T.subscribe,idle?u:T.getSnapshot,T.getSnapshot)'],
+  ['l[24]!==f.result.error?(t=(0,r.jsx)("div",{className:"max-h-48 overflow-auto text-size-chat whitespace-pre-wrap",children:f.result.error}),l[24]=f.result.error,l[25]=t',
+   'l[24]!==f?(t=(0,r.jsx)("div",{className:"max-h-48 overflow-auto text-size-chat whitespace-pre-wrap",children:('+mobileStaleTool+')(r.jsx,f)}),l[24]=f,l[25]=t'],
+  ['t=(0,r.jsx)("span",{className:n,children:e}),M[80]=n,M[81]=e,M[82]=t',
+   't=('+mobileSystemError+')(r.jsx,n,e,H.content,h.useState),M[80]=n,M[81]=e,M[82]=t'],
   // Coarse pointers normally force a newline even when the setting says Enter
   // sends. Only lift that override in the chat composer and its startup input.
   ['r=!1===tn||eQ();return r||"enter"!==tk',

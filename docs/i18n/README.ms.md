@@ -1,21 +1,21 @@
 > **Enjoying `codex go`?** Built independently — free, BYOK, no root. Tap **[☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** to support the author, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4))!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1121</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1122</sub></p>
 
 <p align="center"><strong>Codex CLI berjalan terus pada telefon Android anda</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1121**
+> **Android Build 1122**
 >
-> - [Baharu] Ketik penunjuk kemajuan pelan dalam sembang untuk memaparkan atau menyembunyikan semua langkah.
-> - [Penambahbaikan] Kawalan telefon dan penaipan dalam sembang kini lebih lancar. Apabila papan kekunci ditutup, tetingkap kecil kembali ke kedudukan asal.
-> - [Pembetulan] Anda kini boleh menyeret teman AI, mula menaip sebaik sahaja mengetik ruang input dan menghantar mesej dengan kekunci Enter. Sembang suara tidak lagi tamat selepas jawapan pertama. Tetingkap terapung muncul semula apabila kebenaran diberikan semula.
+> - [Baharu] Nyatakan dalam sembang berapa banyak fail yang perlu dipilih dan urutannya, walaupun fail berada pada beberapa halaman.
+> - [Penambahbaikan] Aplikasi kini dibuka lebih pantas. Peralihan antara halaman dan pembacaan kandungan skrin juga lebih cepat.
+> - [Pembetulan] Fail kekal dipilih semasa anda menatal. Apabila aplikasi sudah dibuka, mesej yang menyatakan pembukaannya belum dapat disahkan tidak lagi dipaparkan.
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1121-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1122-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1121 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1122 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -148,15 +148,15 @@
 
 <p>Tanya soalan, berikan tugasan dan ubah arahan semasa tugas dijalankan dalam perbualan yang sama. Taip /assist untuk membuka 17 alat atau /circle untuk memilih dan menyemak bahagian gambar sebelum membuat carian. Jika aplikasi mencadangkan pembahagian tugas, anda boleh memilih satu skrin atau beberapa skrin maya.</p>
 
-## Muat turun · v0.3.9 · ARM64 Build 1121
+## Muat turun · v0.3.9 · ARM64 Build 1122
 
-[ARM64 · 1121](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1121/Sol-Next-v0.3.9-build.1121-arm64.apk) · [Universal · ARM64 + x86_64 · Versi lama 1059 · 779.7 MiB · kemas kini manual sahaja](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1122](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1122/Sol-Next-v0.3.9-build.1122-arm64.apk) · [Universal · ARM64 + x86_64 · Versi lama 1059 · 779.7 MiB · kemas kini manual sahaja](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>Pasang kemas kini tanpa membuang versi sedia ada. Sesetengah ciri memerlukan kebenaran atau persediaan model AI.</p>
 
-Android 10+ · ARM64 APK 1121 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1122 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[Nota keluaran](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121) · [Keputusan ujian dan batasan](../guides/v036-verification.md) · [Komuniti](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[Nota keluaran](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122) · [Keputusan ujian dan batasan](../guides/v036-verification.md) · [Komuniti](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>Arkib demo versi terdahulu</summary>

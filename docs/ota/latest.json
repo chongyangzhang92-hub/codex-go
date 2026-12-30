@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.9-build.1121",
+  "tag": "v0.3.9-build.1122",
   "versionName": "0.3.9",
-  "versionCode": 1121,
-  "version_code": 1121,
-  "publishedAt": "2026-12-30T08:29:22Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121",
+  "versionCode": 1122,
+  "version_code": 1122,
+  "publishedAt": "2026-12-30T16:35:31Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122",
   "mirrors": [],
-  "tag_name": "v0.3.9-build.1121",
-  "name": "codex go 0.3.9 · Build 1121",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121",
-  "published_at": "2026-12-30T08:29:22Z",
+  "tag_name": "v0.3.9-build.1122",
+  "name": "codex go 0.3.9 · Build 1122",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122",
+  "published_at": "2026-12-30T16:35:31Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.9-build.1121-arm64.apk",
-      "size": 599141136,
-      "digest": "sha256:2ca3069cf87308ce4e74e87933ed334f06ed6a775c722bfa927a8cce35fca5fe",
-      "sha256": "2ca3069cf87308ce4e74e87933ed334f06ed6a775c722bfa927a8cce35fca5fe",
-      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1121-arm64.apk",
+      "name": "Sol-Next-v0.3.9-build.1122-arm64.apk",
+      "size": 599403280,
+      "digest": "sha256:bc562fd5b29468e2fa89e42285e37e156a924169b641c823bf0c82f869519d3d",
+      "sha256": "bc562fd5b29468e2fa89e42285e37e156a924169b641c823bf0c82f869519d3d",
+      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1122-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1121-arm64.apk",
-  "arm64SizeBytes": 599141136,
-  "arm64Sha256": "2ca3069cf87308ce4e74e87933ed334f06ed6a775c722bfa927a8cce35fca5fe",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1121/Sol-Next-v0.3.9-build.1121-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1122-arm64.apk",
+  "arm64SizeBytes": 599403280,
+  "arm64Sha256": "bc562fd5b29468e2fa89e42285e37e156a924169b641c823bf0c82f869519d3d",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1122/Sol-Next-v0.3.9-build.1122-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1121.sidx",
-      "size": 1700108,
-      "sha256": "4daab2787a529661d793501be7ff858aa1aa8fd4811366d4353ffcf9a430f402"
+      "name": "arm64-1122.sidx",
+      "size": 1700408,
+      "sha256": "e319037b9c74c7f26e99aac86fa3f76fd02b2dd9c1b62116bca2e1e35ada4559"
     },
     "from": [
       {
-        "versionCode": 1119,
-        "baseSha256": "598d672d91752fdea280f5a455f34ec359fc85efc68041d36285dbc18f4b0407",
-        "name": "arm64-1119-1121.snd.gz",
-        "size": 138815276,
-        "sha256": "ce7c36277a4b9842a1fd92c8d95b00dc586a4cdfd17ee1f52655c0a04379af2b"
+        "versionCode": 1121,
+        "baseSha256": "2ca3069cf87308ce4e74e87933ed334f06ed6a775c722bfa927a8cce35fca5fe",
+        "name": "arm64-1121-1122.snd.gz",
+        "size": 123633294,
+        "sha256": "dd9535e1721db10e5f4b769b60b8efc420bbf528427f783b74357eb44b76a6b9"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】轻点聊天中的计划进度即可展开或收起全部步骤。\n【优化】加快启动，提升聊天输入、滑动和多任务处理的流畅度，键盘收起后小窗回到原位。\n【修复】修复智能伙伴拖不动、首次点按无法输入、回车不能发送、语音答完一句就退出，以及悬浮窗图标显示和接管异常。\n\n[Added] Tap plan progress in chat to show or hide all steps.\n[Improved] Faster startup, smoother typing, scrolling and multitasking. The preview returns to its original position when the keyboard closes.\n[Fixed] Fixed companion dragging, first-tap typing, sending with Enter, voice chats ending after one reply, and issues with the floating icon and phone controls.",
-  "body": "## codex go 0.3.9 · Build 1121\n\n【新增】轻点聊天中的计划进度即可展开或收起全部步骤。\n\n【优化】加快启动，提升聊天输入、滑动和多任务处理的流畅度，键盘收起后小窗回到原位。\n\n【修复】修复智能伙伴拖不动、首次点按无法输入、回车不能发送、语音答完一句就退出，以及悬浮窗图标显示和接管异常。\n\n[Added] Tap plan progress in chat to show or hide all steps.\n\n[Improved] Faster startup, smoother typing, scrolling and multitasking. The preview returns to its original position when the keyboard closes.\n\n[Fixed] Fixed companion dragging, first-tap typing, sending with Enter, voice chats ending after one reply, and issues with the floating icon and phone controls.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1121` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1121-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1121-arm64.apk) · 599,141,136 bytes (571.4 MiB)\n- SHA-256 `2ca3069cf87308ce4e74e87933ed334f06ed6a775c722bfa927a8cce35fca5fe`\n"
+  "notes": "【新增】在聊天里说出要选的文件数量和顺序，就能连续选择多页文件。\n【优化】加快打开应用、切换页面和读取屏幕内容的速度，连续操作更流畅。\n【修复】修复翻页后部分文件意外取消选中、应用已打开却仍提示未确认的问题。\n\n[Added]Tell chat how many files to select and in what order, even across multiple screens.\n[Improved]Apps open faster, pages switch more quickly and chat reads the screen sooner.\n[Fixed]Fixed selections being lost after scrolling and apps being reported as unconfirmed after opening.",
+  "body": "## codex go 0.3.9 · Build 1122\n\n【新增】在聊天里说出要选的文件数量和顺序，就能连续选择多页文件。\n\n【优化】加快打开应用、切换页面和读取屏幕内容的速度，连续操作更流畅。\n\n【修复】修复翻页后部分文件意外取消选中、应用已打开却仍提示未确认的问题。\n\n[Added]Tell chat how many files to select and in what order, even across multiple screens.\n\n[Improved]Apps open faster, pages switch more quickly and chat reads the screen sooner.\n\n[Fixed]Fixed selections being lost after scrolling and apps being reported as unconfirmed after opening.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1122` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1122-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1122-arm64.apk) · 599,403,280 bytes (571.6 MiB)\n- SHA-256 `bc562fd5b29468e2fa89e42285e37e156a924169b641c823bf0c82f869519d3d`\n"
 }

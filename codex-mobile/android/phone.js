@@ -61,9 +61,9 @@
   let pending=null, current=null, lastLayout=null, queued=false, alertTimer=0;
   const quotes=[], received=new Map();
   let incomingImages=null;
-  let chatVoice=false, spokenTurn=null, voiceTimer=0;
+  let chatVoice=false, chatVoiceId="", spokenTurn=null, voiceTimer=0;
   let currentPath=location.pathname;
-  let controlsDirty=true, layoutLayers=null, mountedWidth=0;
+  let controlsDirty=true, recoveryDirty=false, layoutLayers=null, mountedWidth=0;
   const visible=el=>!!el?.isConnected && !!el.getClientRects().length && !el.closest('[inert],[aria-hidden=true],[hidden]');
   // Cache candidates between structural changes, never their visibility. User
   // actions always consult the live DOM, including before a pending frame.
@@ -304,7 +304,7 @@
   const chatBtn=button("speak",localLabel("Codex 实时语音"),()=>{
     if(!port)return toast(localLabel("正在连接手机服务"));
     if(currentPath!==location.pathname)sync();
-    if(chatVoice)return post({type:"chat-voice-end"});
+    if(chatVoice)return post({type:"chat-voice-end",id:chatVoiceId});
     const el=editor(),path=location.pathname;
     const reason=voiceActive?"请先结束 Skydive 看屏语音":
       active || path!==draftPath()?"请返回普通对话再开启语音":
@@ -606,7 +606,11 @@
          document.hidden||location.pathname!==call.path)throw new DOMException("Voice permission expired","NotAllowedError");
       call.requested=true;
       try {
-        const stream=await get(constraints);
+        // Only the active desktop call receives mic defaults. Keep explicit
+        // device selection and native renderer constraints, including exact values.
+        const audio={echoCancellation:{ideal:true},noiseSuppression:{ideal:true},
+          ...(constraints.audio===true?{}:constraints.audio)};
+        const stream=await get({...constraints,audio});
         if(official!==call||document.hidden||location.pathname!==call.path){
           stream.getTracks().forEach(track=>track.stop());
           throw new DOMException("Voice permission expired","NotAllowedError");
@@ -1459,7 +1463,7 @@
     selection.removeAllRanges();selection.addRange(range);
     document.execCommand("delete",false);
     if(!keepFocus)node.blur();
-    if(!plainText(node))checkpoint();
+    if(emptyEditor(node) || !plainText(node))checkpoint();
   }
   function hasAttachments(el) {
     return !!(root.hasAttribute("data-solnext-uploading") ||
@@ -1475,7 +1479,7 @@
     if(checkpointTimer)clearTimeout(checkpointTimer);
     checkpointTimer=0;
   }
-  const draftPath=()=>/^\/thread\/[A-Za-z0-9_-]{1,160}$/.test(location.pathname) ? location.pathname : "/";
+  const draftPath=(path=location.pathname)=>/^\/thread\/[A-Za-z0-9_-]{1,160}$/.test(path) ? path : "/";
   const plainText=el=>{const value=el?.innerText;return value?.trim()?value:""};
   // Observe the desktop send gesture without intercepting it. A click or Enter
   // alone does not mean the desktop accepted the prompt (e.g. offline or IME).
@@ -1561,12 +1565,12 @@
     if(typeof threadId!=="string" || !/^[A-Za-z0-9_-]{1,160}$/.test(threadId) ||
        typeof turnId!=="string" || !turnId || typeof item?.id!=="string" || !item.id ||
        item?.type!=="userMessage" || !Array.isArray(item.content) || item.content.length!==1 ||
-       item.content[0]?.type!=="text" || typeof item.content[0].text!=="string" ||
-       !item.content[0].text.trim())return;
+       item.content[0]?.type!=="text" || typeof item.content[0].text!=="string")return;
     const receipt=`${threadId}\u0000${turnId}\u0000${item.id}`;
     if(seenChatReceipts.has(receipt))return;
     const thread="/thread/"+threadId;
     const text=item.content[0].text.trim();
+    if(!text)return;
     const matches=chatSubmissions.filter(sent=>sent.text===text &&
       (sent.path===thread || (sent.path==="/" && (!sent.thread || sent.thread===thread))));
     const sent=matches[0];
@@ -1595,12 +1599,18 @@
   });
   function checkpoint(){
     cancelCheckpoint();
-    const el=editor();
-    if(!port || el!==watchedEditor || composingEditor===el || currentPath!==location.pathname || !visible(el))return;
-    const path=draftPath();
-    if(path!==location.pathname)return;
+    if(!port || !watchedEditor || composingEditor===watchedEditor)return;
+    const path=location.pathname;
+    if(currentPath!==path || draftPath(path)!==path)return;
+    // An empty ProseMirror paragraph may be rebuilt repeatedly around an
+    // IME commit. Only skip it after this path has a confirmed empty backup.
+    const el=watchedEditor;
+    const blank=el.firstChild && emptyEditor(el);
+    const ready=draftReadyPath===path && lastDraft?.path===path;
+    if(blank && ready && !restore && lastDraft.draft==="")return;
+    if(el!==editor() || !visible(el))return;
     const attachments=hasAttachments(el);
-    const draft=attachments?"":plainText(el);
+    const draft=attachments||blank?"":plainText(el);
     if(restore && restore.path===path){
       // The renderer can clear the editor while a restore waits for the
       // next animation frame. Only discard the pending copy of this send.
@@ -1608,6 +1618,10 @@
       else if(!draft)return;
       else if(draft.trim()!==restore.draft.trim())restore=null;
     }
+    // Repeated blur, lifecycle and editor notifications need no JSON parse.
+    // A changed draft always re-reads storage, including revisions from a
+    // later restore or another session.
+    if(ready && lastDraft.draft===draft)return;
     // Never let an empty editor wipe a per-path sessionStorage draft before native
     // finishes the per-path revision handshake on boot or thread navigation (R3-P1-01).
     // Share this synchronous read only. Other tabs or later restores may change the map.
@@ -1635,13 +1649,16 @@
     if(!checkpointTimer)checkpointTimer=setTimeout(flushCheckpoint,160);
   }
   function flushCheckpoint(){
+    // Reuse one timer across rapid IME commits. If it fires while the
+    // keyboard owns a candidate, compositionend or focusout will rearm it.
+    if(composingEditor){checkpointTimer=0;return}
     const remaining=checkpointDue-now();
     checkpointTimer=remaining>0?setTimeout(flushCheckpoint,Math.ceil(remaining)):0;
     if(!checkpointTimer)checkpoint();
   }
   function emptyEditor(el){
-    if(!el.firstChild)return true;
     const block=el.firstChild;
+    if(!block)return true;
     if(block.nextSibling)return false;
     if(block.nodeType===3)return block.length===0;
     if(block.nodeName==="BR")return true;
@@ -1649,34 +1666,51 @@
     const only=block.firstChild;
     return !only || (!only.nextSibling && (only.nodeName==="BR" || (only.nodeType===3 && only.length===0)));
   }
-  const draftObserver=new MutationObserver(()=>{
+  const draftObserver=new MutationObserver(changes=>{
     if(!watchedEditor || composingEditor)return;
     if(pending?.el===watchedEditor)pending.edited=true;
+    // A single nonempty text edit cannot be a clear. Avoid crossing the
+    // editor DOM for each committed character. Still inspect deletes and
+    // structural or mixed batches for a programmatic ProseMirror clear.
+    if(changes.length===1 && changes[0].type==="characterData"){
+      const text=changes[0].target;
+      if(text.nodeType===3 && text.length && text.isConnected)return deferCheckpoint();
+    }
     // Clear a sent or erased draft immediately, also for ProseMirror's empty paragraph.
     if(emptyEditor(watchedEditor))checkpoint();
     else deferCheckpoint();
   });
-  document.addEventListener("input",event=>{
-    // An edit followed by undo can produce the original HTML before an acknowledgement.
-    if(pending?.el.contains(event.target))pending.edited=true;
+  // An edit followed by undo can restore the original HTML before the
+  // receipt arrives. Invalidate once, then keep only the matching metadata.
+  function markEdited(target){
+    let path, previous, inside;
     for(const sent of chatSubmissions){
-      if(sent.path===location.pathname && sent.el.contains(event.target))sent.edited=true;
+      if(sent.edited || sent.path!==(path??=location.pathname))continue;
+      if(sent.el!==previous){
+        previous=sent.el;
+        inside=previous===target || previous.contains(target);
+      }
+      if(!inside)continue;
+      sent.edited=true;
+      sent.el=sent.html=null;
     }
-    if(restore && watchedEditor?.contains(event.target) && !composingEditor && !event.isComposing)restore=null;
+  }
+  const editorTarget=target=>!!watchedEditor && (target===watchedEditor || watchedEditor.contains(target));
+  document.addEventListener("input",event=>{
+    if(pending?.el && !pending.edited && (pending.el===event.target || pending.el.contains(event.target)))pending.edited=true;
+    if(chatSubmissions.length)markEdited(event.target);
+    if(restore && !composingEditor && !event.isComposing && editorTarget(event.target))restore=null;
   },true);
   document.addEventListener("compositionstart",event=>{
-    if(!watchedEditor?.contains(event.target))return;
-    for(const sent of chatSubmissions){
-      if(sent.path===location.pathname && sent.el.contains(event.target))sent.edited=true;
-    }
-    cancelCheckpoint();
+    if(!editorTarget(event.target))return;
+    if(chatSubmissions.length)markEdited(event.target);
     if(pending?.el===watchedEditor)pending.edited=true;
     committedAt=null;
     composingEditor=watchedEditor;
     if(spokenTurn)spokenTurn.manualFocus=true;
   },true);
   document.addEventListener("compositionend",event=>{
-    if(!watchedEditor?.contains(event.target))return;
+    if(!editorTarget(event.target))return;
     composingEditor=null;
     committedAt=event.timeStamp??now();
     deferCheckpoint();
@@ -1692,7 +1726,7 @@
   }
   window.addEventListener("keyup",event=>{
     if(event.key==="Enter")composerEnter=null;
-    if(committedAt!==null && event.key==="Enter" && watchedEditor?.contains(event.target))committedAt=null;
+    if(committedAt!==null && event.key==="Enter" && editorTarget(event.target))committedAt=null;
   },true);
   function followEditor(el){
     if(watchedEditor===el)return;
@@ -1707,7 +1741,7 @@
     if(!emptyEditor(el) && el.textContent.trim())deferCheckpoint();
   }
   document.addEventListener("focusout",e=>{
-    if(!watchedEditor?.contains(e.target))return;
+    if(!editorTarget(e.target))return;
     // Some IMEs lose focus without a final compositionend. Re-read after
     // Android has finished committing or cancelling the candidate.
     if(composingEditor){
@@ -1908,15 +1942,20 @@
   }
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden && chatVoice){
-      chatVoice=false;cancelSpoken();showVoiceOrb();post({type:"chat-voice-end"});
+      chatVoice=false;cancelSpoken();showVoiceOrb();post({type:"chat-voice-end",id:chatVoiceId});
     }
   });
   window.navigation?.addEventListener("currententrychange",()=>{
     if((chatVoice || chatSubmissions.length) && currentPath!==location.pathname)schedule();
+    if(spokenTurn?.sent && spokenTurn.replies.has(location.pathname))checkSpokenIn(spokenTurn,16);
   });
   // The navigation marker wraps the entire transcript, including old turns.
   const userText="[data-user-message-bubble]";
   const answerText='[data-completed-response-item] [data-markdown-text-style="assistant-message"]';
+  function lastSpokenUser(){
+    const users=document.querySelectorAll(userText);
+    return users[users.length-1];
+  }
   const voiceRow=user=>user?.closest("[data-content-search-turn-key]") || user?.closest("[data-turn-key]");
   const voiceKey=row=>row?.dataset.contentSearchTurnKey || row?.dataset.turnKey;
   // Some Chat Completions providers never set the optional final_answer phase.
@@ -1924,9 +1963,12 @@
   // local desktop's turn lifecycle, and never read text from a window message.
   window.addEventListener("message",event=>{
     const turn=spokenTurn, msg=event.data;
-    if(!turn?.sent || event.source!==window || event.origin!==location.origin ||
-       msg?.type!=="mcp-notification" || msg.hostId!=="local" ||
-       (msg.method!=="turn/started" && msg.method!=="turn/completed"))return;
+    // Reject token deltas before reading the WebView origin or touching DOM.
+    if(!turn?.sent || msg?.type!=="mcp-notification" || msg.hostId!=="local")return;
+    const item=msg.method==="item/started" || msg.method==="item/completed";
+    if(!item && msg.method!=="turn/started" && msg.method!=="turn/completed")return;
+    if(event.source!==window || event.origin!==location.origin)return;
+    if(item)return observeSpokenItem(turn,msg.params);
     const {threadId,turn:rpc}=msg.params||{};
     if(typeof threadId!=="string" || !/^[A-Za-z0-9_-]{1,160}$/.test(threadId) ||
        typeof rpc?.id!=="string" || !rpc.id || rpc.id.length>256)return;
@@ -1934,11 +1976,17 @@
     if(turn.path!=="/" && turn.path!==path)return;
     const observed=turn.replies.get(path);
     if(msg.method==="turn/started"){
-      if(!observed && turn.replies.size<16)turn.replies.set(path,{id:rpc.id});
+      if(!observed && turn.replies.size<16){
+        turn.replies.set(path,{id:rpc.id});
+        if(path===location.pathname)checkSpokenIn(turn,48);
+      }
     }else if(observed?.id===rpc.id && observed.ended==null){
       observed.ended=now();
       observed.success=rpc.status==="completed";
       observed.interrupted=rpc.status==="interrupted";
+      // Yield to the renderer first. The callback only rechecks the visible
+      // turn, never reads the reply from the notification or clicks Send.
+      if(path===location.pathname)checkSpokenIn(turn,16);
     }
   });
   // The desktop creates a local UUID before app-server assigns a thread.
@@ -1992,7 +2040,7 @@
     if(document.hidden || !chatVoice || active || voiceActive || reconnectRequired ||
        now()-job.at>4000 || reply?.ended!=null)return finishSpoken(turn);
     if(!turn.sent || !turn.seen || !reply || path!==turn.path || path==="/")return;
-    const user=[...document.querySelectorAll(userText)].at(-1);
+    const user=lastSpokenUser();
     if(!visible(user) || voiceKey(voiceRow(user))!==reply.id)return;
     const el=editor();
     if(!visible(el) || composingEditor || plainText(el) || hasAttachments(el) ||
@@ -2055,13 +2103,10 @@
     if(turn.corrections.length>=4)return finishSpoken(turn);
     turn.corrections.push({id:msg.request,text:msg.text.trim(),at:now(),halt:msg.halt===true});
     flushCorrection(turn);
+    if(turn.corrections.length)checkSpokenIn(turn,80);
   }
-  window.addEventListener("message",event=>{
-    const turn=spokenTurn,msg=event.data;
-    if(!turn?.sent || event.source!==window || event.origin!==location.origin ||
-       msg?.type!=="mcp-notification" || msg.hostId!=="local" ||
-       (msg.method!=="item/started" && msg.method!=="item/completed"))return;
-    const {item,threadId,turnId}=msg.params||{};
+  function observeSpokenItem(turn,params){
+    const {item,threadId,turnId}=params||{};
     if(item?.type!=="userMessage" || typeof item.id!=="string" || !item.id ||
        item.id.length>256 || typeof threadId!=="string" || typeof turnId!=="string" ||
        "/thread/"+threadId!==location.pathname || turn.receipts.has(item.id))return;
@@ -2072,10 +2117,25 @@
        !Array.isArray(item.content) || item.content.length!==1 || item.content[0]?.type!=="text" ||
        typeof item.content[0].text!=="string" || item.content[0].text.trim()!==job.text)return;
     finishCorrection(turn,job,!document.hidden && chatVoice);
-  });
+  }
+  // One pending check per spoken turn. A synchronous completion during the
+  // Send click must not be pushed back by the initial fallback timer.
+  function checkSpokenIn(turn,delay){
+    if(turn!==spokenTurn || !turn.sent)return;
+    const due=now()+delay;
+    if(turn.checkAt!=null && turn.checkAt<=due)return;
+    clearTimeout(voiceTimer);
+    turn.checkAt=due;
+    voiceTimer=setTimeout(()=>{
+      if(turn!==spokenTurn)return;
+      turn.checkAt=null;
+      voiceTimer=0;
+      monitorSpoken(turn);
+    },delay);
+  }
   function cancelSpoken(){
     clearTimeout(spokenTurn?.inflight?.timer);
-    clearTimeout(voiceTimer);spokenTurn=null;
+    clearTimeout(voiceTimer);voiceTimer=0;spokenTurn=null;
   }
   function finishSpoken(turn,text=""){
     if(turn!==spokenTurn)return;
@@ -2093,8 +2153,7 @@
     if(creatingSpokenThread() && now()-turn.at<12000 && !document.hidden && !active && !voiceActive){
       if(turn.corrections.length)flushCorrection(turn);
       if(turn!==spokenTurn)return;
-      voiceTimer=setTimeout(()=>monitorSpoken(turn),200);
-      return;
+      return checkSpokenIn(turn,200);
     }
     if(document.hidden || now()-turn.at>180000 || active || voiceActive ||
        (path!==turn.path && !(turn.path==="/" && path===draftPath() && path!=="/")))
@@ -2102,37 +2161,57 @@
     const reply=turn.replies.get(path);
     if(reply?.interrupted && turn.inflight?.halt)return finishCorrection(turn,turn.inflight,true);
     if(reply?.ended!=null && (!reply.success || now()-reply.ended>10000))return finishSpoken(turn);
-    const user=[...document.querySelectorAll(userText)].at(-1);
+    const user=lastSpokenUser();
     const row=voiceRow(user), key=voiceKey(row);
     // An optimistic row may disappear, receive a server key, or remount when
     // history is virtualized. Node identity is not a durable turn identifier.
     // Ignore the previous row even if the user speaks the same prompt again.
     const previous=user===turn.previous || (key && key===turn.previousKey);
-    if(visible(user) && !previous && (user.textContent.trim()===turn.text ||
+    const visibleUser=!previous && visible(user);
+    if(visibleUser && (user.textContent.trim()===turn.text ||
        (turn.seen && reply && key===reply.id && turn.steered))) {
       turn.seen=true;
       if(turn.path!==path){turn.path=path;post({type:"chat-voice-bound",id:turn.id,path})}
       flushCorrection(turn);
       if(turn!==spokenTurn)return;
-      const answer=[...(row?.querySelectorAll(answerText)||[])].filter(el=>{
-        const item=el.closest("[data-completed-response-item]")?.dataset;
-        if(!item || path!=="/thread/"+item.responseUpdateThread)return false;
-        if(reply && item.responseUpdateTurn && reply.id!==item.responseUpdateTurn)return false;
-        const complete=reply ? reply.success && item.responseUpdateTurn===reply.id :
-          item.finalResponse==="true" || item.finalResponse==="";
-        return complete && item.finalResponse!=="false" &&
-          (user.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) && visible(el);
-      }).at(-1);
-      const value=answer?.textContent?.trim()||"";
-      if(value!==turn.value){turn.value=value;turn.changed=now()}
-      if(value && !turn.inflight && !turn.corrections.length && !generatingReply() && now()-turn.changed>(reply?.success?250:1200)) {
+      // Once the server acknowledged this turn, no item can be read
+      // aloud until turn/completed. Periodically check the user and route,
+      // but avoid walking the growing response tree on each stream tick.
+      if(reply && reply.ended==null)return checkSpokenIn(turn,turn.corrections.length?120:1100);
+      const answers=row?.querySelectorAll(answerText);
+      let answer;
+      for(let i=(answers?.length||0)-1;i>=0;i--){
+        const el=answers[i],item=el.closest("[data-completed-response-item]")?.dataset;
+        if(!item || path!=="/thread/"+item.responseUpdateThread ||
+           (reply && item.responseUpdateTurn!==reply.id))continue;
+        if(!(user.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) || !visible(el))continue;
+        // A later visible progress item rules out reading an earlier item
+        // of this turn while its final renderer is still being installed.
+        if(item.finalResponse!=="false" && (reply?.success || item.finalResponse==="true" || item.finalResponse===""))
+          answer=el;
+        break;
+      }
+      // A stop control can vanish before the final DOM commit. Never
+      // credit time spent generating, steering or waiting for the item as
+      // time the answer was stable, even if the old text didn't change.
+      const readable=answer && !turn.inflight && !turn.corrections.length && !generatingReply();
+      const value=readable?answer.textContent?.trim()||"":"";
+      if(value!==turn.value || answer!==turn.answer || reply!==turn.settling){
+        turn.value=value;turn.answer=answer;turn.settling=reply;turn.changed=now();
+      }
+      if(value){
+        const remaining=(reply?.success?251:1201)-(now()-turn.changed);
+        if(remaining>0)return checkSpokenIn(turn,Math.min(350,Math.ceil(remaining)));
+        const omit="button,pre,script,style,[aria-hidden=true]";
+        if(!answer.querySelector(omit))return finishSpoken(turn,value.slice(0,3500));
         const copy=answer.cloneNode(true);
-        copy.querySelectorAll("button,pre,script,style,[aria-hidden=true]").forEach(el=>el.remove());
+        copy.querySelectorAll(omit).forEach(el=>el.remove());
         return finishSpoken(turn,(copy.textContent.trim()||localLabel("请查看对话中的代码")).slice(0,3500));
       }
-    }else if((turn.seen && !previous && visible(user)) ||
+    }else if((turn.seen && visibleUser) ||
              (!turn.seen && !reply && now()-turn.at>12000))return finishSpoken(turn);
-    voiceTimer=setTimeout(()=>monitorSpoken(turn),350);
+    const settling=reply?.success && now()-reply.ended<800;
+    checkSpokenIn(turn,settling?80:turn.corrections.length?120:350);
   }
   function sendSpoken(msg) {
     // Ignore redelivery both during a turn and after its result. Sending a
@@ -2169,7 +2248,7 @@
       else el.setAttribute("inputmode",mode);
     }
     if(!appended)return reject();
-    const previous=[...document.querySelectorAll(userText)].at(-1);
+    const previous=lastSpokenUser();
     const turn=spokenTurn={id:msg.id,path,text:msg.text.trim(),at:now(),replies:new Map(),corrections:[],receipts:new Set(),
       previous,previousKey:voiceKey(voiceRow(previous))};
     function sendOnce(){
@@ -2194,7 +2273,7 @@
         if(!turn.manualFocus && document.activeElement===el && !composingEditor)el.blur();
         if(prior===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",prior);
       }
-      voiceTimer=setTimeout(()=>monitorSpoken(turn),250);
+      checkSpokenIn(turn,250);
     }
     requestAnimationFrame(sendOnce);
   }
@@ -2328,26 +2407,43 @@
   const recoveryItem='[data-transcript-key^="system-error"]';
   const liveInterruption='[data-transcript-key^="activity-agent-activity-standalone:"]';
   const recoveryCard='aside.relative.isolate .text-pretty > span.wrap-anywhere';
+  const interruptedMarker='span[data-codex-phone-interrupted]';
+  const problemMarker='span[data-codex-phone-problem]';
+  const problemKind=item=>item?.getAttribute("data-codex-phone-problem");
+  function interruptedReply(item){
+    if(item.hasAttribute("data-codex-phone-interrupted"))return true;
+    if(problemKind(item))return false;
+    // Older, unpatched spans can have a wrapped denial. Never treat one
+    // as resumable on the strength of its transport prefix alone.
+    const raw=item.textContent.trim();
+    return /^(?:stream disconnected before completion\b|stream closed before response\.completed\b)/i.test(raw) &&
+      !/\b(?:40[123]|429|unauthorized|forbidden|insufficient|permission|quota|cancelled|canceled|stopped|tool)\b|已停止|已取消|登录|授权|余额|额度|工具/i.test(raw);
+  }
   function latestError(){
     if(!current || location.pathname!==draftPath() || location.pathname==="/")return null;
     const turns=current.closest("main")?.querySelectorAll?.("[data-turn-key]");
     const last=turns?.[turns.length-1];
     const rows=last?.querySelectorAll("[data-transcript-key]");
     const row=rows?.[rows.length-1];
-    const item=row?.matches(recoveryItem)?row.querySelector(recoveryCard):
-      row?.matches(liveInterruption)?row.querySelector("[data-local-conversation-item-target-ids] "+recoveryCard):null;
+    if(!row?.matches(recoveryItem) && !row?.matches(liveInterruption))return null;
+    const item=row.querySelector(problemMarker) || row.querySelector(interruptedMarker) || row.querySelector(
+      row.matches(recoveryItem)?recoveryCard:"[data-local-conversation-item-target-ids] "+recoveryCard);
     if(!visible(item))return null;
-    if(/^(?:stream disconnected before completion\b|unexpected status \d{3}\b|request timed out\b|HTTP [45]\d\d\b|error\b|错误|请求失败|网络异常|连接失败)/i.test(item.textContent.trim()))return item;
+    if(problemKind(item) || interruptedReply(item) || /^(?:unexpected status \d{3}\b|request timed out\b|HTTP [45]\d\d\b|error\b|错误|请求失败|网络异常|连接失败)/i.test(item.textContent.trim()))return item;
     return null;
   }
   function latestInterruption(){
     const item=latestError();
     if(!item)return null;
-    return /^(?:stream disconnected before completion\b|unexpected status (?:502|503|504)\b|request timed out\b)/i.test(item.textContent.trim())?item:null;
+    if(problemKind(item))return interruptedReply(item)?item:null;
+    return interruptedReply(item) || /^(?:unexpected status (?:502|503|504)\b|request timed out\b)/i.test(item.textContent.trim())?item:null;
   }
   function mountRecovery(){
     const item=latestError(), path=location.pathname;
-    if(item && recovery?.item===item && recovery.path===path && recovery.button.isConnected)return;
+    const kind=problemKind(item);
+    const http=item?.getAttribute("data-codex-phone-status");
+    if(item && recovery?.item===item && recovery.path===path && recovery.button.isConnected &&
+       recovery.kind===kind && recovery.http===http && recovery.recoverable===interruptedReply(item))return;
     if(recovery && recovery.button!==recovery.diagnostics)recovery.button.remove();
     recovery?.diagnostics.remove();
     recovery=null;
@@ -2382,15 +2478,15 @@
       post({type:"open",page:"diagnostics"});
     };
     // Do not send DOM strings, conversation IDs, routes or provider bodies.
-    const error=item.textContent.trim().slice(0,100);
-    const status=Number(/^(?:unexpected status|HTTP) ([45][0-9]{2})\b/i.exec(error)?.[1])||0;
-    const code=status?"chat_http":/^stream disconnected/i.test(error)?"chat_interrupted":
+    const error=kind?"":item.textContent.trim().slice(0,100);
+    const status=/^[45]\d{2}$/.test(http)?Number(http):Number(/^(?:unexpected status|HTTP) ([45][0-9]{2})\b/i.exec(error)?.[1])||0;
+    const code=status?"chat_http":kind==="timeout"?"chat_timeout":interruptedReply(item)?"chat_interrupted":
       /^request timed out/i.test(error)?"chat_timeout":"chat_error";
     post({type:"chat-diagnostic",code,status});
     const recoverable=latestInterruption()===item;
     if(recoverable)item.parentElement.append(button);
     item.parentElement.append(diagnostics);
-    recovery={item,path,button:recoverable?button:diagnostics,diagnostics};
+    recovery={item,path,kind,http,recoverable:interruptedReply(item),button:recoverable?button:diagnostics,diagnostics};
   }
   function sync(mount=true) {
     if(!port||!document.body)return;
@@ -2436,7 +2532,12 @@
       renderDownloadCount();
       if(pendingSystemLocale?.posted)maybeApplyPendingSystemLocale();
       mount=true;
+    }else if(recoveryDirty){
+      // Virtualized transcript rows can change the last recoverable error.
+      // Leave the live composer, title bar and sidebar alone during scroll.
+      mountRecovery();
     }
+    recoveryDirty=false;
     const dark=root.dataset.theme==="dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme:dark)").matches);
     // Preview only requests a rectangle. It must never enable task controls,
     // intercept the renderer's Enter key, or change where a draft is sent.
@@ -2670,6 +2771,7 @@
         voiceActive=msg.voiceActive===true;
         const entering=msg.chatVoice===true && !chatVoice;
         chatVoice=msg.chatVoice===true;
+        chatVoiceId=chatVoice?msg.chatVoiceId:"";
         if(entering && !composingEditor && document.activeElement===editor())document.activeElement?.blur();
         if(!chatVoice)cancelSpoken();
         showVoiceOrb(msg.chatPhase);
@@ -2929,8 +3031,8 @@
   const attachmentNodes="[data-composer-attachments],[data-composer-attachment-pill],[data-inline-selection-pill]";
   const controls=[composerSelector,editorSelector,"[data-composer-leading-controls]","[data-composer-trailing-controls]",contextSection,titlebar,"#app-shell-sidebar","[data-app-action-sidebar-scroll]","[data-sidebar-destination]","[data-phone-shortcuts]","[data-solnext-home-guide]","[data-solnext-home-hero]",'[data-feature="game-source"]','[data-feature="game-source"] .heading-xl','[data-feature="game-surface"]','[data-testid="home-icon"]',"[data-phone-model-offer]",homeFeedComposer,"[data-phone-home-community]","[data-phone-wireless-note]","[data-phone-home-wireless-note]",profileMenu,menuKey].join(",");
   const homeHeadingTarget='[data-solnext-home-guide],[data-solnext-home-hero],[data-feature="game-source"]';
-  const chatControls=[controls,recoveryItem,liveInterruption,"[data-turn-key]","aside.relative.isolate"].join(",");
-  const watched=[chatControls,blockers].join(",");
+  const recoveryNodes=[interruptedMarker,problemMarker,"[data-turn-key]","[data-transcript-key]","aside.relative.isolate"].join(",");
+  const watched=[controls,blockers].join(",");
   const streamedText="[data-markdown-animated],[data-markdown-copy-content],pre,code";
   const transcript='[data-thread-user-message-navigation-content],[data-markdown-text-style="assistant-message"]';
   const chatContent=transcript+","+streamedText;
@@ -2971,7 +3073,7 @@
     }))checkpoint();
     if(queued&&controlsDirty)return;
     const needsLayers=active||preview||desktop||restore||quotes.length;
-    const selector=needsLayers?watched:chatControls;
+    const selector=needsLayers?watched:controls;
     // A dialog inside a turn can suspend preview or pending draft insertion.
     // System errors are separate from assistant markdown and user content.
     const ignored=needsLayers?streamedText:chatContent;
@@ -2981,6 +3083,10 @@
         continue;
       }
       if(change.type==="attributes"){
+        if(change.attributeName.startsWith("data-codex-phone-")){
+          recoveryDirty=true;
+          continue;
+        }
         if(layerAttributes.includes(change.attributeName)){
           if(!needsLayers)continue;
           const el=change.target;
@@ -2993,10 +3099,17 @@
       if(change.target.closest?.("[data-composer-trailing-controls],[data-composer-leading-controls],header[data-app-shell-titlebar]")){schedule();return}
       for(const list of [change.addedNodes,change.removedNodes])for(const n of list){
         if(n.nodeType!==1 || (!needsLayers && n.matches(transcript)))continue;
+        // Check the entire mutation batch for real controls and nested dialogs
+        // even after a transcript change has requested a recovery refresh.
         if(n.matches(selector)||(n.childElementCount&&n.querySelector(selector))){schedule();return}
+        if(!recoveryDirty && (n.matches(recoveryNodes)||(n.childElementCount&&n.querySelector(recoveryNodes))))
+          recoveryDirty=true;
       }
     }
-  }).observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["data-theme","data-visible-attachments","data-solnext-uploading","data-codex-drawer-open","data-codex-right-open","data-sol-dirty",...layerAttributes]});
+    if(recoveryDirty){
+      if(restore||quotes.length)schedule();else requestSync();
+    }
+  }).observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["data-theme","data-visible-attachments","data-solnext-uploading","data-codex-drawer-open","data-codex-right-open","data-sol-dirty","data-codex-phone-problem","data-codex-phone-interrupted","data-codex-phone-status",...layerAttributes]});
   for(const name of ["popstate","pageshow","focus"])window.addEventListener(name,schedule,{passive:true});
   window.addEventListener("resize",()=>{
     if(desktop)syncDesktopViewport();

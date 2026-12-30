@@ -3,6 +3,9 @@ package ai.sol.next.bg
 
 import java.io.File
 import kotlinx.coroutines.delay
+import ai.sol.next.bg.SkydiveVirtualCore.ScreenRead
+import ai.sol.next.bg.SkydiveVirtualCore.UiItem
+import ai.sol.next.bg.VirtualScreenFeed.Frame
 
 /** A turn-based feedback loop. The rules process has no device interface.
  * Only a unique, observed legal reply advances the position. */
@@ -13,7 +16,8 @@ internal class OfflineMatch(
     private val active:()->Boolean,
     private val frame:()->GridImage?,
     private val tap:suspend (OfflineGrid,GridImage,Int)->Boolean,
-    private val outcome:suspend ()->String?,
+    private val producer:()->Frame,
+    private val outcome:suspend ()->ScreenRead?,
 ) {
     companion object {
         // Verified positions with no legal reply are terminal even when the
@@ -61,15 +65,62 @@ internal class OfflineMatch(
         }
     }
 
-    // Result sheets can become readable several frames after the last
-    // position. Only observe while waiting for a stable on-screen result.
+    /** A title is supplementary evidence only after an observed move. A button,
+     * generic outcome word, or a second OCR pass over the same frame cannot end a task. */
+    internal class EndSheetProof {
+        private class Sample(val page: ScreenRead, val title: UiItem, val last: Frame)
+        private var previous: Sample? = null
+
+        private fun UiItem.interactive() = clickable || editable || checkable || scrollable ||
+            focused || isPassword || isWebView || visual != null || role !in setOf("txt", "ocr")
+
+        private fun title(page: ScreenRead): UiItem? {
+            if (page.translatedRoot || page.displayId <= 0 || page.pkg.isBlank() ||
+                page.width <= 0 || page.height <= 0 || page.stateId.isBlank() ||
+                page.items.any { it.isPassword || warning.containsMatchIn(compact(it.label + " " + it.hint)) })
+                return null
+            val t = page.items.singleOrNull { finished.matches(compact(it.label)) } ?: return null
+            if (!t.enabled || t.interactive() || t.nx !in 240..760 || t.ny !in 120..810 ||
+                t.nl >= t.nr || t.nt >= t.nb || t.nx !in t.nl..t.nr || t.ny !in t.nt..t.nb) return null
+            if (page.items.any { it !== t && it.interactive() && it.nl < t.nr && t.nl < it.nr &&
+                    it.nt < t.nb && t.nt < it.nb }) return null
+            return t
+        }
+
+        fun observe(page: ScreenRead?, before: Frame, after: Frame): Boolean {
+            val prior = previous
+            previous = null
+            if (page == null || before.epoch <= 0 || before.atMs <= 0 ||
+                after.epoch < before.epoch || after.atMs < before.atMs || !samePixels(before, after)) return false
+            val t = title(page) ?: return false
+            previous = Sample(page, t, after)
+            if (prior == null || before.epoch <= prior.last.epoch || before.atMs <= prior.last.atMs ||
+                !samePixels(prior.last, before)) return false
+            val old = prior.page
+            return old.stateId != page.stateId && old.displayId == page.displayId && old.pkg == page.pkg &&
+                old.shellWindowId == page.shellWindowId && old.width == page.width && old.height == page.height &&
+                prior.title.copy(id = t.id) == t
+        }
+
+        private companion object {
+            fun compact(text: String) = text.filterNot(Char::isWhitespace).lowercase().trimEnd('!', '！', '。', '.')
+            val finished = Regex("(?:(?:本局|对局|比赛|游戏)(?:已经|已)?结束|(?:game|match)(?:over|hasended|ended))")
+            val warning = Regex("网络|连接|重试|断开|重连|错误|失败|超时|异常|登录|付费|支付|充值|验证码|" +
+                "network|connect|tryagain|retry|error|fail|timeout|timedout|login|signin|payment|purchase")
+            fun samePixels(a: Frame, b: Frame) = a.grid?.size == SkydiveFrameGrid.GRID_SIZE &&
+                b.grid?.size == SkydiveFrameGrid.GRID_SIZE && SkydiveFrameGrid.gridDiff(a.grid, b.grid) == 0
+        }
+    }
+
     private suspend fun endSheet(): String? {
+        if (history.isEmpty()) return null
         val until=now()+3500
-        var previous:String?=null
+        val proof = EndSheetProof()
         while(active() && now()<until) {
-            val label=outcome()
-            if(label!=null && label==previous) return label
-            previous=label
+            val before = producer()
+            val page = outcome()
+            if (!active() || now() >= until) return null
+            if (proof.observe(page, before, producer())) return "已核实结束提示"
             delay(185)
         }
         return null
@@ -92,7 +143,6 @@ internal class OfflineMatch(
         val grid=OfflineGrid.fit(first,start,request.firstColor,request.secondColor,cpuFirst) ?: return result("布局变化")
         var pos=start
         var pending:GridPosition.Move?=null
-        var lastIssued=0L
         while(active() && history.size<256) {
             if (pos.first==cpuFirst) {
                 stage="核对回应"
@@ -130,11 +180,8 @@ internal class OfflineMatch(
                 if (reply==null) {
                     if (terminalByRules(changed, legal, history.size))
                         return result("已核实终局，对手已无合法走法",true)
-                    val end=endSheet()
-                    if (end!=null && (changed || legal.isEmpty() && lastIssued>0L)) {
-                        if(pending!=null) history.add(pending.code)
-                        return result(end,true)
-                    }
+                    // A predicted position and a delivered touch are not proof of a move.
+                    if (changed) endSheet()?.let { return result(it,true) }
                     return result(if(changed) "已落子，未确认对手回应或终局" else "未确认盘面变化或终局")
                 }
                 val expected=pos.after(reply)
@@ -170,7 +217,6 @@ internal class OfflineMatch(
             stage="目标"
             if (!tap(grid,selected,move.to)) return result("未确认落子投递")
             issued++
-            lastIssued=now()
             pending=move
             pos=next
         }

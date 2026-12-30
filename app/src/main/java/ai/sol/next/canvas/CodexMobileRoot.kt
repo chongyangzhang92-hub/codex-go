@@ -116,7 +116,13 @@ internal fun isWebTouchInComposerZone(touchY: Float, viewHeight: Int, space: Com
     }
 }
 
-// Read moving preview coordinates in their own restart scope, outside the editor.
+// Moving WebView geometry is only read by the preview's layout. The parent needs
+// visibility transitions, not the IME trajectory or each line added to the draft.
+internal class ChatPreviewBounds(bounds: State<ComposerSpace>) {
+    val available by derivedStateOf(structuralEqualityPolicy()) { bounds.value.available }
+    val area by derivedStateOf(structuralEqualityPolicy()) { bounds.value.chatPreviewSpace() }
+}
+
 @Composable
 private fun ChatPreviewAtComposer(
     app: SolNextApp, screens: List<MobileScreen>, preferred: String?, bounds: State<ComposerSpace>, visible: Boolean,
@@ -124,9 +130,7 @@ private fun ChatPreviewAtComposer(
     cliBusy: Boolean, voiceActive: Boolean,
     revealEvent: Pair<Long, String>? = null,
 ) {
-    val preview by remember(bounds) {
-        derivedStateOf(structuralEqualityPolicy()) { bounds.value.chatPreviewSpace() }
-    }
+    val preview = remember(bounds) { ChatPreviewBounds(bounds) }
     MobileChatPreview(app, screens, preferred, preview, visible, owner, chatPath, revealEvent,
         cliBusy = cliBusy, voiceActive = voiceActive)
 }
@@ -1041,6 +1045,7 @@ internal fun CodexMobileRoot(
         channel?.post(JSONObject().put("type","state").put("task",tasks).put("running",running)
             .put("reconnectRequired", applyRoute || leftClient)
             .put("preview",showChatPreview(screens, chatPath, tasks, livePreview)).put("modelOffer",modelOffer)
+            .put("chatVoiceId",speech.conversationId)
             .put("chatVoice",speech.active && speech.phase != CodexConversationVoice.Phase.DESKTOP).put("chatPhase",speech.phase.name)
             .put("replyAnimation",replyAnimation).put("voiceActive",voiceActive)
             .put("systemDark",dark).put("action",action).put("target",targetToken).put("model",endpoint?.model.orEmpty()).put("expanded",expanded))
@@ -1186,7 +1191,8 @@ internal fun CodexMobileRoot(
             }
             "chat-voice-toggle" -> {
                 when {
-                    speech.active && speech.phase != CodexConversationVoice.Phase.DESKTOP -> speech.stop()
+                    // A second start from a lagging WebView is not a stop.
+                    speech.active && speech.phase != CodexConversationVoice.Phase.DESKTOP -> Unit
                     chatPath.isBlank() || chatPath != event.optString("path") ->
                         Toast.makeText(app, voiceWrongChat, Toast.LENGTH_SHORT).show()
                     !canSpeak || event.optBoolean("blocked") ->
@@ -1198,7 +1204,8 @@ internal fun CodexMobileRoot(
                 }
             }
             "official-voice-ended", "official-voice-mic" -> speech.desktopEvent(event)
-            "chat-voice-end" -> speech.stop()
+            "chat-voice-end" -> if (speech.conversationId.isNotEmpty() &&
+                speech.conversationId == event.optString("id")) speech.stop()
             "chat-voice-result", "chat-voice-bound", "chat-voice-steered" -> speech.receive(event, chatPath)
             "replyAnimation" -> if (owner != null && account === app.auth.account.value && event.opt("enabled") is Boolean) {
                 val choice = event.optBoolean("enabled")

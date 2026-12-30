@@ -1,21 +1,21 @@
 > **喜歡 `codex go` 嗎？** 獨立開源打造，支援自帶任意模型、免 Root。歡迎點擊右上角 **[☆ 給作者點個 Star](https://github.com/chongyangzhang92-hub/codex-go)**，並 **[💬 加入 X 官方用戶交流群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)**（[@sqr5u4](https://x.com/sqr5u4)）！
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1121</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1122</sub></p>
 
 <p align="center"><strong>直接在 Android 手機上執行 Codex CLI</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1121**
+> **Android Build 1122**
 >
-> - 【新增】在聊天中輕觸計畫進度，即可展開或收合所有步驟。
-> - 【優化】手機操作與聊天輸入更流暢。收起鍵盤後，小視窗會回到原位。
-> - 【修復】修正無法拖曳智慧夥伴、首次輕觸輸入框時無法輸入、按 Enter 鍵無法傳送訊息、語音對話在第一次回覆後自動結束，以及重新授予權限後浮動視窗未顯示的問題。
+> - 【新增】在聊天中說明要選取的檔案數量和順序，就能跨頁連續選取檔案。
+> - 【優化】開啟應用程式、切換頁面和讀取螢幕內容的速度更快，連續操作更流暢。
+> - 【修復】修正翻頁後部分檔案意外取消選取，以及應用程式已開啟卻仍顯示尚未確認的問題。
 > - **平台说明（重要）**：完整后台虚拟屏任务仅支持 **Android 10–17**；现已同步推出原生 **iOS（SwiftUI · iOS 17+）** 与 **鸿蒙版（HarmonyOS 2/3/4 & NEXT 5.0+）**，**注意：iOS 和鸿蒙版本暂不支持虚拟屏任务**。
 > - **下载哪个 & 怎么安装**：
->   - **Android / 鸿蒙 2/3/4**：下载 [`Sol-Next-v0.3.9-build.1121-arm64.apk`](https://dl.solnext.app/fast/) 直接点击安装；
+>   - **Android / 鸿蒙 2/3/4**：下载 [`Sol-Next-v0.3.9-build.1122-arm64.apk`](https://dl.solnext.app/fast/) 直接点击安装；
 >   - **iOS 17+**：下载预编译 [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) 用 AltStore / SideStore / Sideloadly / TrollStore 侧载安装，或用 Xcode 16+ 打开 [`ios/`](../../ios/README.md)；
 >   - **纯血鸿蒙 NEXT 5.0+**：用 DevEco Studio 5.0+ 打开 [`harmonyos/`](../../harmonyos/README.md) 自动签名编译安装 `.hap`，或通过华为「卓易通」打开 ARM64 `.apk` 安装。
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       這段影片示範如何使用 DeepSeek V4.1 Flash（1214）以語音開啟抖音。抖音在浮動虛擬螢幕中開啟，主螢幕仍顯示對話和鍵盤。<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1121（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
+      <a href="https://dl.solnext.app/fast/?lang=zh"><strong>高速下载 Build 1122（Android ARM64）</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122">版本说明</a> · <a href="https://solnext.app/demo.html">更多真机实录</a>
     </td>
   </tr>
 </table>
@@ -147,15 +147,15 @@
 
 <p>輸入 /assist 使用 17 項個人助理工具，輸入 /circle 圈選要搜尋的區域。執行期間可補充要求、查看用量和快取命中率。多項獨立工作是否分配到不同螢幕由你決定。</p>
 
-## 下載 · v0.3.9 · ARM64 Build 1121
+## 下載 · v0.3.9 · ARM64 Build 1122
 
-[ARM64 · 1121](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1121/Sol-Next-v0.3.9-build.1121-arm64.apk) · [Universal · ARM64 + x86_64 · 舊版 1059 · 779.7 MiB · 僅手動更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1122](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1122/Sol-Next-v0.3.9-build.1122-arm64.apk) · [Universal · ARM64 + x86_64 · 舊版 1059 · 779.7 MiB · 僅手動更新](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>請直接安裝在原本的正式版上。部分功能需要系統權限、服務帳號、語言包或模型設定。</p>
 
-Android 10+ · ARM64 APK 1121 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1122 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[版本說明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121) · [實測與限制](../guides/v036-verification.md) · [社群](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[版本說明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122) · [實測與限制](../guides/v036-verification.md) · [社群](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>歷史版本示範</summary>

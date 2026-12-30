@@ -79,6 +79,7 @@ class SkydiveVirtualCore(
         internal val postScreen: String? = null,
         // Set only by the native verifier. Never derive a receipt from tool/assistant prose.
         internal val matchReceipt: Pair<Boolean, String>? = null,
+        internal val choiceReceipt: Pair<Boolean, String>? = null,
     ) {
         // Recovery headers identify the rejected operation and old window. Do not
         // truncate them or repeat the tree in the batch log.
@@ -120,6 +121,7 @@ class SkydiveVirtualCore(
         val enabled: Boolean = true,
         val visual: SkydiveVisualEvidence? = null,
         val shellContainer: Int = 0,
+        val selected: Boolean = false,
     )
 
     internal data class TextTap(val item: UiItem, val observation: NocaObservationLedger.Observation) {
@@ -183,10 +185,41 @@ class SkydiveVirtualCore(
     private val execMutex = Mutex()
     private val readDelta = SkydiveReadDelta()
     private val screenGuard = SkydiveScreenGuard()
-    private data class SequenceOffer(val ticket: Long, val args: JsonObject, val goal: String, val turn: String)
+    private data class SequenceOffer(
+        val ticket: Long, val args: JsonObject, val goal: String, val turn: String, val continuation: Boolean = false,
+    )
     // Access only under execMutex. A suggestion is not an input grant.
     private val offers = java.util.WeakHashMap<VirtualScreenFeed, SequenceOffer>()
-    private val matches = java.util.WeakHashMap<VirtualScreenFeed, OfflineBoardSession>()
+    // Under execMutex. Read tickets expire independently of a user's one-shot order.
+    // The bridge owns the runtime token in (runtime, thread, model). A model change,
+    // replacement display or observation must not reissue a consumed order.
+    internal class SingleOrderGuard {
+        private val used = java.util.WeakHashMap<Any, MutableSet<Pair<String?, String>>>()
+
+        private fun runtime(owner: Any): Any = (owner as? Triple<*, *, *>)?.first ?: owner
+        private fun thread(owner: Any): String? = (owner as? Triple<*, *, *>)?.second as? String
+
+        fun claim(owner: Any, turn: String?): Boolean {
+            if (turn.isNullOrBlank()) return false
+            return used.getOrPut(runtime(owner)) { hashSetOf() }.add(thread(owner) to turn)
+        }
+
+        fun blocked(owner: Any, turn: String?, op: String): Boolean {
+            if (turn.isNullOrBlank() || op in readOnly) return false
+            return used[runtime(owner)]?.contains(thread(owner) to turn) == true
+        }
+
+        // A new batch must explicitly name the new receipt. Supplying identical
+        // target labels alone cannot distinguish a retry from a continuation.
+        fun sequenceAllowed(owner: Any, turn: String?, continuation: Boolean, expected: String?, requested: String): Boolean {
+            val used = blocked(owner, turn, "run_sequence")
+            return if (continuation) used && requested.isNotBlank() && requested == expected else !used
+        }
+
+        private val readOnly = setOf("list_apps", "read_screen", "screenshot", "zoom", "find", "wait_for", "annotate_screen")
+    }
+    private val singleOrders = SingleOrderGuard()
+    private fun repeatedOrder() = ToolResult(false, "本轮单次任务已受理，禁止重复操作。请核对已有回执，不要重新调用工具。")
     private val canvasIds = SkydiveCanvasIds()
     private val invalidElements = SkydiveInvalidElementGuard()
     private val tapProgress = SkydiveTapProgress()
@@ -198,8 +231,6 @@ class SkydiveVirtualCore(
     private val lastObsByDisplay = ConcurrentHashMap<Int, NocaObservationLedger.Observation>()
     private val obsByStateId = ConcurrentHashMap<String, NocaObservationLedger.Observation>()
     private val zoomsById = ConcurrentHashMap<String, NocaVisualGrounder.ZoomMapping>()
-    private val retainedBitmapLock = Any()
-    private val retainedBitmapByDisplay = HashMap<Int, Pair<String, Bitmap>>()
     @Volatile private var cachedAppIndex: List<Pair<String, String>> = emptyList()
     @Volatile private var cachedAppIndexAtMs: Long = 0L
 
@@ -253,6 +284,7 @@ class SkydiveVirtualCore(
         execMutex.withLock {
             val dispatch = currentCoroutineContext()
             dispatch.ensureActive()
+            if (singleOrders.blocked(feedOwner, orderTurn, "open_app")) return@withLock repeatedOrder()
             if (!ensureHelperConnectedForSkydive()) {
                 return@withLock ToolResult(
                     ok = false,
@@ -274,9 +306,20 @@ class SkydiveVirtualCore(
                 app.vscreenPool.ensureSlotVisibleForSkydive(slotId)
                 // An explicit launch must not inherit any handles or image from the
                 // previous foreground application when the name could not be resolved.
+                val choice = SkydiveChoice.parse(userOrder)
+                val selection = SkydiveListSelection.parse(userOrder)
+                val navigation = SkydiveReadNavigation.parse(userOrder)
                 val offline = OfflineBoardRequest.parse(userOrder)
-                val requested = launchSubject(goal)
-                val resolved = if (offline != null) {
+                val requested = selection?.app ?: choice?.app ?: launchSubject(goal)
+                val resolved = if (navigation != null) {
+                    val installed = loadLaunchableAppIndex(force = true)
+                    navigation.installedTarget(installed)
+                        ?: return@withLock ToolResult(false, "无法唯一确认指定应用，已停止，未点击。")
+                } else if (selection != null) {
+                    val target = loadLaunchableAppIndex(force = true).filter { selection.isSupportedPackage(it.first) }
+                        .distinctBy { it.first }.singleOrNull()
+                    target ?: return@withLock ToolResult(false, "无法唯一确认文件管理器，未操作。")
+                } else if (offline != null) {
                     offline.installedTarget(loadLaunchableAppIndex(force = true))
                         ?: return@withLock ToolResult(false,
                             "APP_UNVERIFIED: 无法唯一匹配已安装应用的完整名称，未启动对局。")
@@ -287,24 +330,25 @@ class SkydiveVirtualCore(
                             "APP_UNVERIFIED: 未能唯一确认要打开的应用，未提供旧屏幕。请用 list_apps 核对完整应用名和包名，再用 open_app。请勿操作原应用。")
                 } else extractTargetAppFromGoal(goal)?.let { resolveAppPackage(it) }
                 if (resolved != null) {
-                    // A repeat of a completed or interrupted goal must never
-                    // relaunch the app or discard its single-use progress.
-                    val prior = matches[feed]
-                    if (prior != null && orderTurn == prior.turn && prior.consumed) {
-                        if (ticket != prior.ticket || resolved.first != prior.pkg) return@withLock expiredScreen()
-                        return@withLock ToolResult(false,prior.receipt ?: "本轮已停止，请核对进度。不要重复调用。")
-                    }
-                    val openRes = executeOpenApp(slotId, vd, resolved.first, resolved.second, attachPostScreen = true, allowImage = allowImage) {
+                    // Resolve the explicit target first, then consume before the first possible
+                    // side effect. A lost launch acknowledgment or cancellation must not rearm it.
+                    if (choice != null && choice.app != resolved.first && choice.app != resolved.second)
+                        return@withLock ToolResult(false, "App name did not match the user's selection. No input sent.")
+                    if ((navigation != null || selection != null || offline != null || choice != null) && !singleOrders.claim(feedOwner, orderTurn))
+                        return@withLock repeatedOrder()
+                    // The next verified read supplies the final image. Keep the launch
+                    // geometry proof, but don't encode a discarded intermediate JPEG.
+                    val openRes = executeOpenApp(slotId, vd, resolved.first, resolved.second, attachPostScreen = true,
+                        allowImage = allowImage && navigation == null && selection == null,
+                        foregroundOnly = navigation?.launchOnly == true) {
                         dispatch.isActive && app.vscreenPool.ownsSkydiveDisplay(slotId, vd) &&
                             feed.valid(ticket, SystemClock.uptimeMillis())
                     }
                     if (!openRes.ok) return@withLock liveReply(slotId, vd, feed, ticket, openRes)
                     offers.remove(feed)
-                    matches.remove(feed)
                     if (offline!=null && !orderTurn.isNullOrBlank() && resolved.second==offline.appName &&
                         feed.valid(ticket,SystemClock.uptimeMillis())) {
                         val session=OfflineBoardSession(offline,resolved.first,orderTurn,ticket)
-                        matches[feed]=session
                         val outcome=try {
                             followOfflineGoal(slotId,vd,feed,session,allowImage,confirmSensitive)
                         } finally {
@@ -317,6 +361,34 @@ class SkydiveVirtualCore(
                             .copy(matchReceipt=outcome.ok to outcome.text)
                     }
                     val boundObs = lastObsByDisplay[vd.displayId]
+                    if (navigation != null) {
+                        val result = if (navigation.launchOnly) openRes else
+                            navigateReadOnly(slotId, vd, feed, ticket, resolved.first, navigation,
+                            allowImage && navigation.receipt == null)
+                        val reply = liveReply(slotId, vd, feed, ticket, result)
+                        if (navigation.receipt != null && reply.ok)
+                            return@withLock reply.copy(text = navigation.receipt, choiceReceipt = true to navigation.receipt)
+                        return@withLock reply
+                    }
+                    if (selection != null) {
+                        val job = SkydiveSelectionRunner(this@SkydiveVirtualCore, app, slotId, vd, feed, ticket, resolved.first)
+                        val selected = job.execute(selection)
+                        return@withLock selected.copy(choiceReceipt = selected.ok to selected.text)
+                    }
+                    if (choice != null) {
+                        val fresh = readScreenTree(vd, recordState = false, refreshNodes = true)
+                        if (boundObs == null || fresh.translatedRoot || fresh.pkg != resolved.first ||
+                            fresh.pkg != boundObs.pkg || fresh.width != boundObs.width || fresh.height != boundObs.height ||
+                            quickWindowSig(vd.displayId) != boundObs.windowSig ||
+                            !LaunchGeometry.sameControls(lastItemsByDisplay[vd.displayId].orEmpty(), fresh.items))
+                            return@withLock movingLaunch
+                        val args = SkydiveSequenceHint.arguments(requireNotNull(userOrder),
+                            fresh.copy(stateId = boundObs.stateId), slotId, choice = choice)
+                            ?: return@withLock ToolResult(false, "No inputs sent. Cannot verify the requested field, options and progress.")
+                        val executed = executeCountedSequence(slotId, vd, args, feed, ticket, feedOwner, orderTurn, choice)
+                        val reply = liveReply(slotId, vd, feed, ticket, executed)
+                        return@withLock reply.copy(choiceReceipt = executed.ok to executed.text)
+                    }
                     if (boundObs != null && (userOrder ?: goal).any(Char::isDigit) &&
                         lastItemsByDisplay[vd.displayId].orEmpty().any { it.role == "btn" }) {
                         val latest = readScreenTree(vd, recordState = false, refreshNodes = true)
@@ -430,6 +502,8 @@ class SkydiveVirtualCore(
         if (op.isEmpty()) {
             return ToolResult(false, "Missing required parameter: op")
         }
+        // run_sequence checks its exact continuation offer under this same lock.
+        if (op != "run_sequence" && singleOrders.blocked(feedOwner, orderTurn, op)) return repeatedOrder()
         if (op == "list_apps") {
             val query = args.str("query").ifEmpty { args.str("app") }.ifEmpty { args.str("text") }
             return listInstalledAppsResult(query)
@@ -461,12 +535,8 @@ class SkydiveVirtualCore(
         try {
             val images = allowImage && args.boolOrNull("include_image") != false
             if (operation && op != "run_sequence") offers.remove(feed)
-            val session=matches[feed]?.takeIf { it.turn==orderTurn && it.ticket==ticket && it.pkg==vd.topPackage().trim() }
-            if (session==null) matches.remove(feed)
-            if (session!=null && operation && (session.consumed || op!="tap"))
-                return ToolResult(false,session.receipt ?: "当前仅可单击已确认的离线选项，对局已停止时不得补点。")
             val result = if (op == "run_sequence") {
-                executeCountedSequence(slotId, vd, args, feed, ticket, orderTurn)
+                executeCountedSequence(slotId, vd, args, feed, ticket, feedOwner, orderTurn)
             } else if (op == "do_steps") {
                 executeBatchSteps(slotId, vd, args, images, confirmSensitive, feed, ticket)
             } else executeSingleOp(slotId, vd, op, args, images, confirmSensitive, true, feed, ticket, standalone = true)
@@ -474,6 +544,82 @@ class SkydiveVirtualCore(
         } finally {
             if (operation) feed.finish(ticket, SystemClock.uptimeMillis())
         }
+    }
+
+    /** The turn was consumed before launch. Re-check the native target under the
+     * input lock and never resend, even after a lost Binder reply. */
+    private suspend fun navigateReadOnly(
+        slotId: String, vd: SolVirtualDisplay, feed: VirtualScreenFeed, ticket: Long,
+        pkg: String, navigation: SkydiveReadNavigation, allowImage: Boolean,
+    ): ToolResult {
+        val dispatch = currentCoroutineContext()
+        val display = vd.displayId
+        val obs = lastObsByDisplay[display] ?: return expiredScreen()
+        val w = obs.width
+        val h = obs.height
+        fun current() = dispatch.isActive && display > 0 && vd.displayId == display &&
+            vd.aliveCached && !vd.isSecureProtected && feed.valid(ticket, SystemClock.uptimeMillis()) &&
+            app.vscreenPool.ownsSkydiveDisplay(slotId, vd) && !app.vscreenPool.isSlotHumanTakeover(slotId) &&
+            vd.inputWidth == w && vd.inputHeight == h && vd.topPackage().trim() == pkg &&
+            vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE
+        fun read(record: Boolean = false) = readScreenTree(vd, recordState = record,
+            refreshNodes = true, sequenceRead = true, needStructure = true)
+        fun ScreenRead.owned(window: String) = displayId == display && width == w && height == h &&
+            this.pkg == pkg && (window.isNotEmpty() || shellWindowId != null) &&
+            window == quickWindowSig(display) && current()
+        fun safe(page: ScreenRead, target: UiItem) =
+            SolSensitiveGuard.evaluateAction(toolName = "ui_click", actionText = target.label,
+                currentPackage = pkg, screenText = page.items.joinToString(" ") { it.label }.take(2048),
+                policy = app.settings.currentSensitivePolicy()) == null
+        val unverified = ToolResult(false, "无法唯一核实指定的只读页面，已停止。不要重复点击或改用其他工具。")
+        if (obs.pkg != pkg || !current()) return expiredScreen()
+        val first = read()
+        if (!first.owned(obs.windowSig) || first.structureSig != obs.structureSig) return unverified
+        val alreadyThere = navigation.arrived(first)
+        var priorFrame = -1L
+        if (!alreadyThere) {
+            val target = navigation.target(first) ?: return unverified
+            if (!safe(first, target) || !vd.supportsCliInput(app.bgHelper.currentShell(), CliSingleInput.TAP_ONCE) ||
+                !feed.nextStep(ticket, SystemClock.uptimeMillis())) return unverified
+            checkFreshnessAbort(vd, "tap", pkg, obs.stateId, obs, true, false, ::current, first)?.let { return unverified }
+            val result = vd.withSkydiveInputFocus {
+                val live = read()
+                fun valid() = current() && quickWindowSig(display) == obs.windowSig
+                if (!live.owned(obs.windowSig) || live.shellWindowId != first.shellWindowId ||
+                    !LaunchGeometry.sameGeometry(first, live) || navigation.target(live) != target ||
+                    !safe(live, target) || !lastObsByDisplay.remove(display, obs)) CliSingleInput.BLOCKED
+                else {
+                    vd.observationFrames.clear()
+                    screenGuard.invalidate(display)
+                    priorFrame = vd.frameEpoch
+                    val box = SolTapSnap.Box(target.leftPx, target.topPx, target.rightPx, target.bottomPx)
+                    vd.cliTapInside(target.nx, target.ny, true, w, h, box, ::valid)
+                }
+            }
+            if (result != CliSingleInput.ACCEPTED) return unverified
+        }
+        // A same-package activity may replace the launch window. Only accept
+        // two matching observations of the new title, controls and window.
+        val deadline = SystemClock.uptimeMillis() + 1_500L
+        while (current()) {
+            val remaining = deadline - SystemClock.uptimeMillis()
+            if (remaining <= 0L) break
+            val window = quickWindowSig(display)
+            val page = read()
+            if (page.owned(window) && vd.frameEpoch > priorFrame && navigation.arrived(page) &&
+                (alreadyThere || page.structureSig != first.structureSig)) {
+                awaitControlFrame(vd, minOf(remaining, 48L))
+                if (!current()) return expiredScreen()
+                val final = read(record = true)
+                if (!final.owned(window) || final.shellWindowId != page.shellWindowId ||
+                    !LaunchGeometry.sameGeometry(page, final) || !navigation.arrived(final)) continue
+                val image = if (allowImage) captureSetOfMarkJpeg(vd, final.items, drawBoxes = false, stateId = final.stateId) else null
+                if (!final.owned(window)) return expiredScreen()
+                return ToolResult(true, "已核实页面，请直接按画面回复，不再操作。\n" + final.formattedTree, image)
+            }
+            awaitControlFrame(vd, remaining)
+        }
+        return unverified
     }
 
     /** Resolve one uniquely visible unmet intention at a time using the same
@@ -583,13 +729,10 @@ class SkydiveVirtualCore(
                         current() && boardFrame(vd)?.let { grid.same(proof,it,index) }==true
                     }==CliSingleInput.ACCEPTED
                 }
-            }, {
+            }, vd::chatFrame, {
                 val read=enrichWithOcrIfNeeded(vd,readScreenTree(vd,refreshNodes=true))
-                val end=Regex("(?:对局结束|本局结束|胜利|失败|和棋|你赢了|你输了|获胜|将死|认输成功|checkmate|victory|defeat|draw)",RegexOption.IGNORE_CASE)
-                // Ignore persistent actions in the toolbar, side rails and page header.
-                read.items.asSequence().filter { it.nx in 240..760 && it.ny in 120..810 && !it.editable }
-                    .map { it.label.filterNot(Char::isWhitespace).trim('！','!','。') }
-                    .firstOrNull { end.matches(it) }
+                read.takeIf { current() && it.displayId == display && it.pkg == match.pkg &&
+                    it.width == width && it.height == height }
             })
         val receipt=runner.play()
         if (!current()) return ToolResult(false,receipt.detail)
@@ -608,17 +751,22 @@ class SkydiveVirtualCore(
      * after each single dispatch. Loss of acknowledgement never authorizes a retry. */
     private suspend fun executeCountedSequence(
         slotId: String, vd: SolVirtualDisplay, args: JsonObject, feed: VirtualScreenFeed, ticket: Long,
-        orderTurn: String?,
+        feedOwner: Any, orderTurn: String?, choice: SkydiveChoice? = null,
     ): ToolResult {
+        // A condition can only come from the original, already claimed chat
+        // order. It is never accepted as executable data from a tool or page.
         val offer = offers[feed]?.takeIf { it.ticket == ticket && it.turn == orderTurn &&
             it.args.str("screen") == slotId }
+        if (choice == null && !singleOrders.sequenceAllowed(feedOwner, orderTurn, offer?.continuation == true,
+                offer?.args?.str("expected_state"), args.str("expected_state"))) return repeatedOrder()
         val request = if (offer != null && SkydiveSequenceHint.accepts(offer.args, args, orderTurn, offer.turn))
             offer.args else args
         if (offer != null && request != offer.args) return ToolResult(false,
             "Sequence differs from the verified order. Nothing sent. " + sequenceAdvice(offer.args, true))
-        val plan = SkydiveSequence.parse(request) ?: return ToolResult(false,
+        val plan = SkydiveSequence.parse(request, choice) ?: return ToolResult(false,
             "run_sequence needs expected_pkg, expected_state, targets (one cycle of visible labels), count (total taps), counter (current exact text), optional invariants. Nothing sent.")
         val dispatch = currentCoroutineContext()
+        val duration = if (choice == null) SkydiveSequence.MAX_DURATION_MS else SkydiveChoice.MAX_DURATION_MS
         val start = SystemClock.uptimeMillis()
         val display = vd.displayId
         val epoch = vd.frameEpoch
@@ -626,86 +774,129 @@ class SkydiveVirtualCore(
         val w = vd.inputWidth
         val h = vd.inputHeight
         var done = 0
-        fun current(): Boolean {
+        fun active(): Boolean {
             val now = SystemClock.uptimeMillis()
-            return dispatch.isActive && now - start in 0L..SkydiveSequence.MAX_DURATION_MS &&
+            return dispatch.isActive && now - start in 0L..duration &&
                 app.vscreenPool.ownsSkydiveDisplay(slotId, vd) && feed.valid(ticket, now) &&
                 vd.displayId == display && vd.frameEpoch >= epoch && vd.inputWidth == w && vd.inputHeight == h &&
-                vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE &&
-                quickWindowSig(display) == window && vd.topPackage().trim() == plan.expectedPkg
+                vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE
         }
+        fun current() = active() && quickWindowSig(display) == window && vd.topPackage().trim() == plan.expectedPkg
+        fun reread() = readScreenTree(vd, recordState = false, refreshNodes = true, sequenceRead = true)
         fun stop(reason: String, uncertain: Boolean = false): ToolResult {
+            if (choice != null) {
+                val caution = if (uncertain) "最后一次操作结果待确认，未重复点击。" else "未继续点击。"
+                return ToolResult(false, "已核对 $done/${plan.count} 项。$reason，$caution")
+            }
             val pending = if (uncertain) "One additional input may have arrived. Verify its effect before doing anything. " else ""
             return ToolResult(false, "SEQUENCE_STOPPED: $done/${plan.count} verified. $pending$reason. Do not repeat this sequence. Read the screen before continuing.")
         }
         if (!current() || !vd.supportsCliInput(app.bgHelper.currentShell(), CliSingleInput.TAP_ONCE))
-            return stop("No verified single-touch channel")
-        val obs = lastObsByDisplay[display] ?: return stop("No current observation")
+            return stop("当前无法确认触控通道")
+        val obs = lastObsByDisplay[display] ?: return stop("尚未获取当前界面")
         if (obs.stateId != plan.expectedState || obs.pkg != plan.expectedPkg || obs.windowSig != window)
-            return stop("The observed window changed")
+            return stop("窗口已切换")
         val seen = lastItemsByDisplay[display].orEmpty()
         val pinned = plan.targets.distinct().associateWith { name ->
-            exactTextTap(seen, name) ?: return stop("Target absent, ambiguous or unsafe")
+            exactTextTap(seen, name) ?: return stop("无法唯一确认安全目标")
         }
-        val initial = readScreenTree(vd, recordState = false, refreshNodes = true)
+        val initial = readScreenTree(vd, recordState = false, refreshNodes = true, sequenceRead = true, needStructure = true)
         checkFreshnessAbort(vd, "run_sequence", plan.expectedPkg, plan.expectedState, obs, true,
             false, ::current, initial)?.let { return it }
         fun sameSurface(read: ScreenRead): Boolean =
             read.displayId == display && read.width == w && read.height == h &&
                 (window.isNotEmpty() || initial.shellWindowId != null) &&
                 initial.shellWindowId == read.shellWindowId
-        fun controls(read: ScreenRead): Boolean {
-            if (!sameSurface(read)) return false
+        val layout = choice?.let { SkydiveChoiceLayout(it, pinned, initial) }
+        fun resolve(read: ScreenRead, index: Int): UiItem? {
+            if (!sameSurface(read) || !plan.check(read, index)) return null
             val policy = app.settings.currentSensitivePolicy()
             val screenText = read.items.joinToString(" ") { it.label }.take(2048)
-            return pinned.all { (name, original) ->
-                val hit = exactTextTap(read.items, name) ?: return@all false
-                hit.copy(id = original.id) == original && hit.label == name && !hit.checkable && !SkydiveFeedback.signInControl(name) &&
-                    hit.leftPx >= 0 && hit.topPx >= 0 && hit.rightPx <= w && hit.bottomPx <= h &&
+            val hits = pinned.mapValues { (name, original) ->
+                val hit = exactTextTap(read.items, name) ?: return null
+                if ((choice == null && hit.copy(id = original.id) != original) || hit.label != name ||
+                    hit.checkable || SkydiveFeedback.signInControl(name) ||
+                    hit.leftPx < 0 || hit.topPx < 0 || hit.rightPx > w || hit.bottomPx > h ||
                     SolSensitiveGuard.evaluateAction(toolName = "ui_click", actionText = name,
-                        currentPackage = read.pkg, screenText = screenText, policy = policy)?.requiresConfirmation != true
+                        currentPackage = read.pkg, screenText = screenText, policy = policy)?.requiresConfirmation == true
+                ) return null
+                hit
             }
+            if (choice == null) return hits[plan.label(index)]
+            if (layout?.accepts(read, hits, afterReceipt = index > 0) != true) return null
+            val selected = choice.select(read) ?: return null
+            return hits[selected]
         }
-        if (!plan.check(initial, 0) || !controls(initial)) return stop("Initial controls or receipt did not match")
+        var expectedCard = initial
+        var expectedHit = resolve(initial, 0) ?: return stop("初始控件或进度不匹配")
         // Consume before the first touch. If a reply is lost, only a fresh observation
         // may authorize another input, even while the old counter is still visible.
         offers.remove(feed)
-        if (!lastObsByDisplay.remove(display, obs)) return stop("Observation already consumed")
+        if (!lastObsByDisplay.remove(display, obs)) return stop("该次界面观察已用于其他操作")
+        vd.observationFrames.clear()
+        if (offer != null && !offer.continuation && !singleOrders.claim(feedOwner, orderTurn)) return repeatedOrder()
         invalidElements.clear(feed)
         tapProgress.session(feed, ticket).resetTaps()
         screenGuard.invalidate(display)
         while (done < plan.count) {
             dispatch.ensureActive()
-            if (!current() || !feed.nextStep(ticket, SystemClock.uptimeMillis())) return stop("Screen changed or control interrupted")
-            val hit = pinned.getValue(plan.label(done))
+            if (!active() || !feed.nextStep(ticket, SystemClock.uptimeMillis())) return stop("窗口变化或控制已中断")
+            val hit = expectedHit
+            var priorEpoch = Long.MAX_VALUE
             val sent = vd.withSkydiveInputFocus {
                 // The focus lock may have suspended us, so repeat preflight under the lock.
-                val live = readScreenTree(vd, recordState = false, refreshNodes = true)
-                if (!current() || !plan.check(live, done) || !controls(live)) CliSingleInput.BLOCKED
-                else vd.cliTapOnce(hit.nx, hit.ny, true, w, h, ::current)
+                val live = reread()
+                val now = resolve(live, done)
+                if (now == null || now.copy(id = hit.id) != hit ||
+                    choice != null && !SkydiveChoiceLayout.sameCard(expectedCard, live) || !current()) CliSingleInput.BLOCKED
+                else {
+                    priorEpoch = vd.frameEpoch
+                    val box = SolTapSnap.Box(hit.leftPx, hit.topPx, hit.rightPx, hit.bottomPx)
+                    vd.cliTapInside(hit.nx, hit.ny, true, w, h, box, ::current)
+                }
             }
             if (sent != CliSingleInput.ACCEPTED)
-                return stop("Touch channel returned $sent", sent == CliSingleInput.UNCERTAIN)
+                return stop("未能确认触控结果（$sent）", sent == CliSingleInput.UNCERTAIN)
             val deadline = SystemClock.uptimeMillis() + SkydiveSequence.STEP_TIMEOUT_MS
             while (true) {
                 dispatch.ensureActive()
-                if (!current()) return stop("Screen changed or control interrupted", true)
-                val read = readScreenTree(vd, recordState = false, refreshNodes = true)
-                if (sameSurface(read) && plan.check(read, done + 1) && current()) {
-                    done++
-                    break
+                if (!active()) return stop("窗口变化或控制已中断", true)
+                val seenFrame = vd.frameSequence.value
+                val receiptEpoch = vd.frameEpoch
+                val read = reread()
+                if (!sameSurface(read) || !current()) return stop("核对进度时窗口已切换", true)
+                if (plan.check(read, done + 1)) {
+                    if (choice == null || receiptEpoch > priorEpoch) {
+                        done++
+                        if (done < plan.count) {
+                            // The walk that first sees +1 may straddle two cards. Use it
+                            // solely as a receipt. Start both decision reads after that edge.
+                            expectedCard = if (choice == null) read else reread()
+                            expectedHit = resolve(expectedCard, done)
+                                ?: return stop("下一项的目标缺失、重名或布局变化过大")
+                        }
+                        break
+                    }
+                    vd.requestImmediateFrame()
+                } else if (!plan.canWait(read, done) || read.translatedRoot ||
+                    choice == null && resolve(read, done)?.copy(id = hit.id) != hit) {
+                    return stop("进度异常或目标已变化", true)
                 }
-                if (!plan.canWait(read, done) || !controls(read) || SystemClock.uptimeMillis() >= deadline)
-                    return stop("Receipt missing or unexpected", true)
-                delay(12)
+                // Buttons may be transiently disabled while the previous receipt is visible.
+                // The only permitted action in this state is a bounded read-only wait.
+                val remaining = deadline - SystemClock.uptimeMillis()
+                if (remaining <= 0L) return stop("等待进度更新超时", true)
+                SkydiveFeedback.waitForPulse(vd.frameSequence, seenFrame, minOf(24L, remaining))
             }
         }
-        if (!current()) return stop("Target window is no longer current")
-        val finalRead = readScreenTree(vd, refreshNodes = true)
-        if (!sameSurface(finalRead) || !plan.check(finalRead, done) || !current()) return stop("Final receipt changed")
+        if (!current()) return stop("当前已离开目标窗口")
+        val finalRead = readScreenTree(vd, refreshNodes = true, sequenceRead = true)
+        if (!sameSurface(finalRead) || !plan.check(finalRead, done) || !current()) return stop("最终进度发生变化")
         val elapsed = SystemClock.uptimeMillis() - start
+        if (choice != null) return ToolResult(true,
+            "已按当前界面逐项核对 $done 次，最终进度「${plan.counterAt(done)}」，用时 ${elapsed / 1000}.${elapsed % 1000 / 100} 秒。")
         val next = offer?.let { SkydiveSequenceHint.arguments(it.goal, finalRead, slotId, done) }
-        if (offer != null && next != null) offers[feed] = SequenceOffer(ticket, next, offer.goal, offer.turn)
+        if (offer != null && next != null) offers[feed] = SequenceOffer(ticket, next, offer.goal, offer.turn, continuation = true)
         val advice = if (next != null) sequenceAdvice(next, true) + "\n" else ""
         return ToolResult(true, "run_sequence verified $done/${plan.count} separate receipts in ${elapsed}ms.\n$advice${finalRead.formattedTree}")
     }
@@ -899,6 +1090,25 @@ class SkydiveVirtualCore(
             feed.valid(ticket, SystemClock.uptimeMillis())
         if (!canAct()) return ToolResult(false, "STALE_SCREEN: display unavailable")
         val progress = tapProgress.session(feed, ticket)
+        fun sendStopped(pending: Boolean): ToolResult {
+            app.vscreenPool.updateSkydiveSlotProgress(slotId,
+                if (pending) "等待先前发送结果" else "请核对发送目标和草稿", status = "idle")
+            return if (pending) ToolResult(false,
+                "NO_PROGRESS: no new input sent. Observe the previous send. Do not repeat it.", delayedTap = true)
+            else if (op == "type_text") ToolResult(false,
+                "Draft entered. Send blocked. Read the conversation without retyping or resending.", delayedTap = true)
+            else ToolResult(false, "STALE_SCREEN: no input sent. Recheck the current send control and draft.", delayedTap = true)
+        }
+        suspend fun sendFrom(screen: ScreenRead, window: String, pinned: List<UiItem>): SkydiveActionOutcome {
+            val sender = SkydiveFeedback.sender(screen.items)
+            if (sender == null || !SkydiveFeedback.sameDraft(pinned, screen.items)) {
+                return SkydiveActionOutcome(false, "stale_send_target")
+            }
+            return performVerifiedTap(vd, sender.nx, sender.ny, label = sender.label, boundTarget = sender,
+                progress = progress, composer = screen.items, canAct = {
+                    canAct() && screen.pkg == vd.topPackage().trim() && window == quickWindowSig(displayId)
+                })
+        }
         if (op != "tap" && (op in SkydiveScreenGuard.guardedOps || op == "open_app" ||
                 op == "open_url" || op == "moba_training" || op == "collect")) progress.resetTaps()
         if (op == "moba_training") {
@@ -922,6 +1132,7 @@ class SkydiveVirtualCore(
                 ) || !lastObsByDisplay.remove(displayId, observed)
             ) return ToolResult(false, "Training requires a fresh read_screen on the same visible landscape game window. No input sent.")
             screenGuard.invalidate(displayId)
+            vd.observationFrames.clear()
             val token = "training_${displayId}_${SystemClock.uptimeMillis()}"
             app.dualDriver.acquireGameZeroAnimVeto(token)
             val training = try {
@@ -1023,7 +1234,7 @@ class SkydiveVirtualCore(
                         return ToolResult(false, "未找到已安装应用「$query」。$suffix")
                     }
                 val (pkg, appLabel) = resolved
-                executeOpenApp(slotId, vd, pkg, appLabel, attachPostScreen, allowImage, expectSpec, ::canAct)
+                executeOpenApp(slotId, vd, pkg, appLabel, attachPostScreen, allowImage, expectSpec, canAct = ::canAct)
             }
 
             "open_url" -> {
@@ -1098,7 +1309,7 @@ class SkydiveVirtualCore(
                 )
             }
 
-            "zoom" -> executeZoom(slotId, vd, args, allowImage)
+            "zoom" -> executeZoom(slotId, vd, args, allowImage, ::canAct)
 
             "tap", "double_tap", "long_press" -> {
                 val isLong = op == "long_press"
@@ -1112,8 +1323,10 @@ class SkydiveVirtualCore(
                     .ifEmpty { textTap?.observation?.stateId.orEmpty() }
                 val zoomId = args.str("zoom_id")
                 val zoomMapping = if (zoomId.isNotEmpty()) {
-                    zoomsById[zoomId]
-                        ?: return ToolResult(false, "zoom_id='$zoomId' 已过期或不存在，请先对最新画面调用 zoom。")
+                    if (elemId != null) return ToolResult(false, "Use zoom coordinates or element, not both.")
+                    zoomsById[zoomId]?.takeIf {
+                        it.displayId == displayId && currentCrop(vd, it.sourceStateId)
+                    } ?: return ToolResult(false, "zoom_id='$zoomId' 已过期或不存在，请先对最新画面调用 zoom。")
                 } else null
                 val pinnedObs = when {
                     zoomMapping != null -> obsByStateId[zoomMapping.sourceStateId]
@@ -1165,7 +1378,7 @@ class SkydiveVirtualCore(
                 } else if (zoomMapping != null) {
                     val rawZx = args.intOrNull("zx") ?: args.intOrNull("nx") ?: args.intOrNull("x")
                     val rawZy = args.intOrNull("zy") ?: args.intOrNull("ny") ?: args.intOrNull("y")
-                    if (rawZx == null || rawZy == null) {
+                    if (rawZx == null || rawZy == null || rawZx !in 0..1000 || rawZy !in 0..1000) {
                         return ToolResult(false, "$op with zoom_id requires zoom coordinates ('nx','ny' or 'zx','zy' in 0..1000).")
                     }
                     val mapped = NocaVisualGrounder.mapZoomNormToScreenNorm(zoomMapping, rawZx, rawZy)
@@ -1238,8 +1451,8 @@ class SkydiveVirtualCore(
                 val (tapHash, tapBeforeGrid) = vd.captureLumaBaseline()
                 val outcome = performVerifiedTap(vd, nx, ny, isLong, if (isDouble) 2 else 1, tapLabel,
                     longPressMs = durMs, confirmed = sensitiveDecision?.requiresConfirmation == true,
-                    textTap = textTap, boundTarget = targetItem, progress = progress,
-                    expectation = if (textTap != null && !standalone) expectSpec else null,
+                    textTap = textTap, boundTarget = targetItem, progress = progress, zoom = zoomMapping,
+                    expectation = if (!isLong && !isDouble && (targetItem != null || textTap != null)) expectSpec else null,
                     tapVisual = tapHash.takeIf { standalone && op == "tap" &&
                         args.boolOrNull("intentional_repeat") != true && !vd.isContinuousRenderSurface() },
                     canAct = ::canAct)
@@ -1257,11 +1470,10 @@ class SkydiveVirtualCore(
                     app.vscreenPool.updateSkydiveSlotProgress(slotId, "目标需要重新核对", status = "idle")
                     return ToolResult(false, "STALE_SCREEN: ${outcome.mode}. Verify the current target and prior effects before continuing.")
                 }
-                if (outcome.mode == "stale_send_target") {
-                    app.vscreenPool.updateSkydiveSlotProgress(slotId, "发送目标已变化", status = "idle")
-                    return ToolResult(false, "STALE_SCREEN: no input sent. Recheck the current send control and draft.")
+                if (outcome.mode == "stale_send_target" || outcome.mode == "send_pending") {
+                    return sendStopped(outcome.mode == "send_pending")
                 }
-                if (outcome.mode == "repeat_pending" || outcome.mode == "send_pending") {
+                if (outcome.mode == "repeat_pending") {
                     app.vscreenPool.updateSkydiveSlotProgress(slotId, "等待先前操作结果", status = "idle")
                     return ToolResult(false, "NO_PROGRESS: no new input sent. Read the screen and verify the " +
                         "previous action. Do not repeat it; use a different route only after verification.", delayedTap = true)
@@ -1292,7 +1504,7 @@ class SkydiveVirtualCore(
                         wait = { awaitControlFrame(vd, it) },
                     )
                     if (!markerSurface()) return expiredScreen()
-                    grid ?: return movingMarker(displayId)
+                    grid ?: return movingMarker(vd)
                 } else null
                 val reply = buildActionReply(
                     vd = vd,
@@ -1321,7 +1533,7 @@ class SkydiveVirtualCore(
                     if (bound == null || bound.pkg != livePkg || bound.windowSig != liveWindow ||
                         bound.width != vd.inputWidth || bound.height != vd.inputHeight ||
                         !markerReceiptCurrent(settledGrid, bound.lumaGrid, vd.chatFrame().grid))
-                        return movingMarker(displayId)
+                        return movingMarker(vd)
                 }
                 reply
             }
@@ -1336,8 +1548,10 @@ class SkydiveVirtualCore(
                 val expectedPkg = args.str("expected_pkg")
                 val zoomId = args.str("zoom_id")
                 val zoomMapping = if (zoomId.isNotEmpty()) {
-                    zoomsById[zoomId]
-                        ?: return ToolResult(false, "zoom_id='$zoomId' 已过期或不存在，请先对最新画面调用 zoom。")
+                    if (elemId != null) return ToolResult(false, "Use zoom coordinates or element, not both.")
+                    zoomsById[zoomId]?.takeIf {
+                        it.displayId == displayId && currentCrop(vd, it.sourceStateId)
+                    } ?: return ToolResult(false, "zoom_id='$zoomId' 已过期或不存在，请先对最新画面调用 zoom。")
                 } else null
                 if (expectedStateId.isNotEmpty() || expectedPkg.isNotEmpty() || zoomMapping != null || elemId != null) {
                     checkFreshnessAbort(
@@ -1363,7 +1577,9 @@ class SkydiveVirtualCore(
                 val rawFocusCoords = if (zoomMapping != null) {
                     val zx = args.intOrNull("zx") ?: args.intOrNull("nx") ?: args.intOrNull("x")
                     val zy = args.intOrNull("zy") ?: args.intOrNull("ny") ?: args.intOrNull("y")
-                    if (zx != null && zy != null) NocaVisualGrounder.mapZoomNormToScreenNorm(zoomMapping, zx, zy) else null
+                    if (zx == null || zy == null || zx !in 0..1000 || zy !in 0..1000)
+                        return ToolResult(false, "type_text requires valid zoom coordinates.")
+                    NocaVisualGrounder.mapZoomNormToScreenNorm(zoomMapping, zx, zy)
                 } else {
                     val rx = args.intOrNull("nx") ?: args.intOrNull("x")
                     val ry = args.intOrNull("ny") ?: args.intOrNull("y")
@@ -1376,22 +1592,24 @@ class SkydiveVirtualCore(
                 if (targetItem?.isPassword == true) return ToolResult(false, "type_text: protected editor")
                 val focusX = targetItem?.nx ?: rawNx
                 val focusY = targetItem?.ny ?: rawNy
+                fun editorCurrent() = canAct() && (zoomMapping == null ||
+                    zoomMapping.sourcePkg == vd.topPackage().trim() && zoomMapping.sourceWindowSig == quickWindowSig(displayId))
                 var resolvedEditor: UiItem? = null
                 if (targetItem?.focused != true && focusX != null && focusY != null) {
                     val focusResult = performVerifiedTap(vd, focusX, focusY, label = "聚焦输入框",
-                        boundTarget = targetItem, focusOnly = true, canAct = ::canAct)
+                        boundTarget = targetItem, focusOnly = true, zoom = zoomMapping, canAct = ::canAct)
                     if (!focusResult.changed && focusResult.mode != "no_ui_change") {
                         return ToolResult(false, "type_text: "+ focusResult.mode)
                     }
                 }
                 if (focusX != null && focusY != null) {
-                    val focusedOrDirect = ensureTargetEditorFocused(vd, targetItem, focusX, focusY, ::canAct)
+                    val focusedOrDirect = ensureTargetEditorFocused(vd, targetItem, focusX, focusY, ::editorCurrent, allowNudge = zoomMapping == null)
                     if (focusedOrDirect == null || focusedOrDirect.isPassword) {
                         return ToolResult(false, "type_text: focused editor could not be matched to target")
                     }
                     resolvedEditor = focusedOrDirect
                 }
-                if (!canAct()) return ToolResult(false, "type_text: screen unavailable")
+                if (!editorCurrent()) return ToolResult(false, "type_text: screen unavailable")
 
                 val (beforeHash, beforeGrid) = vd.captureLumaBaseline()
                 val beforeWin = quickWindowSig(displayId)
@@ -1403,18 +1621,19 @@ class SkydiveVirtualCore(
 
                 val targetEditorQuery = resolvedEditor?.resId?.takeIf { it.isNotBlank() }
                     ?: targetItem?.takeIf { it.editable }?.resId?.takeIf { it.isNotBlank() }
-                val targetSnap = if (focusX != null && focusY != null) readScreenTree(vd, recordState = false) else null
-                val targetPxX = if (focusX != null && targetSnap != null) {
-                    ((focusX.coerceIn(0, 999) / 999.0) * (targetSnap.width - 1).coerceAtLeast(1)).roundToInt()
-                } else null
-                val targetPxY = if (focusY != null && targetSnap != null) {
-                    ((focusY.coerceIn(0, 999) / 999.0) * (targetSnap.height - 1).coerceAtLeast(1)).roundToInt()
-                } else null
+                // Geometry is available without another full accessibility walk.
+                // performVerifiedText still reads the live editor under the input lock.
+                val targetPxX = focusX?.let { ((it / 999.0) * (vd.inputWidth - 1).coerceAtLeast(1)).roundToInt() }
+                val targetPxY = focusY?.let { ((it / 999.0) * (vd.inputHeight - 1).coerceAtLeast(1)).roundToInt() }
+                val edit = if (!submit && zoomMapping == null && beforeWin.isNotBlank() &&
+                    expectSpec?.regionChanged == null && preflight != null
+                ) SkydiveReceipt.edit(preflight, resolvedEditor ?: targetItem, text, clear) else null
+                val sequenceBeforeWrite = vd.frameSequence.value
                 val write = performVerifiedText(
                     vd = vd,
                     text = text,
                     clear = clear,
-                    canAct = ::canAct,
+                    canAct = ::editorCurrent,
                     targetEditorQuery = targetEditorQuery,
                     targetPxX = targetPxX,
                     targetPxY = targetPxY,
@@ -1428,28 +1647,41 @@ class SkydiveVirtualCore(
                 var messageUpdate: SkydiveFeedback.Update? = null
                 var submitAlreadySettled = false
                 var submitElapsedMs = 0L
-                if (submit && typedOk && canAct() && beforeWin == quickWindowSig(displayId)) {
+                if (submit && typedOk && editorCurrent() && beforeWin == quickWindowSig(displayId)) {
                     val (subHash, subGrid) = vd.captureLumaBaseline()
                     val subWin = quickWindowSig(displayId)
                     val subEpoch = vd.frameEpoch
-                    val subScreen = readScreenTree(vd, recordState = false)
+                    val subScreen = readScreenTree(vd, recordState = false, refreshNodes = true)
                     val send = subScreen.items.any(SkydiveFeedback::sendControl)
-                    if (!SkydiveFeedback.sameSurface(canAct(), subEpoch, vd.frameEpoch, subWin, quickWindowSig(displayId)) ||
+                    if (!SkydiveFeedback.sameSurface(editorCurrent(), subEpoch, vd.frameEpoch, subWin, quickWindowSig(displayId)) ||
                         subScreen.pkg != vd.topPackage().trim()) return expiredScreen()
-                    val start = SystemClock.uptimeMillis()
-                    val ime = tryImeEnterViaAccessibility(displayId)
-                    if (ime != CliSingleInput.UNSUPPORTED) {
-                        submitNote = if (ime == CliSingleInput.ACCEPTED) "ime_enter" else "ime_pending"
-                    } else {
-                        if (!canAct()) return expiredScreen()
-                        vd.injectKey(KeyEvent.KEYCODE_ENTER)
-                        submitNote = "key_enter"
-                    }
                     if (send) {
-                        messageUpdate = observeSend(vd, subScreen, subWin, subEpoch, start, ::canAct)
-                        submitElapsedMs = SystemClock.uptimeMillis() - start
+                        // A multiline composer can interpret ENTER as a newline. Use the
+                        // exact visible action once, and never fall back after a refusal.
+                        val actual = SkydiveFeedback.draft(subScreen.items)
+                        val expected = text.trim().replace('\n', ' ')
+                        val prior = resolvedEditor ?: targetItem
+                        if (actual == null || expected.isEmpty() ||
+                            (if (clear) actual != expected else prior == null ||
+                                actual != (prior.label + text).trim().replace('\n', ' '))) {
+                            restoreDisplay0FocusAfterSkydiveOp(displayId)
+                            return sendStopped(false)
+                        }
+                        val sent = sendFrom(subScreen, subWin, subScreen.items)
+                        restoreDisplay0FocusAfterSkydiveOp(displayId)
+                        messageUpdate = sent.messageUpdate ?: return sendStopped(sent.mode == "send_pending")
+                        submitNote = sent.mode
+                        submitElapsedMs = sent.elapsedMs
                         submitAlreadySettled = true
                     } else {
+                        val ime = tryImeEnterViaAccessibility(displayId)
+                        if (ime != CliSingleInput.UNSUPPORTED) {
+                            submitNote = if (ime == CliSingleInput.ACCEPTED) "ime_enter" else "ime_pending"
+                        } else {
+                            if (!editorCurrent()) return expiredScreen()
+                            vd.injectKey(KeyEvent.KEYCODE_ENTER)
+                            submitNote = "key_enter"
+                        }
                         val subSettle = vd.skydiveSettle(
                             beforeHash = subHash,
                             beforeGrid = subGrid,
@@ -1465,8 +1697,8 @@ class SkydiveVirtualCore(
                             val liveRead = readScreenTree(vd)
                             val submitBtn = findAutoSubmitButton(liveRead.items, targetItem)
                             if (submitBtn != null && SkydiveActionPolicy.allowsReplay(submitBtn.label, false, false) &&
-                                beforeWin == quickWindowSig(displayId) && canAct()) {
-                                val btnOut = performVerifiedTap(vd, submitBtn.nx, submitBtn.ny, label = submitBtn.label, canAct = ::canAct)
+                                beforeWin == quickWindowSig(displayId) && editorCurrent()) {
+                                val btnOut = performVerifiedTap(vd, submitBtn.nx, submitBtn.ny, label = submitBtn.label, canAct = ::editorCurrent)
                                 submitNote = "auto_btn(${submitBtn.label})"
                                 submitAlreadySettled = btnOut.changed
                                 submitElapsedMs += btnOut.elapsedMs
@@ -1483,10 +1715,17 @@ class SkydiveVirtualCore(
                         beforeHash = beforeHash,
                         beforeGrid = beforeGrid,
                         beforeWindowSig = beforeWin,
-                        minWaitMs = 30L,
+                        minWaitMs = if (typedOk && edit != null) 16L else 30L,
                         quietWindowMs = 55L,
                         maxWaitMs = if (submit) 460L else 280L,
                         windowSigProvider = { quickWindowSig(displayId) },
+                        sequenceBeforeDispatch = sequenceBeforeWrite,
+                        expectedTransition = if (!typedOk || edit == null || write.mode == "already_present") null else ({
+                            fun current() = editorCurrent() && vd.aliveCached && !vd.isSecureProtected &&
+                                beforeWin == quickWindowSig(displayId)
+                            current() && edit.observed(readScreenTree(vd, recordState = false, refreshNodes = true)) &&
+                                current()
+                        }),
                     )
                 }
                 restoreDisplay0FocusAfterSkydiveOp(displayId)
@@ -1521,12 +1760,12 @@ class SkydiveVirtualCore(
                     "right" -> arrayOf((500 - span / 2).coerceAtLeast(180), 500, (500 + span / 2).coerceAtMost(820), 500)
                     else -> return ToolResult(false, "scroll direction must be down|up|left|right (got '$dir').")
                 }
-                val durMs = SolAntiFlingSwipe.computeDurationMs(x1, y1, x2, y2, if (amount == "large") 340L else 260L)
+                val durMs = SolAntiFlingSwipe.scrollDurationMs(span)
                 val (_, beforeGrid) = vd.captureLumaBaseline()
-                SkydiveVirtualHud.emitSwipe(displayId, x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), durMs, "滚动 $dir")
+                SkydiveVirtualHud.emitSwipe(displayId, x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), durMs + SolAntiFlingSwipe.SCROLL_TAIL_MS, "滚动 $dir")
                 vd.boostPreview(2_400L)
                 app.vscreenPool.updateSkydiveSlotProgress(slotId, "Skydive 滚动 ($dir)", status = "running")
-                val settle = performVerifiedSwipe(vd, x1, y1, x2, y2, durMs, canAct = ::canAct)
+                val settle = performVerifiedSwipe(vd, x1, y1, x2, y2, durMs, standardScroll = true, canAct = ::canAct)
                 app.vscreenPool.updateSkydiveSlotProgress(slotId, if (settle.changed) "已滚动 ($dir)" else "页面未滚动", status = "idle")
                 restoreDisplay0FocusAfterSkydiveOp(displayId)
                 buildActionReply(
@@ -1636,11 +1875,20 @@ class SkydiveVirtualCore(
                 vd.boostPreview(2_200L)
                 val pressEpoch = vd.frameEpoch
                 val chat = if (keyName in setOf("send", "enter", "return")) {
-                    readScreenTree(vd, recordState = false).takeIf { keyName == "send" || it.items.any(SkydiveFeedback::sendControl) }
+                    readScreenTree(vd, recordState = false, refreshNodes = true).takeIf { keyName == "send" || it.items.any(SkydiveFeedback::sendControl) }
                 } else null
                 if (!SkydiveFeedback.sameSurface(canAct(), pressEpoch, vd.frameEpoch, beforeWin, quickWindowSig(displayId)) ||
                     chat != null && chat.pkg != vd.topPackage().trim()) return expiredScreen()
                 val pressStart = SystemClock.uptimeMillis()
+                val chatKey = chat?.let { SkydiveTapProgress.sendKey(it, beforeWin) }
+                if (chatKey != null && progress.blocksSend(chatKey, pressStart)) return sendStopped(true)
+                if (keyName == "send" && chat != null && chat.items.any(SkydiveFeedback::sendControl)) {
+                    val sent = sendFrom(chat, beforeWin, lastItemsByDisplay[displayId].orEmpty())
+                    restoreDisplay0FocusAfterSkydiveOp(displayId)
+                    val update = sent.messageUpdate ?: return sendStopped(sent.mode == "send_pending")
+                    return buildActionReply(vd, "Pressed send via verified control", update == SkydiveFeedback.Update.VISIBLE,
+                        attachPostScreen, true, allowImage, beforeGrid, expectSpec, messageUpdate = update)
+                }
                 val ok = when (keyName) {
                     "clear" -> vd.clearFocusedText()
                     "search", "send", "go", "done" -> {
@@ -1676,8 +1924,10 @@ class SkydiveVirtualCore(
                 if (keyName == "home" && !ok) {
                     return ToolResult(false, "HOME_UNVERIFIED: virtual home was not verified on this display. Do not retry blindly.")
                 }
-                if (chat != null) {
+                if (chat != null && chatKey != null) {
+                    progress.dispatched(chatKey, pressStart)
                     val update = observeSend(vd, chat, beforeWin, pressEpoch, pressStart, ::canAct)
+                    progress.observed(update)
                     return buildActionReply(vd, "Pressed $keyName (ok=$ok)", update == SkydiveFeedback.Update.VISIBLE,
                         attachPostScreen, true, allowImage, beforeGrid, expectSpec, messageUpdate = update)
                 }
@@ -1739,10 +1989,13 @@ class SkydiveVirtualCore(
                     matched = r.settled
                 } else {
                     val targetPkg = if (wantApp.isNotEmpty()) resolveAppPackage(wantApp)?.first ?: wantApp else ""
+                    var frameProbeAt = start
+                    var refresh = false
                     while (SystemClock.uptimeMillis() - start < timeoutMs && vd.aliveCached) {
-                        if (!canAct()) return expiredScreen()
+                        if (!canAct() || vd.isSecureProtected) return expiredScreen()
                         val readAt = SystemClock.uptimeMillis()
-                        val read = readScreenTree(vd, recordState = false)
+                        val seen = vd.frameSequence.value
+                        val read = readScreenTree(vd, recordState = false, refreshNodes = refresh)
                         val hasText = wantText.isEmpty() || read.items.any {
                             it.label.contains(wantText, ignoreCase = true) || it.hint.contains(wantText, ignoreCase = true)
                         }
@@ -1756,17 +2009,16 @@ class SkydiveVirtualCore(
                         }
                         val remaining = timeoutMs - (SystemClock.uptimeMillis() - start)
                         if (remaining <= 0L) break
-                        // A notification is only a wakeup, never evidence of a match.
-                        // Bound the scan rate on animation-heavy screens; a missing event
-                        // or a device with only shell access still gets the timer fallback.
-                        withTimeoutOrNull(minOf(120L, remaining)) {
-                            SolOsAccessibilityService.uiEvents.first { event ->
-                                SkydiveFeedback.wakeForEvent(displayId, targetPkg, readAt,
-                                    event.displayId, event.pkg, event.timestampMs)
-                            }
-                            val rest = 20L - (SystemClock.uptimeMillis() - readAt)
-                            if (rest > 0L) delay(rest)
+                        // One extra frame-driven probe per fallback period. Continuous
+                        // video must not turn wait_for into 144 full tree walks per second.
+                        refresh = SkydiveFeedback.awaitContentHint(
+                            vd.frameSequence, seen, remaining, readAt >= frameProbeAt,
+                            SolOsAccessibilityService.uiEvents, elapsedMs = { SystemClock.uptimeMillis() - readAt },
+                        ) { event ->
+                            SkydiveFeedback.wakeForEvent(displayId, targetPkg, readAt,
+                                event.displayId, event.pkg, event.timestampMs)
                         }
+                        if (refresh) frameProbeAt = readAt + 120L
                     }
                 }
                 val elapsed = SystemClock.uptimeMillis() - start
@@ -1818,7 +2070,8 @@ class SkydiveVirtualCore(
                     }
                     if (p == maxScrolls) break
                     val (x1, y1, x2, y2) = if (dir == "up") arrayOf(500, 300, 500, 720) else arrayOf(500, 720, 500, 300)
-                    val s = performVerifiedSwipe(vd, x1, y1, x2, y2, 260L, canAct = ::canAct)
+                    val s = performVerifiedSwipe(vd, x1, y1, x2, y2, SolAntiFlingSwipe.scrollDurationMs(420),
+                        standardScroll = true, canAct = ::canAct)
                     if (!s.changed) break
                 }
                 ToolResult(
@@ -1860,6 +2113,7 @@ class SkydiveVirtualCore(
         tap: Boolean = false,
         fastNavigation: Boolean = false,
         receipt: SkydiveReceipt? = null,
+        focusTarget: UiItem? = null,
     ): SkydiveActionOutcome {
         val displayId = vd.displayId
         val window = quickWindowSig(displayId)
@@ -1873,8 +2127,11 @@ class SkydiveVirtualCore(
         var cells = 0
         for (tier in 0..2) {
             if (!stillHere()) return SkydiveActionOutcome(false, "stale_screen")
+            var sequenceBeforeDispatch: Long? = null
             val accepted = vd.withSkydiveInputFocus {
                 if (!stillHere()) return@withSkydiveInputFocus false
+                if (tier == 0 && (receipt != null || focusTarget != null))
+                    sequenceBeforeDispatch = vd.frameSequence.value
                 when (tier) {
                     0 -> primary()
                     1 -> secondary()
@@ -1884,13 +2141,21 @@ class SkydiveVirtualCore(
             if (!accepted && tier == 1) continue
             val quick = fastNavigation && accepted && before.items.isNotEmpty() && before.pkg.isNotEmpty()
             val probe = receipt?.takeIf { quick && tier == 0 && window.isNotBlank() }
+            val focus = focusTarget?.takeIf { accepted && tier == 0 && window.isNotBlank() }
+            val strict = probe != null || focus != null
             val result = vd.skydiveSettle(
-                hash, grid, window, minWaitMs = if (probe == null) 40L else 24L, quietWindowMs = if (quick) 38L else 60L, maxWaitMs = 240L,
+                hash, grid, window, minWaitMs = if (strict) 16L else 40L, quietWindowMs = if (quick) 38L else 60L, maxWaitMs = 240L,
                 windowSigProvider = { quickWindowSig(displayId) },
-                expectedTransition = if (probe == null) null else ({
-                    stillHere() && probe.observed(readScreenTree(vd, recordState = false, refreshNodes = true)) && stillHere()
+                sequenceBeforeDispatch = if (strict) sequenceBeforeDispatch else null,
+                expectedTransition = if (!strict) null else ({
+                    if (!stillHere()) false else {
+                        val after = readScreenTree(vd, recordState = false, refreshNodes = true)
+                        val observed = probe?.observed(after)
+                            ?: (focus != null && SkydiveReceipt.gainedFocus(before, after, focus))
+                        observed && stillHere()
+                    }
                 }),
-                controlsChanged = if (!quick || probe != null) null else ({
+                controlsChanged = if (!quick || strict) null else ({
                     if (!owns()) false else {
                         val after = readScreenTree(vd, recordState = false)
                         before.pkg == after.pkg && before.width == after.width && before.height == after.height &&
@@ -1930,6 +2195,39 @@ class SkydiveVirtualCore(
         return SkydiveActionOutcome(false, "no_ui_change", SystemClock.uptimeMillis() - start, cells)
     }
 
+    private fun dispatchVerifiedNode(
+        vd: SolVirtualDisplay, before: ScreenRead, window: String, target: UiItem,
+        px: Int, py: Int, draft: String?, canAct: () -> Boolean,
+    ): CliSingleInput {
+        val id = before.displayId
+        val epoch = vd.frameEpoch
+        fun current() = id > 0 && vd.displayId == id && vd.aliveCached && !vd.isSecureProtected &&
+            before.width == vd.inputWidth && before.height == vd.inputHeight &&
+            before.pkg.isNotBlank() && vd.topPackage().trim() == before.pkg && window.isNotBlank() &&
+            SkydiveFeedback.sameSurface(canAct(), epoch, vd.frameEpoch, window, quickWindowSig(id))
+        if (Build.VERSION.SDK_INT < 30 || !current()) return CliSingleInput.BLOCKED
+        val service = SolOsAccessibilityService.instance ?: return CliSingleInput.BLOCKED
+        val roots = runCatching { service.allAppRootsOnDisplay(id) }.getOrNull() ?: return CliSingleInput.BLOCKED
+        return try {
+            val root = roots.singleOrNull() ?: return CliSingleInput.BLOCKED
+            val result = if (draft == null) {
+                LiveControlProof.click(root, before.pkg, target.label, target.resId, null, px, py, ::current)
+            } else {
+                ChatSendProof.click(root, before.pkg, target.label, target.resId, draft, px, py, ::current)
+            }
+            when (result) {
+                true -> CliSingleInput.ACCEPTED
+                false -> CliSingleInput.UNCERTAIN
+                null -> CliSingleInput.BLOCKED
+            }
+        } finally {
+            if (Build.VERSION.SDK_INT < 33) {
+                @Suppress("DEPRECATION")
+                roots.forEach { runCatching { it.recycle() } }
+            }
+        }
+    }
+
     /** Follow one dispatch on the original conversation only. A cleared editor, a tap
      * ripple or an accepted IPC reply is not evidence of a new message. */
     private suspend fun observeSend(
@@ -1942,22 +2240,23 @@ class SkydiveVirtualCore(
         if (!current() || before.pkg.isBlank()) return SkydiveFeedback.Update.INTERRUPTED
         vd.requestImmediateFrame()
         var seq = vd.frameSequence.value
-        var sampled = false
+        var lastRefresh = -1L
+        var firstCheck = true
         val result = SkydiveFeedback.awaitMessage(
-            SkydiveFeedback.Message(before.items), start + 780L, SystemClock::uptimeMillis, ::current,
+            SkydiveFeedback.Message(before.items), maxOf(start, SystemClock.uptimeMillis()) + 1_500L, SystemClock::uptimeMillis, ::current,
             read = {
                 val next = vd.frameSequence.value
-                val refresh = sampled && next != seq
-                sampled = true
+                val now = SystemClock.uptimeMillis()
+                val refresh = lastRefresh < 0L || next != seq || now - lastRefresh >= 140L
+                if (refresh) lastRefresh = now
                 seq = next
                 readScreenTree(vd, recordState = false, refreshNodes = refresh).takeIf { it.pkg == before.pkg }?.items
             },
             wait = { ms ->
-                val pause = minOf(ms, 28L)
-                delay(pause)
-                if (ms > pause && vd.frameSequence.value == seq) {
-                    withTimeoutOrNull(ms - pause) { vd.frameSequence.first { it != seq } }
-                }
+                // The first bubble often appears within one refresh. Keep the
+                // slower scan rate for animations and delayed server receipts.
+                SkydiveFeedback.waitForPulse(vd.frameSequence, seq, ms, if (firstCheck) 8L else 28L)
+                firstCheck = false
             },
         )
         // The accessibility event can precede composition by a frame. Wake the preview
@@ -1991,6 +2290,8 @@ class SkydiveVirtualCore(
         focusOnly: Boolean = false,
         progress: SkydiveTapProgress.Session? = null,
         tapVisual: Long? = null,
+        composer: List<UiItem>? = null,
+        zoom: NocaVisualGrounder.ZoomMapping? = null,
         expectation: NocaStepExpectation.Spec? = null,
         canAct: () -> Boolean,
     ): SkydiveActionOutcome {
@@ -1999,7 +2300,9 @@ class SkydiveVirtualCore(
             return SkydiveActionOutcome(false, "unavailable")
         }
         val window = quickWindowSig(id)
-        val initial = readScreenTree(vd, recordState = false)
+        val pinnedItems = composer ?: lastItemsByDisplay[id].orEmpty()
+        val initial = readScreenTree(vd, recordState = false,
+            refreshNodes = boundTarget?.let(SkydiveFeedback::sendControl) == true || SkydiveFeedback.sendLabel(label))
         // Refresh only the observation, never the action or requested point.
         // Do not wait on a stable replacement button or retarget another editor.
         val before = if (boundTarget != null && SkydiveFeedback.sendControl(boundTarget) &&
@@ -2030,11 +2333,24 @@ class SkydiveVirtualCore(
         if (focusOnly && !SkydiveFeedback.canFocus(hits, boundTarget, nx, ny)) {
             return SkydiveActionOutcome(false, "protected_editor_target")
         }
-        if (!focusOnly && boundTarget != null && boundTarget.clickable && boundTarget.role != "ocr" &&
-            !SkydiveFeedback.sendControl(boundTarget) && !SkydiveFeedback.sameHit(boundTarget, hits)) {
+        val ambiguous = !focusOnly && boundTarget != null && boundTarget.clickable && boundTarget.role != "ocr" &&
+            !SkydiveFeedback.sendControl(boundTarget) && !SkydiveFeedback.sameHit(boundTarget, hits)
+        // A unique ordinary hit stays on the direct path. Only ambiguous
+        // hits need a second pass to establish native parentage.
+        val canCheckTree = !focusOnly && !longPress && clicks == 1 && zoom == null && textTap == null
+        val linked = if (ambiguous && canCheckTree) SkydiveFeedback.wrappedTarget(hits, boundTarget) else null
+        if (ambiguous && linked == null) {
             // This particular failure always precedes all input. A generic
             // stale_screen can also mean an uncertain outcome after dispatch.
             return SkydiveActionOutcome(false, "stale_screen_hit")
+        }
+        if (!focusOnly && boundTarget != null && boundTarget.clickable && !boundTarget.editable &&
+            boundTarget.role != "ocr" && boundTarget.visual == null && !SkydiveFeedback.sendControl(boundTarget) &&
+            pinnedItems.any { it === boundTarget }) {
+            val live = hits.singleOrNull { it.clickable && it.resId == boundTarget.resId &&
+                it.label == boundTarget.label && it.className == boundTarget.className }
+            if (live == null || !SkydiveFeedback.sameRow(boundTarget, pinnedItems, before.items, live.id))
+                return SkydiveActionOutcome(false, "stale_screen_hit")
         }
         if (textTap != null && (!textTap.matches(before, lastObsByDisplay[id]?.stateId, window, SystemClock.uptimeMillis()) ||
                 hits.singleOrNull { it.clickable }?.copy(id = textTap.item.id) != textTap.item)) {
@@ -2059,15 +2375,22 @@ class SkydiveVirtualCore(
         if (visual != null && (longPress || clicks != 1 || focusOnly || before.items.isNotEmpty())) {
             return SkydiveActionOutcome(false, "stale_screen")
         }
-        val repeatable = visual == null && textTap == null && hits.isNotEmpty() && !confirmed && sensitive.isEmpty() &&
+        val repeatable = zoom == null && visual == null && textTap == null && hits.isNotEmpty() && !confirmed && sensitive.isEmpty() &&
             SkydiveActionPolicy.allowsReplay(label, false, false, longPress, clicks) && hits.all {
                 SkydiveActionPolicy.allowsReplay(it.label.ifBlank { it.hint }, it.checkable, it.isPassword)
             }
         if (!canAct() || (window.isNotBlank() && quickWindowSig(id) != window)) return SkydiveActionOutcome(false, "stale_screen")
+        fun targetCurrent() = zoom == null || currentZoomTarget(vd, zoom, nx, ny, canAct)
         val sending = SkydiveFeedback.sendLabel(label) || boundTarget?.let(SkydiveFeedback::sendControl) == true ||
             hits.any(SkydiveFeedback::sendControl)
         if (sending) {
-            if (longPress || clicks != 1 || !SkydiveFeedback.liveSend(hits, boundTarget)) {
+            val direct = SkydiveFeedback.liveSend(hits, boundTarget)
+            val sender = if (!direct && canCheckTree) SkydiveFeedback.wrappedTarget(hits, boundTarget) else null
+            val draft = SkydiveFeedback.draft(before.items)
+            val pinned = SkydiveFeedback.sameDraft(pinnedItems, before.items)
+            if (longPress || clicks != 1 || focusOnly ||
+                (pinnedItems.any { it.editable } && !pinned) ||
+                (!direct && (sender == null || !SkydiveFeedback.sendControl(sender) || draft == null || !pinned))) {
                 return SkydiveActionOutcome(false, "stale_send_target")
             }
             val epoch = vd.frameEpoch
@@ -2080,8 +2403,12 @@ class SkydiveVirtualCore(
             if (progress != null && key != null && progress.blocksSend(key, start)) {
                 return SkydiveActionOutcome(false, "send_pending")
             }
+            vd.boostPreview(2_400L)
             val dispatch = vd.withSkydiveInputFocus {
-                if (!valid()) CliSingleInput.BLOCKED
+                if (!valid() || !targetCurrent()) CliSingleInput.BLOCKED
+                else if (!direct && sender != null && draft != null) {
+                    dispatchVerifiedNode(vd, before, window, sender, px, py, draft, ::valid)
+                }
                 else if (vd.supportsCliInput(app.bgHelper.currentShell(), CliSingleInput.TAP_ONCE)) {
                     vd.cliTapOnce(nx, ny, true, before.width, before.height, ::valid)
                 } else CliSingleInput.send(::valid) {
@@ -2089,7 +2416,7 @@ class SkydiveVirtualCore(
                     vd.performNodeAction("$px,$py", SolShellUiTree.ACTION_CLICK_AT_COORD) == 1
                 }
             }
-            if (dispatch == CliSingleInput.BLOCKED) return SkydiveActionOutcome(false, "stale_screen")
+            if (dispatch == CliSingleInput.BLOCKED) return SkydiveActionOutcome(false, "stale_send_target")
             if (key != null) progress?.dispatched(key, start)
             val update = observeSend(vd, before, window, epoch, start, canAct)
             progress?.observed(update)
@@ -2111,6 +2438,7 @@ class SkydiveVirtualCore(
             } finally { frame.recycle() }
         }
         var gridRejected = false
+        var zoomRejected = false
         if (visual != null) {
             // Grid validation runs just once at the final claim after viewport polling.
             if (visual !is SkydiveGridTargets.Cell && !matchesFrame(visual))
@@ -2132,13 +2460,21 @@ class SkydiveVirtualCore(
                         !SkydiveActionPolicy.sameScreen(before.pkg, window, vd.topPackage().trim(), quickWindowSig(id))
                     ) return accepted
                 }
+                if (!targetCurrent()) {
+                    zoomRejected = true
+                    return accepted
+                }
                 accepted = send() || accepted
             }
             return accepted
         }
-        return performVerifiedGesture(vd, canAct, before, repeatable,
+        var nodeDispatch: CliSingleInput? = null
+        return performVerifiedGesture(vd, canAct, before, repeatable && !ambiguous,
             primary = {
-                if (visual == null) series {
+                if (ambiguous && linked != null) {
+                    nodeDispatch = dispatchVerifiedNode(vd, before, window, linked, px, py, null, canAct)
+                    nodeDispatch == CliSingleInput.ACCEPTED
+                } else if (visual == null) series {
                     if (longPress) vd.injectLongPressNorm(nx, ny, longPressMs) else vd.injectTapNorm(nx, ny)
                 } else {
                     // A checkbox is a toggle. A lost reply must never trigger a second touch.
@@ -2167,16 +2503,21 @@ class SkydiveVirtualCore(
                 val command = SkydiveActionPolicy.shellTapCommand(id, before.width, before.height, px, py, if (longPress) longPressMs else 0L)
                 command != null && series { runCatching { app.bgHelper.runShellCommand(command)?.first == 0 }.getOrDefault(false) }
             },
-            names = listOf("precision", "a11y_leaf", "shell_tap"),
+            names = listOf(if (ambiguous) "verified_leaf" else "precision", "a11y_leaf", "shell_tap"),
             tap = true,
-            receipt = if (expectation != null && textTap != null && hits.any { it.clickable && it.enabled } &&
+            focusTarget = boundTarget?.takeIf { focusOnly && it.editable && !it.isPassword && it.resId.isNotBlank() },
+            receipt = if (expectation != null && (textTap != null || boundTarget?.clickable == true) &&
+                !confirmed && sensitive.isEmpty() && visual == null && zoom == null &&
+                hits.any { it.clickable && it.enabled } &&
                 SkydiveActionPolicy.allowsReplay(label, false, false, longPress, clicks) &&
                 hits.all { SkydiveActionPolicy.allowsReplay(it.label.ifBlank { it.hint }, it.checkable, it.isPassword) }
             ) SkydiveReceipt.prepare(before, expectation) else null,
             fastNavigation = !longPress && count == 1 && !confirmed && sensitive.isEmpty() &&
                 hits.none { it.editable || it.isPassword },
         ).let { result ->
-            if (gridRejected) SkydiveActionOutcome(false, "stale_screen_hit")
+            if (zoomRejected) SkydiveActionOutcome(false, "stale_screen")
+            else if (gridRejected || nodeDispatch == CliSingleInput.BLOCKED) SkydiveActionOutcome(false, "stale_screen_hit")
+            else if (nodeDispatch == CliSingleInput.UNCERTAIN) SkydiveActionOutcome(false, "tap_dispatched")
             else result.also { progress?.record(quietKey, it, SystemClock.uptimeMillis()) }
         }
     }
@@ -2187,6 +2528,7 @@ class SkydiveVirtualCore(
         baseDurationMs: Long = 280L,
         path: List<Pair<Int, Int>>? = null,
         holdMs: Long = 0L,
+        standardScroll: Boolean = false,
         canAct: () -> Boolean,
     ): SkydiveActionOutcome {
         if (vd.displayId <= 0 || !canAct() || !vd.aliveCached || vd.isSecureProtected) {
@@ -2197,6 +2539,12 @@ class SkydiveVirtualCore(
         return performVerifiedGesture(vd, canAct, before, allowReplay = holdMs == 0L && (x1 != x2 || y1 != y2),
             primary = {
                 if (path != null) vd.injectPathDragNorm(path, durationMs = baseDurationMs, holdMs = holdMs)
+                else if (standardScroll) vd.injectPathDragNorm(
+                    SolAntiFlingSwipe.buildDeceleratedPathNorm(x1, y1, x2, y2),
+                    durationMs = baseDurationMs,
+                    settleMs = SolAntiFlingSwipe.SCROLL_TAIL_MS,
+                    evenIntervals = true,
+                )
                 else SolAntiFlingSwipe.injectPrecisionSwipeNorm(vd, x1, y1, x2, y2, baseDurationMs)
             },
             secondary = { SolAntiFlingSwipe.injectPageFlingNorm(vd, x1, y1, x2, y2) },
@@ -2219,6 +2567,7 @@ class SkydiveVirtualCore(
         focusX: Int,
         focusY: Int,
         canAct: () -> Boolean,
+        allowNudge: Boolean,
     ): UiItem? {
         val displayId = vd.displayId
         fun findMatched(): Pair<UiItem?, UiItem?> {
@@ -2238,14 +2587,16 @@ class SkydiveVirtualCore(
             return null to if (otherFocused) null else direct
         }
 
-        // Brief settle poll after touch tap so virtual display focus propagation finishes.
-        for (waitMs in longArrayOf(0L, 65L, 110L)) {
-            if (waitMs > 0L) delay(waitMs)
+        val signals = SkydiveReadback.frames(vd.frameSequence)
+        fun verifiedField(): UiItem? = if (canAct() && vd.aliveCached && !vd.isSecureProtected)
+            findMatched().first else null
+        verifiedField()?.let { return it }
+        for (waitMs in longArrayOf(65L, 110L)) {
             if (!canAct()) return null
-            val (focused, _) = findMatched()
-            if (focused != null) return focused
+            signals.checkAfter(waitMs, ::verifiedField)?.let { return it }
         }
 
+        if (!allowNudge) return null
         // Escalate to direct Accessibility ACTION_FOCUS + ACTION_CLICK on the exact editable node.
         val snap = readScreenTree(vd, recordState = false)
         if (!canAct() || snap.items.none { SkydiveActionPolicy.matchesTargetEditor(it, targetItem, focusX, focusY) }) return null
@@ -2262,15 +2613,14 @@ class SkydiveVirtualCore(
         }
         if (nudged) {
             for (waitMs in longArrayOf(55L, 95L, 130L)) {
-                delay(waitMs)
                 if (!canAct()) return null
-                val (focused, _) = findMatched()
-                if (focused != null) return focused
+                signals.checkAfter(waitMs, ::verifiedField)?.let { return it }
             }
         }
         // On some Android 14–16 ROMs, a secondary VirtualDisplay keeps reporting `isFocused=false`
         // while Display 0 holds window focus, even though the target editable node is unambiguously
         // identified and accepts direct `ACTION_SET_TEXT` / `ACTION_PASTE`.
+        if (!canAct() || !vd.aliveCached || vd.isSecureProtected) return null
         val (focused, uniqueDirect) = findMatched()
         return focused ?: uniqueDirect
     }
@@ -2347,7 +2697,7 @@ class SkydiveVirtualCore(
             return vd.readFocusedInputText()
         }
         return vd.withSkydiveInputFocus {
-            SkydiveActionPolicy.verifyText(text, clear, ::read) { method, original, expected ->
+            SkydiveActionPolicy.verifyText(text, clear, ::read, SkydiveReadback.frames(vd.frameSequence)) { method, original, expected ->
                 when (method) {
                     SkydiveActionPolicy.Write.SET_TEXT ->
                         (access?.performTypeTextOnDisplay(
@@ -2410,7 +2760,9 @@ class SkydiveVirtualCore(
         }
     }
 
-    private fun movingMarker(displayId: Int): ToolResult {
+    private fun movingMarker(vd: SolVirtualDisplay): ToolResult {
+        val displayId = vd.displayId
+        vd.observationFrames.clear()
         screenGuard.invalidate(displayId)
         lastObsByDisplay.remove(displayId)
         lastItemsByDisplay.remove(displayId)
@@ -2434,7 +2786,7 @@ class SkydiveVirtualCore(
         launch: LaunchGeometry? = null,
         batchTap: BatchTap? = null,
     ): ToolResult {
-        val refreshWindow = launch != null
+        val refreshWindow = launch != null || messageUpdate != null
         if (messageUpdate == SkydiveFeedback.Update.INTERRUPTED) {
             return ToolResult(false, "Send interrupted by a screen change. Verify the original conversation without resending.")
         }
@@ -2517,9 +2869,10 @@ class SkydiveVirtualCore(
                 val deadline = SystemClock.uptimeMillis() + 430L
                 val initialPkg = fresh.pkg
                 while (SystemClock.uptimeMillis() < deadline) {
+                    val seq = vd.frameSequence.value
                     val grid = vd.captureLumaBaseline().second ?: break
                     if (SkydiveFrameGrid.gridDiff(beforeGrid, grid) != 0) break
-                    delay(24)
+                    SkydiveFeedback.waitForPulse(vd.frameSequence, seq, 24L)
                     if (!vd.aliveCached || vd.isSecureProtected) return expiredScreen()
                 }
                 fresh = readScreenTree(vd, refreshNodes = true)
@@ -2532,14 +2885,16 @@ class SkydiveVirtualCore(
             if (canvasInput && fresh.items.isEmpty() && visible.items.none { it.visual != null }) {
                 val prior = lastObsByDisplay[vd.displayId]?.takeIf { it.stateId == fresh.stateId }
                 val before = prior?.lumaGrid
+                var seen = vd.frameSequence.value
                 var now = vd.captureLumaBaseline().second
                 // A press animation can change one tile before the scene is replaced.
                 // Sample the next frames, never feed the outgoing labels to a second tap.
                 val until=SystemClock.uptimeMillis()+235L
                 while(before!=null && now!=null && SkydiveFrameGrid.gridDiff(before,now)<4 &&
                     SystemClock.uptimeMillis()<until && visible.items.any { it.role=="ocr" && it.clickable }) {
-                    delay(30)
+                    SkydiveFeedback.waitForPulse(vd.frameSequence, seen, 30L)
                     if (!vd.aliveCached || vd.isSecureProtected) return expiredScreen()
+                    seen = vd.frameSequence.value
                     now=vd.captureLumaBaseline().second
                 }
                 if (before != null && now != null && SkydiveFrameGrid.gridDiff(before, now) >= 4) {
@@ -2556,6 +2911,7 @@ class SkydiveVirtualCore(
                 // A centred logo alone earns a short probe, explicit progress can
                 // extend it. Never extend the overall deadline on each new frame.
                 val started = SystemClock.uptimeMillis()
+                var seen = vd.frameSequence.value
                 var baseline = vd.captureLumaBaseline().second
                 var lastReadAt = started
                 var loading = SkydiveFeedback.loadingCanvas(visible.items)
@@ -2564,8 +2920,9 @@ class SkydiveVirtualCore(
                         visible.items.all { it.nx in 220..780 && it.ny in 240..760 }))) {
                     val elapsed = SystemClock.uptimeMillis() - started
                     if (elapsed >= (if (observedLoading) 7500L else 1450L)) break
-                    delay(45L)
+                    SkydiveFeedback.waitForPulse(vd.frameSequence, seen, 45L, 16L)
                     if (!vd.aliveCached || vd.isSecureProtected) return expiredScreen()
+                    seen = vd.frameSequence.value
                     val current = vd.captureLumaBaseline().second
                     val now = SystemClock.uptimeMillis()
                     val changedPage = baseline != null && current != null &&
@@ -2582,7 +2939,7 @@ class SkydiveVirtualCore(
                     lastReadAt = SystemClock.uptimeMillis()
                 }
             }
-            if (refreshWindow && fresh.items.any { it.clickable || it.editable }) {
+            if (launch != null && fresh.items.any { it.clickable || it.editable }) {
                 val until = SystemClock.uptimeMillis() + 410L
                 val launchWindow = quickWindowSig(vd.displayId)
                 val original = fresh.pkg
@@ -2737,6 +3094,7 @@ class SkydiveVirtualCore(
         vd: SolVirtualDisplay,
         args: JsonObject,
         allowImage: Boolean,
+        canShare: () -> Boolean,
     ): ToolResult {
         val displayId = vd.displayId
         val reqStateId = args.str("state_id")
@@ -2782,28 +3140,38 @@ class SkydiveVirtualCore(
         val spanW = nr - nl
         val spanH = nb - nt
 
-        // Prefer retained bitmap for this exact observation (0ms, zero new capture); lazily capture once if not retained yet.
-        val sourceBmp = getRetainedBitmapCopy(displayId, targetObs.stateId)
-            ?: (vd.latestFullBitmapCopy() ?: vd.latestPreviewBitmapCopy())?.also { fresh ->
-                retainFullBitmap(displayId, targetObs.stateId, fresh)
-            }
-            ?: return ToolResult(false, "当前虚拟屏 #$displayId 尚未产生可读画面帧，无法放大。")
-
+        fun valid() = canShare() && currentCrop(vd, targetObs.stateId) &&
+            targetObs.pkg.isNotBlank() && vd.topPackage().trim() == targetObs.pkg &&
+            targetObs.windowSig == quickWindowSig(displayId)
+        fun stale() = ToolResult(false, "STALE_SCREEN: zoom source changed. Read the screen again.")
+        if (!valid()) return stale()
+        // Crop while the original is pinned. Never clone a full screen just to
+        // extract one small region or let OCR recycle the retained original.
+        fun crop(): Bitmap? = vd.observationFrames.copy(targetObs.stateId, vd.frameEpoch, vd.lastPixelHash) { src ->
+            val l = (nl * src.width / 1000.0).roundToInt().coerceIn(0, (src.width - 2).coerceAtLeast(0))
+            val t = (nt * src.height / 1000.0).roundToInt().coerceIn(0, (src.height - 2).coerceAtLeast(0))
+            val r = (nr * src.width / 1000.0).roundToInt().coerceIn(l + 1, src.width)
+            val b = (nb * src.height / 1000.0).roundToInt().coerceIn(t + 1, src.height)
+            val region = Bitmap.createBitmap(src, l, t, r - l, b - t)
+            if (region === src) src.copy(Bitmap.Config.ARGB_8888, false) else region
+        }
         var cropped: Bitmap? = null
         var upscaled: Bitmap? = null
         return try {
-            val srcW = sourceBmp.width.coerceAtLeast(1)
-            val srcH = sourceBmp.height.coerceAtLeast(1)
-            val cropL = ((nl / 1000.0) * srcW).roundToInt().coerceIn(0, (srcW - 2).coerceAtLeast(0))
-            val cropT = ((nt / 1000.0) * srcH).roundToInt().coerceIn(0, (srcH - 2).coerceAtLeast(0))
-            val cropR = ((nr / 1000.0) * srcW).roundToInt().coerceIn(cropL + 1, srcW)
-            val cropB = ((nb / 1000.0) * srcH).roundToInt().coerceIn(cropT + 1, srcH)
-            val cropW = (cropR - cropL).coerceAtLeast(1)
-            val cropH = (cropB - cropT).coerceAtLeast(1)
+            cropped = crop() ?: run {
+                val epoch = if (vd.directGpuActive.value && !vd.supportsDirectGpuSurface()) 0L else vd.frameEpoch
+                val full = vd.latestFullBitmapCopy()
+                val raw = full ?: vd.latestPreviewBitmapCopy() ?: return stale()
+                if (!vd.observationFrames.retain(targetObs.stateId, vd.frameEpoch, vd.lastPixelHash, raw,
+                        if (full != null) epoch else 0L)) raw.recycle()
+                crop() ?: return stale()
+            }
+            if (!currentCrop(vd, targetObs.stateId)) return stale()
+            val cropW = cropped.width
+            val cropH = cropped.height
             val reqOutW = args.intOrNull("output_width") ?: NocaVisualGrounder.DEFAULT_OUTPUT_WIDTH
             val (outW, outH) = NocaVisualGrounder.computeOutputDimensions(cropW, cropH, reqOutW)
 
-            cropped = Bitmap.createBitmap(sourceBmp, cropL, cropT, cropW, cropH)
             upscaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
                 .let { if (it.isMutable) it else it.copy(Bitmap.Config.ARGB_8888, true).also { _ -> it.recycle() } }
 
@@ -2825,7 +3193,6 @@ class SkydiveVirtualCore(
                 outputHeightPx = outH,
                 createdAtMs = SystemClock.uptimeMillis(),
             )
-            registerZoomMapping(mapping)
 
             // Focused high-recall OCR on the upscaled region: unlocks magnifying-glass reading even for pure-text LLMs!
             val ocrBoxes = runCatching {
@@ -2875,11 +3242,8 @@ class SkydiveVirtualCore(
                 Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
             } else null
 
-            val staleNote = if (targetObs.stateId != currentObs.stateId) {
-                " [NOTE: retained state=${targetObs.stateId}, latest live state=${currentObs.stateId}]"
-            } else ""
             val body = buildString {
-                appendLine("Zoomed screen=$slotId (#$displayId) zoom_id=$zoomId source_state=${targetObs.stateId} pkg=${targetObs.pkg}$staleNote")
+                appendLine("Zoomed screen=$slotId (#$displayId) zoom_id=$zoomId source_state=${targetObs.stateId} pkg=${targetObs.pkg}")
                 appendLine("region=($nl,$nt..$nr,$nb) span=(${spanW}x${spanH}) out=${outW}x${outH} | Use tap(zoom_id=\"$zoomId\", nx=0..1000, ny=0..1000) OR full_nx = $nl + zoom_nx*$spanW/1000, full_ny = $nt + zoom_ny*$spanH/1000")
                 if (SkydiveFeedback.noNativeItems(lastItemsByDisplay[displayId].orEmpty())) {
                     appendLine("On this canvas include frame_code from the zoom image when using coordinates. If missing, read the screen again.")
@@ -2898,31 +3262,50 @@ class SkydiveVirtualCore(
                     appendLine("Zoom OCR: 0 text hits in region (inspect visual grid 250/500/750 on attached image).")
                 }
             }
+            // OCR may suspend across a new window, revoked ticket or protected screen.
+            if (!valid()) return stale()
+            registerZoomMapping(mapping)
             ToolResult(ok = true, text = body, imageBase64Jpeg = jpeg)
         } catch (t: Throwable) {
             ToolResult(false, "局部放大失败: ${t.message ?: t.javaClass.simpleName}")
         } finally {
             if (upscaled != null && upscaled !== cropped && !upscaled.isRecycled) upscaled.recycle()
             if (cropped != null && !cropped.isRecycled) cropped.recycle()
-            if (!sourceBmp.isRecycled) sourceBmp.recycle()
         }
     }
 
-    private fun retainFullBitmap(displayId: Int, stateId: String, src: Bitmap) {
-        if (stateId.isBlank() || src.isRecycled) return
-        val copy = runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return
-        synchronized(retainedBitmapLock) {
-            val prev = retainedBitmapByDisplay.put(displayId, stateId to copy)
-            if (prev != null && prev.second !== copy && !prev.second.isRecycled) {
-                runCatching { prev.second.recycle() }
+    private fun currentZoomTarget(
+        vd: SolVirtualDisplay, zoom: NocaVisualGrounder.ZoomMapping, nx: Int, ny: Int, canAct: () -> Boolean,
+    ): Boolean {
+        val epoch = vd.frameEpoch
+        val width = vd.inputWidth
+        val height = vd.inputHeight
+        fun valid() = canAct() && !vd.isSecureProtected && vd.displayId == zoom.displayId &&
+            currentCrop(vd, zoom.sourceStateId) && zoom.sourcePkg == vd.topPackage().trim() &&
+            zoom.sourceWindowSig == quickWindowSig(vd.displayId) && vd.frameEpoch == epoch
+        fun patch(image: Bitmap): IntArray? {
+            if (image.isRecycled || image.width != width || image.height != height) return null
+            val side = minOf(width, height, 81)
+            val x = ((nx / 999.0) * (width - 1)).roundToInt()
+            val y = ((ny / 999.0) * (height - 1)).roundToInt()
+            return IntArray(side * side).also {
+                image.getPixels(it, 0, side, (x - side / 2).coerceIn(0, width - side),
+                    (y - side / 2).coerceIn(0, height - side), side, side)
             }
         }
+        return vd.observationFrames.sameTarget(zoom.sourceStateId, epoch, vd.lastPixelHash, ::valid, ::patch) {
+            if (vd.directGpuActive.value && !vd.supportsDirectGpuSurface()) vd.withFullFrameSnapshot(::patch)
+            else vd.withTimedFrameSnapshot { bitmap, frame, _ -> if (frame == epoch) patch(bitmap) else null }
+        }
     }
 
-    private fun getRetainedBitmapCopy(displayId: Int, stateId: String): Bitmap? = synchronized(retainedBitmapLock) {
-        val entry = retainedBitmapByDisplay[displayId] ?: return@synchronized null
-        if (entry.first != stateId || entry.second.isRecycled) return@synchronized null
-        runCatching { entry.second.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+    private fun currentCrop(vd: SolVirtualDisplay, state: String): Boolean {
+        val obs = lastObsByDisplay[vd.displayId] ?: return false
+        return obs.stateId == state && obs.width == vd.inputWidth && obs.height == vd.inputHeight &&
+            vd.aliveCached && vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE &&
+            vd.observationFrames.matches(state, vd.frameEpoch, vd.lastPixelHash) &&
+            lastItemsByDisplay[vd.displayId].orEmpty().none { it.isPassword } &&
+            SolOsAccessibilityService.recentPasswordRectsNorm(vd.displayId).isEmpty()
     }
 
     private fun registerZoomMapping(mapping: NocaVisualGrounder.ZoomMapping) {
@@ -2957,6 +3340,7 @@ class SkydiveVirtualCore(
             capturedAtMs = SystemClock.uptimeMillis(),
         )
         screenGuard.invalidate(displayId)
+        vd.observationFrames.bind(stateId, vd.frameEpoch, vd.lastPixelHash)
         lastObsByDisplay[displayId] = obs
         obsByStateId[stateId] = obs
         if (obsByStateId.size > MAX_RETAINED_OBSERVATIONS) {
@@ -3081,12 +3465,14 @@ class SkydiveVirtualCore(
 
     internal fun readScreenTree(
         vd: SolVirtualDisplay, recordState: Boolean = true, refreshNodes: Boolean = false,
+        sequenceRead: Boolean = false, needStructure: Boolean = !sequenceRead || recordState,
     ): ScreenRead {
         val displayId = vd.displayId
         val w = vd.inputWidth.coerceAtLeast(1)
         val h = vd.inputHeight.coerceAtLeast(1)
         val pkgFromVd = vd.topPackage().trim()
         val rawItems = ArrayList<UiItem>(80)
+        var traversalLimited = false
         var detectedPkg = pkgFromVd
         var translatedRoot = false
         var hasWebView = false
@@ -3109,11 +3495,15 @@ class SkydiveVirtualCore(
                 ) continue
                 // Refresh only the application window on the controlled display.
                 // A new frame can arrive before Android invalidates its cached descendants.
+                var refreshEach = sequenceRead
                 val root = runCatching {
                     val first = win.root ?: return@runCatching null
                     if (refreshNodes && win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && a11y.clearCachedSubtree(first)
-                    ) win.root else first
+                    ) {
+                        refreshEach = false
+                        win.root
+                    } else first
                 }.getOrNull() ?: continue
                 if (detectedPkg.isBlank()) {
                     detectedPkg = root.packageName?.toString().orEmpty()
@@ -3124,13 +3514,17 @@ class SkydiveVirtualCore(
                     val node = stack.removeLast()
                     visited++
                     try {
+                        if (refreshEach && !runCatching { node.refresh() }.getOrDefault(false)) {
+                            traversalLimited = true
+                            break
+                        }
                         val cls = node.className?.toString().orEmpty()
-                        if (cls.contains("WebView", ignoreCase = true)) hasWebView = true
-                        if (cls.contains("SurfaceView", ignoreCase = true) ||
+                        if (!hasWebView && cls.contains("WebView", ignoreCase = true)) hasWebView = true
+                        if (!hasCanvasSurface && (cls.contains("SurfaceView", ignoreCase = true) ||
                             cls.contains("TextureView", ignoreCase = true) ||
                             cls.contains("FlutterView", ignoreCase = true) ||
                             cls.contains("UnityPlayer", ignoreCase = true) ||
-                            cls.contains("Cocos2dx", ignoreCase = true)
+                            cls.contains("Cocos2dx", ignoreCase = true))
                         ) {
                             hasCanvasSurface = true
                         }
@@ -3194,17 +3588,20 @@ class SkydiveVirtualCore(
                                         editable = node.isEditable,
                                         checkable = node.isCheckable,
                                         checked = node.isChecked,
+                                        selected = node.isSelected,
                                         scrollable = node.isScrollable,
                                         focused = node.isFocused,
                                         isPassword = password,
-                                        isWebView = hasWebView || cls.contains("WebView", ignoreCase = true),
+                                        isWebView = hasWebView,
                                     )
                                 }
                             }
                         }
+                        if (visited >= MAX_WALK_NODES || rawItems.size >= MAX_RAW_ITEMS) break
                         val childCount = node.childCount
                         for (i in childCount - 1 downTo 0) {
-                            node.getChild(i)?.let { stack.add(it) }
+                            val child = node.getChild(i)
+                            if (child != null) stack.add(child) else if (sequenceRead) traversalLimited = true
                         }
                     } finally {
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -3217,6 +3614,7 @@ class SkydiveVirtualCore(
                     @Suppress("DEPRECATION")
                     stack.forEach { runCatching { it.recycle() } }
                 }
+                if (visited >= MAX_WALK_NODES) traversalLimited = true
                 // Lower windows can contain clickable controls behind the current app dialog.
                 if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION || win.isFocused) break
             }
@@ -3225,7 +3623,11 @@ class SkydiveVirtualCore(
         var shellWindowId: Int? = null
         // Shell UiAutomation TSV fallback when AccessibilityService isn't enabled or returns 0 nodes
         if (rawItems.isEmpty()) {
-            val tsv = runCatching { app.bgHelper.currentShell()?.dumpUiTreeTsv(displayId, w, h).orEmpty() }.getOrDefault("")
+            val tsv = runCatching {
+                val helper = app.bgHelper.currentShell()
+                if (sequenceRead) helper?.dumpFreshUiTreeTsv(displayId, w, h).orEmpty()
+                else helper?.dumpUiTreeTsv(displayId, w, h).orEmpty()
+            }.getOrDefault("")
             if (tsv.isNotBlank()) {
                 var nextId = 1
                 val treePackage = tsv.substringBefore('\n').takeIf { it.startsWith("#PKG=") }?.removePrefix("#PKG=").orEmpty()
@@ -3287,8 +3689,15 @@ class SkydiveVirtualCore(
             }
         }
 
-        val items = compactAndSortItems(rawItems)
-        val structureSig = structureSignature(items) + (shellWindowId?.let { "|window=$it" } ?: "")
+        // Compaction merges nearby identical texts for the model. A counter or button
+        // must instead be unique in the unmerged tree, including on the final receipt.
+        val compact = if (needStructure || !sequenceRead) compactAndSortItems(rawItems) else emptyList()
+        val items = when {
+            !sequenceRead -> compact
+            traversalLimited || rawItems.size >= MAX_ITEMS -> emptyList()
+            else -> rawItems
+        }
+        val structureSig = if (needStructure) structureSignature(compact) + (shellWindowId?.let { "|window=$it" } ?: "") else ""
         val stateId = if (recordState) {
             val prevSigs = lastSignaturesByDisplay[displayId].orEmpty()
             if (items.isNotEmpty()) canvasIds.clear(displayId)
@@ -3375,9 +3784,11 @@ class SkydiveVirtualCore(
     ): String? {
         if (vd.displayId <= 0 || vd.isSecureProtected || !vd.aliveCached || items.any { it.isPassword } ||
             vd.displayState.value != SolVirtualDisplay.DisplayContentState.ACTIVE) return null
-        val raw = vd.latestFullBitmapCopy() ?: vd.latestPreviewBitmapCopy() ?: return null
+        val capturedEpoch = if (vd.directGpuActive.value && !vd.supportsDirectGpuSurface()) 0L else vd.frameEpoch
+        val full = vd.latestFullBitmapCopy()
+        val raw = full ?: vd.latestPreviewBitmapCopy() ?: return null
         val retainKey = stateId.ifBlank { lastObsByDisplay[vd.displayId]?.stateId.orEmpty() }
-        if (retainKey.isNotBlank()) retainFullBitmap(vd.displayId, retainKey, raw)
+        var transferred = false
         var scaled: Bitmap? = null
         return try {
             val maxEdge = if (items.any { it.visual is SkydiveGridTargets.Cell }) 1280 else 720
@@ -3386,8 +3797,13 @@ class SkydiveVirtualCore(
             val scale = if (max(srcW, srcH) > maxEdge) maxEdge.toFloat() / max(srcW, srcH).toFloat() else 1f
             val dstW = (srcW * scale).roundToInt().coerceAtLeast(1)
             val dstH = (srcH * scale).roundToInt().coerceAtLeast(1)
-            scaled = Bitmap.createScaledBitmap(raw, dstW, dstH, true)
-                .let { if (it.isMutable) it else it.copy(Bitmap.Config.ARGB_8888, true).also { _ -> it.recycle() } }
+            // Scaling to the original size may return raw itself. Never paint on the
+            // frame used for future crops. Transfer it after encoding, without cloning it.
+            val resized = Bitmap.createScaledBitmap(raw, dstW, dstH, true)
+            scaled = if (resized !== raw && resized.isMutable) resized else {
+                try { resized.copy(Bitmap.Config.ARGB_8888, true) ?: return null }
+                finally { if (resized !== raw) resized.recycle() }
+            }
 
             if (drawBoxes && items.isNotEmpty()) {
                 val canvas = Canvas(scaled)
@@ -3447,13 +3863,17 @@ class SkydiveVirtualCore(
             }
             drawCanvasCode(vd, scaled, retainKey, items)
             val baos = ByteArrayOutputStream(40 * 1024)
-            if (!scaled.compress(Bitmap.CompressFormat.JPEG, 76, baos) || vd.isSecureProtected) return null
-            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            if (!scaled.compress(Bitmap.CompressFormat.JPEG, 76, baos) ||
+                vd.displayState.value != SolVirtualDisplay.DisplayContentState.ACTIVE || !vd.aliveCached ||
+                SolOsAccessibilityService.recentPasswordRectsNorm(vd.displayId).isNotEmpty()) return null
+            val encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            transferred = vd.observationFrames.retain(retainKey, vd.frameEpoch, vd.lastPixelHash, raw, if (full != null) capturedEpoch else 0L)
+            encoded
         } catch (_: Throwable) {
             null
         } finally {
             if (scaled != null && scaled !== raw && !scaled.isRecycled) scaled.recycle()
-            if (!raw.isRecycled) raw.recycle()
+            if (!transferred && !raw.isRecycled) raw.recycle()
         }
     }
 
@@ -3690,6 +4110,7 @@ class SkydiveVirtualCore(
         attachPostScreen: Boolean,
         allowImage: Boolean = true,
         expectSpec: NocaStepExpectation.Spec? = null,
+        foregroundOnly: Boolean = false,
         canAct: () -> Boolean,
     ): ToolResult {
         val displayId = vd.displayId
@@ -3716,11 +4137,45 @@ class SkydiveVirtualCore(
             app.vscreenPool.updateSkydiveSlotProgress(slotId, "未确认目标应用，已暂停", status = "error")
             return ToolResult(false, "SCREEN_UNVERIFIED: $pkg is not confirmed on display #$displayId. Read the screen before acting.")
         }
+        // A pure launch has no follow-up input. Validate the foreground display and
+        // window twice, without requiring dynamic content (maps, clocks) to freeze.
+        // Never leave a previous application's targets available for the next turn.
+        val launchEpoch = vd.frameEpoch
+        suspend fun foregroundReceipt(reused: Boolean): ToolResult {
+            lastObsByDisplay.remove(displayId)
+            lastItemsByDisplay.remove(displayId)
+            vd.observationFrames.clear()
+            screenGuard.invalidate(displayId)
+            val until = SystemClock.uptimeMillis() + 1_500L
+            var previous: Pair<String, Int?>? = null
+            while (SystemClock.uptimeMillis() < until) {
+                if (!canAct() || vd.displayId != displayId || vd.isSecureProtected ||
+                    app.vscreenPool.isSlotHumanTakeover(slotId)) return expiredScreen()
+                val window = quickWindowSig(displayId)
+                val frame = vd.chatFrame()
+                val read = readScreenTree(vd, recordState = false, refreshNodes = true, sequenceRead = true)
+                val signature = window to read.shellWindowId
+                if (read.pkg == pkg && read.displayId == displayId && read.items.isNotEmpty() &&
+                    read.width == vd.inputWidth && read.height == vd.inputHeight && !read.translatedRoot &&
+                    (window.isNotBlank() || read.shellWindowId != null) && window == quickWindowSig(displayId) &&
+                    frame.atMs > 0L && (reused || frame.epoch > launchEpoch)) {
+                    if (previous == signature) {
+                        verifyLaunch()?.let { return it }
+                        app.vscreenPool.updateSkydiveSlotProgress(slotId, "已打开 $appLabel", pkg, "idle")
+                        return ToolResult(true, "已核实目标应用在前台。")
+                    }
+                    previous = signature
+                } else previous = null
+                awaitControlFrame(vd, 40L)
+            }
+            return ToolResult(false, "未核实指定应用的前台窗口，未继续操作。")
+        }
         val alreadyTop = vd.topPackage().equals(pkg, ignoreCase = true)
         if (alreadyTop && vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE) {
             val (_, curGrid) = vd.captureLumaBaseline()
             vd.boostPreview(2_400L)
             vd.requestImmediateFrameAndAwait(60L)
+            if (foregroundOnly) return foregroundReceipt(reused = true)
             verifyLaunch()?.let { return it }
             app.vscreenPool.updateSkydiveSlotProgress(slotId, "已就绪：$appLabel", pkg, "idle")
             return buildActionReply(
@@ -3759,6 +4214,10 @@ class SkydiveVirtualCore(
             val seq = vd.frameSequence.value
             vd.requestImmediateFrame()
             withTimeoutOrNull(140L) { vd.frameSequence.first { it != seq } }
+        }
+        if (foregroundOnly) {
+            restoreDisplay0FocusAfterSkydiveOp(displayId)
+            return foregroundReceipt(reused = false)
         }
         val settle = vd.skydiveSettle(
             beforeHash = beforeHash,
@@ -4060,7 +4519,9 @@ class SkydiveVirtualCore(
             val ny = cols[14].toIntOrNull()?.takeIf { it in 0..999 } ?: return null
             val cx = (nx / 999.0 * (w - 1)).roundToInt()
             val cy = (ny / 999.0 * (h - 1)).roundToInt()
-            val data = if (cols.size > 16 && cols.last().startsWith("w=")) cols.dropLast(1) else cols
+            val row = if (cols.size > 16 && cols.last().startsWith("w=")) cols.dropLast(1) else cols
+            val disabled = SolShellUiTree.disabledTsvRow(row)
+            val data = if (disabled) row.dropLast(1) else row
             val container = data.lastOrNull()?.takeIf { data.size in 18..19 && it.startsWith("a=") }
                 ?.drop(2)?.toIntOrNull()?.takeIf { it in -720..720 && it != 0 }
             val fields = if (container != null) data.dropLast(1) else data
@@ -4095,7 +4556,7 @@ class SkydiveVirtualCore(
             return UiItem(id, role, label, hint, cols[4].substringAfterLast('/').take(40), cols[0],
                 left, top, right, bottom, nx, ny, norm(left, w), norm(top, h), norm(right, w), norm(bottom, h),
                 clickable, editable, checkable, cols[8] == "1", scrollable, b?.getOrNull(4) == "1", password, web,
-                shellContainer = if (b?.size == 5) container ?: 0 else 0)
+                enabled = !disabled, selected = cols[10] == "1", shellContainer = if (b?.size == 5) container ?: 0 else 0)
         }
 
         /** Picks one smallest actionable node under the point, rejecting tied and oversized targets. */

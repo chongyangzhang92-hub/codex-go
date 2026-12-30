@@ -11,6 +11,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
@@ -68,6 +69,103 @@ class LoopbackGatewayTest {
     }
 
     private fun Socket.reply() = use { it.getInputStream().readBytes().decodeToString() }
+
+    @Test fun outerCancellationAfterStreamingDoesNotLeaveBareEofOrReplayWork() {
+        Fixture(workers = 1) { out ->
+            val delivery = ManagedResponsesStream.Delivery()
+            ManagedResponsesStream.forwardNative(out, "fixture", buildJsonObject {}, delivery, null) { turn ->
+                turn.text("first")
+                turn.toolStart("call_1", "send")
+                turn.toolArguments(0, """{"order":"private"}""")
+                delivery.claimError() // the caller returned before the provider's callback
+            }
+        }.use { f ->
+            val wire = f.request("one").reply()
+            assertTrue(wire.startsWith("HTTP/1.1 200 OK"))
+            assertTrue(wire.contains("event: response.created"))
+            assertEquals(1, wire.lines().count { it == "event: response.failed" })
+            assertTrue(wire.endsWith("\n\n"))
+            assertTrue(wire.contains("stream_context_changed"))
+            assertFalse(wire.contains("response.completed"))
+            assertFalse(wire.contains("private"))
+            assertFalse(wire.contains("function_call"))
+            assertEquals(0, f.duplicates.get())
+        }
+    }
+
+    @Test fun finalizationNeverAddsFailureToSuccessfulOrFailedReply() {
+        for (success in listOf(false, true)) {
+            Fixture(workers = 1) { out ->
+                val delivery = ManagedResponsesStream.Delivery()
+                ManagedResponsesStream.forwardNative(out, "fixture", buildJsonObject {}, delivery, null) { turn ->
+                    turn.text("内容".repeat(16000))
+                    if (success) turn.finish(1, 1, null, null) else throw java.io.EOFException()
+                }
+            }.use { f ->
+                val wire = f.request("one").reply()
+                assertEquals(if (success) 1 else 0, wire.lines().count { it == "event: response.completed" })
+                assertEquals(if (success) 0 else 1, wire.lines().count { it == "event: response.failed" })
+                assertFalse(wire.contains("stream_context_changed"))
+                assertTrue(wire.endsWith("\n\n"))
+                wire.lineSequence().filter { it.startsWith("data: ") }.forEach {
+                    kotlinx.serialization.json.Json.parseToJsonElement(it.removePrefix("data: "))
+                }
+            }
+        }
+    }
+
+    @Test fun revokingStreamDiscardsOnlyCompleteUnsentFramesAndRejectsLateWriters() {
+        val header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+        val large = "data: " + "中文".repeat(15000) + "\n\n"
+        for (spill in listOf(true, false)) {
+            val blocked = CountDownLatch(1)
+            Fixture(workers = 1) { out ->
+                out.startStream(header.toByteArray(), "resp_fixture") {}
+                if (spill) out.writeStreamEvent(okio.Buffer().writeUtf8(large), false)
+                out.writeStreamEvent(okio.Buffer().writeUtf8("data: private\n\n"), false)
+                out.finishStream()
+                try {
+                    out.writeStreamEvent(okio.Buffer().writeUtf8("data: late\n\n"), true)
+                } catch (_: IllegalStateException) {
+                    blocked.countDown()
+                }
+            }.use { f ->
+                val wire = f.request("one").reply()
+                assertTrue(blocked.await(1, TimeUnit.SECONDS))
+                val prefix = header + (if (spill) large else "")
+                assertTrue(wire.startsWith(prefix + "event: response.failed\n"))
+                assertEquals(1, wire.lines().count { it == "event: response.failed" })
+                assertFalse(wire.contains("private"))
+                assertFalse(wire.contains("late"))
+                assertTrue(wire.endsWith("\n\n"))
+            }
+        }
+    }
+
+    @Test fun explicitStopOfManagedStreamDoesNotInjectAnError() {
+        val actions = MobileTurnActions()
+        val stopped = CountDownLatch(1)
+        Fixture(workers = 1) { out ->
+            actions.claim("one", "turn").use { lease ->
+                out.inference = lease
+                val delivery = ManagedResponsesStream.Delivery()
+                ManagedResponsesStream.forwardNative(out, "fixture", buildJsonObject {}, delivery, null) { turn ->
+                    turn.text("visible")
+                    actions.receive("SOL_ACTION interrupt " + actions.key("one", "turn"))
+                    delivery.claimError()
+                    stopped.countDown()
+                }
+            }
+        }.use { f ->
+            val client = f.request("one")
+            assertTrue(stopped.await(2, TimeUnit.SECONDS))
+            client.shutdownOutput()
+            val wire = client.reply()
+            assertTrue(wire.contains("event: response.created"))
+            assertFalse(wire.contains("response.failed"))
+            assertFalse(wire.contains("response.completed"))
+        }
+    }
 
     @Test fun explicitStopCancelsUpstreamImmediatelyButNeverRacesTheCliWithEofOr409() {
         for (streaming in listOf(true, false)) {

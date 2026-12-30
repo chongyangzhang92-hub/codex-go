@@ -16,7 +16,7 @@ internal class MobileMatchSummary {
                              callId:String?, result:Pair<Boolean,String>) {
         if (owner.isBlank() || thread.isBlank() || turn.isBlank() || order == null ||
             callId.isNullOrBlank() || callId.length > 256 || result.second.isBlank() ||
-            result.second.length > 8192 || OfflineBoardRequest.parse(order) == null) return
+            result.second.length > 8192 || (OfflineBoardRequest.parse(order) == null && !MobileChoiceTools.localReceipt(order))) return
         closed.keys.removeAll { it.owner == owner && it.thread == thread && it.turn != turn }
         closed.putIfAbsent(Scope(owner,thread,turn), Ticket(order,callId,result))
         if (closed.size > 32) closed.remove(closed.keys.first())
@@ -39,6 +39,7 @@ internal class MobileMatchSummary {
         val format = (request["text"] as? JsonObject)?.get("format")
         if (format != null && (format as? JsonObject)?.get("type") != JsonPrimitive("text")) return null
         val (finished, detail) = ticket.result
+        if (MobileChoiceTools.localReceipt(order)) return if (finished) detail else "手机任务已停止。$detail"
         return (if (finished) "本机回执 · 对局已结束" else "本机回执 · 对局未完成，已停止操作") + "\n\n" + detail
     }
 }

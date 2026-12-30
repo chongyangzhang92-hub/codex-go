@@ -345,7 +345,8 @@ internal class SolModelServiceClient(
 
     fun current(): Boolean = !stopped.get() &&
         (selected == null || app.managedModelChoice.value === selected) &&
-        app.auth.account.value === account && account.uid.isNotBlank() && account.loggedInAtMs > 0 &&
+        (if (selected == null) app.auth.account.value === account else account.sameInferenceSession(app.auth.account.value)) &&
+        account.uid.isNotBlank() && account.loggedInAtMs > 0 &&
         account.sessionToken.length in 1..8192 && account.sessionToken.all { it.code in 33..126 }
 
     private fun requireCurrent() { if (!current()) throw ModelServiceDenied() }
@@ -504,7 +505,7 @@ internal class SolModelServiceClient(
         if (body["model"] != JsonPrimitive(wire.MODEL)) throw ModelServiceUnavailable()
         val job = coroutineContext.job
         val observer = launch(start = CoroutineStart.UNDISPATCHED) {
-            app.auth.account.first { it !== account }
+            app.auth.account.first { !account.sameInferenceSession(it) }
             job.cancel()
         }
         val routeObserver = launch(start = CoroutineStart.UNDISPATCHED) {

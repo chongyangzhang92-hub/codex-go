@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1122) — 2026-12-30
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122)
+
+- 【新增】在聊天里说出要选的文件数量和顺序，就能连续选择多页文件。
+- 【优化】加快打开应用、切换页面和读取屏幕内容的速度，连续操作更流畅。
+- 【修复】修复翻页后部分文件意外取消选中、应用已打开却仍提示未确认的问题。
+
+- [Added]Tell chat how many files to select and in what order, even across multiple screens.
+- [Improved]Apps open faster, pages switch more quickly and chat reads the screen sooner.
+- [Fixed]Fixed selections being lost after scrolling and apps being reported as unconfirmed after opening.
+
 ## v0.3.9 (Build 1121) — 2026-12-30
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1121)

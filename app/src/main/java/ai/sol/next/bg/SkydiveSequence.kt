@@ -111,7 +111,10 @@ internal class SkydiveSequence private constructor(
             }
 
         /** Validate the entire program before the first tap, including optional guards. */
-        fun parse(args: JsonObject): SkydiveSequence? {
+        fun parse(args: JsonObject, choice: SkydiveChoice? = null): SkydiveSequence? {
+            // Only an app-bound, one-shot order from the current user turn may
+            // use a conditional horizon. JSON tools cannot raise their own cap.
+            val maximum = if (choice == null) MAX_COUNT else SkydiveChoice.MAX_COUNT
             if (args.keys.any { it !in allowed } || text(args["op"]) != "run_sequence") return null
             val pkg = text(args["expected_pkg"], 255) ?: return null
             val state = text(args["expected_state"])?.takeIf(stateId::matches) ?: return null
@@ -119,14 +122,15 @@ internal class SkydiveSequence private constructor(
             if ("include_image" in args &&
                 (args["include_image"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == null) return null
             val count = (args["count"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                ?.takeIf { it in 1..MAX_COUNT } ?: return null
+                ?.takeIf { it in 1..maximum } ?: return null
             val cycle = args["targets"] as? JsonArray ?: return null
-            if (cycle.size !in 1..minOf(count, MAX_TARGETS)) return null
+            if (cycle.size !in 1..MAX_TARGETS || choice == null && cycle.size > count) return null
             val targets = cycle.map {
                 val label = text(it) ?: return null
                 if (!SkydiveActionPolicy.allowsReplay(label, false, false)) return null
                 label
             }
+            if (choice != null && targets != choice.targets) return null
             val counter = NumberedLabel.parse(text(args["counter"]) ?: return null) ?: return null
             if (counter.start > Long.MAX_VALUE - count || counter.at(count).length > 95) return null
             val fixed = if ("invariants" in args) args["invariants"] as? JsonArray ?: return null else emptyList()

@@ -44,6 +44,7 @@ internal object SkydiveActionPolicy {
         text: String,
         clear: Boolean,
         read: () -> String?,
+        signals: SkydiveReadback? = null,
         write: (method: Write, original: String, expected: String) -> Boolean,
     ): SkydiveActionOutcome {
         val original = read() ?: return SkydiveActionOutcome(false, "editable_field_unverified")
@@ -60,14 +61,23 @@ internal object SkydiveActionPolicy {
             val isLong = expected.length >= 200
             val attempts = if (!accepted) 1 else if (isLong) 6 else 4
             val stepMs = if (isLong) 35L else 20L
-            repeat(attempts) { index ->
-                if (index > 0) delay(stepMs * index)
+            fun verify(): SkydiveActionOutcome? {
                 val actual = read() ?: return SkydiveActionOutcome(false, "editor_lost")
                 if (SkydiveVirtualCore.matchesEnteredText(actual, expected, allowEditorParagraphIndent = true)) {
                     return SkydiveActionOutcome(true, method.name.lowercase())
                 }
-                if (actual != original) return SkydiveActionOutcome(false, "text_changed_unexpectedly")
+                return if (actual != original) SkydiveActionOutcome(false, "text_changed_unexpectedly") else null
             }
+            verify()?.let { return it }
+            for (index in 1 until attempts) {
+                val waitMs = stepMs * index
+                val result = if (signals != null) signals.checkAfter(waitMs, ::verify)
+                    else { delay(waitMs); verify() }
+                if (result != null) return result
+            }
+            // An accepted input can still be in flight. Never write it again
+            // via paste or IME just because the last read was unchanged.
+            if (accepted) break
         }
         return SkydiveActionOutcome(false, "type_text_readback_failed")
     }

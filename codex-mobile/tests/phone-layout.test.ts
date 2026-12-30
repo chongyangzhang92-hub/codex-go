@@ -91,7 +91,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
   const window:any={...events(),visualViewport:viewport,solnextBrowser:{connect(fn:Function){forward=fn}},...environment};
   window.top=window;
   runInNewContext(source,{
-    window,document,location,innerWidth:400,innerHeight:800,AbortController,Node:{DOCUMENT_POSITION_FOLLOWING:4},
+    sessionStorage:environment.sessionStorage,window,document,location,innerWidth:400,innerHeight:800,AbortController,Node:{DOCUMENT_POSITION_FOLLOWING:4},
     __codexApplyMobileModel:environment.__codexApplyMobileModel,
     JSON:{parse:JSON.parse,stringify(value:any){
       const raw=JSON.stringify(value);
@@ -137,7 +137,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
     location,encodedLayouts,wire,deleted,
     enqueue:(msg:any)=>port.onmessage({data:JSON.stringify(msg)}),
     receive:(msg:any)=>{port.onmessage({data:JSON.stringify(msg)});return flush()},
-    mutate:(records:object[])=>mutation(records),editorChanged:()=>changed([]),
+    mutate:(records:object[])=>mutation(records),editorChanged:(records:object[]=[])=>changed(records),
     restore(draft:string){
       port.onmessage({data:JSON.stringify({type:"restore",path:location.pathname,draft})});
       flush();
@@ -294,6 +294,142 @@ test("IME candidate changes never serialize a draft or send a command on Enter",
   editor.innerText="";
   f.editorChanged();
   expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:""});
+});
+
+test("successive IME commits reuse one timer, never post candidates, and restart the delay after an idle composition",()=>{
+  let now=0,id=0;
+  const timers=new Map<number,{run:Function,due:number}>();
+  const f=fixture({now:()=>now,
+    setTimeout(run:Function,ms:number){timers.set(++id,{run,due:now+ms});return id},
+    clearTimeout(key:number){timers.delete(key)},
+  });
+  const target=f.editor;
+  target.firstChild={nodeType:3,length:2};
+  const runDue=(time:number)=>{
+    now=time;
+    for(const [key,{run,due}] of timers)if(due<=time){timers.delete(key);run()}
+  };
+  const commits=()=>f.messages.filter(m=>m.type==="checkpoint").map(m=>m.draft);
+  const initial=id;
+  for(let i=0;i<4;i++){
+    now=40*i;
+    f.document.emit("compositionstart",{target});
+    target.innerText="输入"+i;
+    f.document.emit("compositionend",{target,timeStamp:now});
+    f.editorChanged();
+  }
+  expect(id-initial).toBe(1);
+  runDue(160);
+  runDue(279);
+  expect(commits()).toEqual([]);
+  runDue(280);
+  expect(commits()).toEqual(["输入3"]);
+  f.editorChanged();
+  now=300;
+  f.document.emit("compositionstart",{target});
+  target.innerText="临时拼音";
+  runDue(500);
+  expect(commits()).toEqual(["输入3"]);
+  target.innerText="输入完成";
+  f.document.emit("compositionend",{target,timeStamp:now});
+  runDue(659);
+  expect(commits()).toEqual(["输入3"]);
+  runDue(660);
+  expect(commits()).toEqual(["输入3","输入完成"]);
+});
+
+test("a single text mutation skips editor walks, but an IME clear or mixed mutation still checkpoints immediately",()=>{
+  const f=fixture();
+  f.state({task:true});
+  const e=f.editor;
+  let reads=0;
+  const text={nodeType:3,length:3,isConnected:true};
+  const block={nodeType:1,nodeName:"P",firstChild:text};
+  Object.defineProperty(e,"firstChild",{get(){reads++;return block}});
+  const record={type:"characterData",target:text};
+  for(let i=0;i<500;i++)f.editorChanged([record]);
+  expect(reads).toBe(0);
+  expect(f.messages.some(m=>m.type==="checkpoint")).toBe(false);
+  e.innerText="输入完成";
+  f.document.emit("focusout",{target:e});
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:"输入完成"});
+  f.document.emit("compositionstart",{target:e});
+  text.length=0;e.innerText="";
+  f.editorChanged([record]);
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:"输入完成"});
+  f.document.emit("compositionend",{target:e});
+  f.editorChanged([record]);
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:""});
+  text.length=3;e.innerText="下一条";
+  f.document.emit("focusout",{target:e});
+  block.firstChild={nodeName:"BR"} as any;
+  e.innerText="";
+  f.editorChanged([record,{type:"childList",target:block}]);
+  expect(f.messages.filter(m=>m.type==="checkpoint").map(m=>m.draft)).toEqual(["输入完成","","下一条",""]);
+});
+
+test("input invalidates pending sends once even when undo restores the same text",()=>{
+  const f=fixture();
+  f.location.pathname="/thread/a";
+  f.window.emit("pageshow");f.flush();
+  const el=f.editor, child=f.document.createElement(),other=f.document.createElement();
+  for(let i=0;i<32;i++){
+    el.innerText=el.innerHTML="发送"+i;
+    keyEnter(f);
+  }
+  let scans=0;
+  el.contains=(node:any)=>{scans++;return node===el||node===child};
+  f.document.emit("input",{target:other});
+  expect(scans).toBe(1);
+  el.innerText="另一个草稿";
+  for(let i=0;i<500;i++)f.document.emit("input",{target:child});
+  expect(scans).toBe(2);
+  el.innerText=el.innerHTML="发送31";
+  userReceipt(f,"a","发送31");
+  expect(f.deleted).toEqual([]);
+  el.innerText=el.innerHTML="下一条";
+  keyEnter(f);
+  userReceipt(f,"a","下一条","local","new","item/started","next");
+  expect(f.deleted).toEqual(["delete"]);
+});
+
+test("unchanged checkpoints skip sibling drafts and layout but changed text, new revisions and attachments are reconciled",()=>{
+  const path="/thread/a", key="solnext.pendingDrafts";
+  const siblings={"/thread/b":{rev:7,text:"文".repeat(30000)}};
+  const data=new Map([[key,JSON.stringify(siblings)]]);
+  let reads=0,layouts=0;
+  const f=fixture(undefined,{sessionStorage:{
+    getItem(k:string){if(k===key)reads++;return data.get(k)??null},
+    setItem(k:string,v:string){data.set(k,v)},removeItem(k:string){data.delete(k)},
+  }});
+  f.location.pathname=path;
+  f.window.emit("pageshow");f.flush();
+  f.receive({type:"draft-state",path,present:false});
+  const e=f.editor;
+  e.getClientRects=()=>{layouts++;return [{}]};
+  e.firstChild={nodeType:3,length:2};
+  e.innerText="草稿";
+  f.document.emit("focusout",{target:e});
+  reads=0;
+  for(let i=0;i<20;i++)f.document.emit("focusout",{target:e});
+  expect(reads).toBe(0);
+  data.set(key,JSON.stringify({...siblings,[path]:{rev:501,text:"旧".repeat(30000)}}));
+  e.innerText="新版";
+  f.document.emit("focusout",{target:e});
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:"新版",rev:502});
+  expect(JSON.parse(data.get(key)!)).toEqual(siblings);
+  e.querySelector=(s:string)=>s.includes("img")?{}:null;
+  f.document.emit("focusout",{target:e});
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:"",rev:503});
+  e.querySelector=()=>null;
+  f.document.emit("focusout",{target:e});
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:"新版",rev:504});
+  e.firstChild={nodeName:"P",firstChild:{nodeName:"BR"}};e.innerText="";
+  f.editorChanged();
+  expect(f.messages.at(-1)).toMatchObject({type:"checkpoint",draft:"",rev:505});
+  reads=layouts=0;
+  for(let i=0;i<80;i++)f.editorChanged();
+  expect([reads,layouts]).toEqual([0,0]);
 });
 
 test("a pending draft waits for a dialog inside the transcript and restores once",()=>{
@@ -1396,6 +1532,86 @@ test("only a trusted gesture on the interrupted last turn can fill an empty draf
   }
 });
 
+test("live inline and restored stream interruptions retain private diagnostics and require a manual draft gesture",()=>{
+  const i18n=require("../android/i18n.js");
+  const translated="回复中断，部分操作可能已执行。请先核对进度，再决定是否继续。";
+  for(const kind of ["inline","history","raw","older","quote","reconnecting"]){
+    const f=fixture(undefined,{__codexMobileI18n:i18n});
+    f.document.documentElement.lang="en-US";
+    f.location.pathname="/thread/active";
+    const host=f.document.createElement(),item=f.document.createElement();
+    item.parentElement=host;
+    const marked=!["raw","reconnecting"].includes(kind);
+    item.textContent=marked?i18n.t(translated,"en-US"):kind==="raw"?"stream closed before response.completed":"Reconnecting 1/5";
+    item.hasAttribute=(name:string)=>marked && name==="data-codex-phone-interrupted";
+    const key=kind==="inline"?"activity-agent-activity-standalone:":kind==="quote"?"user-message":"system-error";
+    const row={matches:(s:string)=>s==='[data-transcript-key^="'+key+'"]',
+      querySelector:(s:string)=>s===(marked?"span[data-codex-phone-interrupted]":"aside.relative.isolate .text-pretty > span.wrap-anywhere")?item:null};
+    const turns=[{querySelectorAll:()=>[row]}];
+    if(kind==="older")turns.push({querySelectorAll:()=>[]});
+    const main={querySelector:()=>f.header,querySelectorAll:()=>turns};
+    f.composer.closest=(s:string)=>s==="main"?main:null;
+    f.composer.querySelectorAll=()=>[];
+    const drafts:string[]=[];
+    f.window.codexAppendDraft=(text:string)=>{drafts.push(text);return true};
+    for(let i=0;i<2;i++){f.window.emit("pageshow");f.flush()}
+    const signals=f.messages.filter(m=>m.type==="chat-diagnostic" || m.type==="send");
+    expect(drafts).toEqual([]);
+    if(["older","quote","reconnecting"].includes(kind)){
+      expect(signals).toEqual([]);expect(host.children).toEqual([]);continue;
+    }
+    expect(signals).toEqual([{type:"chat-diagnostic",code:"chat_interrupted",status:0}]);
+    const [action,logs]=host.children;
+    expect(action.textContent).toBe("Draft a follow-up");
+    expect(logs.textContent).toBe("Diagnostics");
+    action.onclick({isTrusted:false});
+    expect(drafts).toEqual([]);
+    action.onclick({isTrusted:true});
+    expect(drafts).toEqual(["Check the previous results and continue only the unfinished work."]);
+    expect(f.messages.some(m=>m.type==="send")).toBe(false);
+  }
+});
+
+test("terminal status changes on a recycled error row invalidate the old draft and retain only private diagnostics",()=>{
+  for(const live of [false,true]){
+    const f=fixture();
+    f.location.pathname="/thread/active";
+    const host=f.document.createElement(),item=f.document.createElement();
+    item.parentElement=host;
+    item.hasAttribute=(key:string)=>item.getAttribute(key)!=null;
+    item.textContent="private diagnostic http://127.0.0.1:1234";
+    const key=live?"activity-agent-activity-standalone:":"system-error";
+    const row={matches:(s:string)=>s==='[data-transcript-key^="'+key+'"]',
+      querySelector:(s:string)=>s==="span[data-codex-phone-problem]"?item:null};
+    const turns=[{querySelectorAll:()=>[row]}];
+    const main={querySelector:()=>f.header,querySelectorAll:()=>turns};
+    f.composer.closest=(s:string)=>s==="main"?main:null;
+    f.composer.querySelectorAll=()=>[];
+    const drafts:string[]=[];
+    f.window.codexAppendDraft=(text:string)=>{drafts.push(text);return true};
+    const sync=()=>{f.window.emit("pageshow");f.flush()};
+    item.setAttribute("data-codex-phone-problem","timeout");
+    item.setAttribute("data-codex-phone-interrupted","");
+    sync();
+    const [action]=host.children;
+    expect(host.children.length).toBe(2);
+    const notices=()=>f.messages.filter(m=>m.type==="chat-diagnostic"||m.type==="send");
+    expect(notices()).toEqual([{type:"chat-diagnostic",code:"chat_timeout",status:0}]);
+    for (const [kind,code] of [["auth",401],["access",403],["quota",429],["limit",429],["local",0],["unknown",0],["stopped",409],["tool",0]] as const){
+      item.setAttribute("data-codex-phone-problem",kind);
+      item.setAttribute("data-codex-phone-status",String(code));
+      item.removeAttribute("data-codex-phone-interrupted");
+      action.onclick({isTrusted:true});
+      const before=notices().length;
+      sync();sync();
+      expect(notices()).toHaveLength(before+1);
+      expect(notices().at(-1)).toEqual({type:"chat-diagnostic",code:code?"chat_http":"chat_error",status:code});
+      expect(host.children).toHaveLength(1);
+      expect(drafts).toHaveLength(0);
+    }
+  }
+});
+
 test("regular chat only clears unchanged text after its own local user message is accepted",()=>{
   for(const kind of ["enter","click","edit","undo","composition","attachment","navigate","other","different","remote"]){
     const f=fixture();
@@ -2024,9 +2240,9 @@ function voiceTurn(path="/thread/alpha"){
     answer.closest=(s:string)=>s==="[data-completed-response-item]"?item:null;
     answer.textContent=text;
     answer.cloneNode=()=>({textContent:answer.textContent,querySelectorAll:()=>[]});
-    return {item,answer};
+    return {item,answer,row};
   }
-  return {f,send,event,render,advance,stop,clicks:()=>clicks,results:()=>f.messages.filter(m=>m.type==="chat-voice-result")};
+  return {f,send,event,render,advance,stop,button,clicks:()=>clicks,results:()=>f.messages.filter(m=>m.type==="chat-voice-result")};
 }
 
 test("voice draft insertion does not reopen the keyboard and always restores input mode",()=>{
@@ -2134,6 +2350,126 @@ test("desktop call controls allow voice switching without ignoring an active rep
   } finally { f.receive({type:"official-voice-close",id:"desktop"}) }
 });
 
+test("voice ignores streaming deltas and checks the matched final DOM promptly without lowering the stability guard",()=>{
+  const a=voiceTurn();
+  a.send("fast");
+  a.event("turn/started","one","inProgress");
+  const {row,answer}=a.render("one","处理中");
+  let origins=0,answers=0,users=0;
+  const query=row.querySelectorAll,all=a.f.document.querySelectorAll;
+  row.querySelectorAll=(q:string)=>{answers++;return query(q)};
+  a.f.document.querySelectorAll=(q:string)=>{if(q==="[data-user-message-bubble]")users++;return all(q)};
+  Object.defineProperty(a.f.location,"origin",{get(){origins++;return "https://local.test"}});
+  for(let i=0;i<1200;i++){
+    a.event("item/agentMessage/delta","one");
+    a.advance(10);
+  }
+  expect(origins).toBe(0);
+  expect(users).toBeLessThanOrEqual(12);
+  expect(answers).toBe(0);
+  expect(a.results()).toEqual([]);
+  answer.textContent="这一轮确认的结果";
+  a.event("turn/completed","one");
+  a.advance(200);
+  a.event("turn/completed","one");
+  a.advance(50);
+  expect(a.results()).toEqual([]);
+  a.advance(35);
+  expect(a.results().map(r=>r.text)).toEqual(["这一轮确认的结果"]);
+  a.event("turn/completed","one");
+  a.advance(3000);
+  expect(a.results()).toHaveLength(1);
+  expect(a.clicks()).toBe(1);
+});
+
+test("voice waits after generation ends, a late final marker, a remount, or a last edit",()=>{
+  for(const kind of ["busy","late","marker","remount","edit","cancel"]){
+    const a=voiceTurn();a.send("v1");
+    a.event("turn/started","one","inProgress");
+    let view=kind==="late"?null:a.render("one","占位");
+    if(kind==="busy")a.stop.isConnected=true;
+    if(kind==="marker")view!.item.dataset.finalResponse="false";
+    a.event("turn/completed","one");
+    a.advance(kind==="busy"||kind==="marker"?400:220);
+    expect(a.results()).toEqual([]);
+    if(kind==="cancel"){a.f.state({chatVoice:false});a.advance(1200);expect(a.results()).toEqual([]);continue}
+    if(kind==="busy"){
+      a.stop.isConnected=false;
+      a.advance(100);
+      expect(a.results()).toEqual([]);
+    }
+    if(kind==="late" || kind==="remount")view=a.render("one",kind==="remount"?"占位":"定稿");
+    if(kind==="marker")view!.item.dataset.finalResponse="true";
+    if(kind!=="remount")view!.answer.textContent="定稿";
+    a.advance(250);
+    expect(a.results()).toEqual([]);
+    a.advance(350);
+    expect(a.results().map(r=>r.text)).toEqual([kind==="remount"?"占位":"定稿"]);
+  }
+});
+
+test("voice retains the longer final-only fallback and a synchronous completion cannot be delayed by Send",()=>{
+  const fallback=voiceTurn();fallback.send("fallback");
+  const {item}=fallback.render("one","only final");
+  fallback.advance(1500);
+  expect(fallback.results()).toEqual([]);
+  item.dataset.finalResponse="true";
+  fallback.advance(1200);
+  expect(fallback.results()).toEqual([]);
+  fallback.advance(400);
+  expect(fallback.results().map(r=>r.text)).toEqual(["only final"]);
+  const a=voiceTurn(),click=a.button.click;
+  a.button.click=()=>{
+    click();
+    a.event("turn/started","one","inProgress");
+    a.render("one","答复");
+    a.event("turn/completed","one");
+  };
+  a.send("sync");
+  a.advance(285);
+  expect(a.results().map(r=>r.text)).toEqual(["答复"]);
+  a.advance(1800);
+  expect(a.results()).toHaveLength(1);
+  expect(a.clicks()).toBe(1);
+});
+
+test("voice never substitutes an earlier answer for a later visible progress item and still excludes hidden controls",()=>{
+  const a=voiceTurn();a.send("v1");a.event("turn/started","one","inProgress");
+  const {item,row,answer}=a.render("one","旧答");
+  const later=a.f.document.createElement(),meta=a.f.document.createElement();
+  meta.dataset={...item.dataset,completedResponseItem:"second-message",finalResponse:"false"};
+  later.textContent="朗读部分隐藏代码";
+  later.closest=(s:string)=>s==="[data-completed-response-item]"?meta:null;
+  later.querySelector=()=>({nodeName:"PRE"});
+  let copies=0;
+  later.cloneNode=()=>{
+    copies++;
+    const copy={textContent:later.textContent,querySelectorAll:()=>[{remove(){copy.textContent="朗读部分"}}]};
+    return copy;
+  };
+  const user=a.f.document.querySelectorAll("[data-user-message-bubble]")[0];
+  user.compareDocumentPosition=(node:any)=>node===answer||node===later?4:2;
+  row.querySelectorAll=()=>[answer,later];
+  a.event("turn/completed","one");
+  a.advance(890);
+  expect(a.results()).toHaveLength(0);
+  expect(copies).toBe(0);
+  meta.dataset.finalResponse="true";
+  a.advance(910);
+  expect(copies).toBe(1);
+  expect(a.results().map(r=>r.text)).toEqual(["朗读部分"]);
+});
+
+test("voice avoids duplicating a long plain response tree and keeps the original spoken text limit",()=>{
+  const a=voiceTurn();a.send("v1");
+  a.event("turn/started","one","inProgress");
+  const {answer}=a.render("one","  "+"长".repeat(18000)+"  ");
+  answer.cloneNode=()=>{throw Error("a plain response does not require a cloned tree")};
+  a.event("turn/completed","one");
+  a.advance(400);
+  expect(a.results().map(r=>r.text)).toEqual(["长".repeat(3500)]);
+});
+
 test("voice follows thread creation, waits for the local completed turn, and reads consecutive identical prompts once each",()=>{
   const a=voiceTurn("/");
   a.send("v1");
@@ -2223,10 +2559,12 @@ test("voice tap protects drafts, opens the current chat once, and can always end
   f.location.pathname="/thread/test123";
   tap();
   expect(events()).toEqual([{type:"chat-voice-toggle",path:"/thread/test123"}]);
-  f.state({chatVoice:true});
+  f.state({chatVoice:true,chatVoiceId:"old-call"});
+  f.state({chatVoice:false});
+  f.state({chatVoice:true,chatVoiceId:"new-call"});
   f.editor.innerText="new draft";
   tap();
-  expect(events().at(-1)).toEqual({type:"chat-voice-end"});
+  expect(events().at(-1)).toEqual({type:"chat-voice-end",id:"new-call"});
   expect(f.editor.innerText).toBe("new draft");
 });
 
@@ -3048,5 +3386,60 @@ test("busy voice never steers a different turn, steals a draft or replays on unk
     expect(calls).toHaveLength(mode==="timeout"?1:0);
     expect(a.clicks()).toBe(1);
     if(mode==="draft")expect(a.f.editor.innerText).toBe("我的草稿");
+  }
+});
+
+test("recycling history coalesces recovery checks without remounting the composer or missing dialogs",()=>{
+  const f=fixture();
+  expect(f.state({preview:true}).available).toBe(true);
+  const doc=f.document,all=doc.querySelectorAll;
+  let mounts=0;
+  doc.querySelectorAll=(s:string)=>{
+    if(s==="[data-codex-composer-root]")mounts++;
+    return all(s);
+  };
+  const turn={nodeType:1,childElementCount:1,
+    matches:(s:string)=>s.split(",").includes("[data-turn-key]"),querySelector:()=>null};
+  const change={type:"childList",target:doc.body,addedNodes:[turn],removedNodes:[turn]};
+  for(let i=0;i<100;i++)f.mutate([change]);
+  expect(f.frames).toHaveLength(1);
+  f.flush();
+  expect(mounts).toBe(0);
+  f.mutate([{type:"attributes",attributeName:"data-codex-phone-status",target:turn}]);
+  f.flush();
+  expect(mounts).toBe(0);
+  const controls={...turn,matches:(s:string)=>s.split(",").includes("[data-composer-leading-controls]")};
+  f.mutate([change,{...change,addedNodes:[controls]}]);
+  f.flush();
+  expect(mounts).toBe(1);
+  f.mutate([change]);
+  expect(f.dialogInTurn(doc.body,true).available).toBe(false);
+  expect(f.dialogInTurn(doc.body,false).available).toBe(true);
+});
+
+test("desktop call prefers native mic echo processing, preserves constraints and releases the track",async()=>{
+  for(const input of [true,{deviceId:{exact:"paired"},noiseSuppression:{exact:false}}]){
+    const f=fixture();
+    let requested:any,stopped=0;
+    const original=async(options:any)=>{
+      requested=options;
+      return {getAudioTracks:()=>[{readyState:"live",stop(){stopped++}}]};
+    };
+    const media={getUserMedia:original};
+    f.window.navigator={mediaDevices:media};
+    f.window.dispatchEvent=()=>true;
+    Object.assign(f.location,{origin:"https://local.test",pathname:"/thread/test123"});
+    f.flush();
+    try{
+      f.receive({type:"official-voice-open",path:f.location.pathname,id:"desktop"});
+      await media.getUserMedia({audio:input,video:false});
+      expect(requested.audio.echoCancellation).toEqual({ideal:true});
+      expect(requested.audio.noiseSuppression).toEqual(input===true?{ideal:true}:{exact:false});
+      expect(requested.video).toBe(false);
+      if(input!==true)expect(requested.audio.deviceId).toEqual({exact:"paired"});
+      expect(f.messages.at(-1)).toEqual({type:"official-voice-mic",id:"desktop"});
+    }finally{f.receive({type:"official-voice-close",id:"desktop"})}
+    expect(media.getUserMedia).toBe(original);
+    expect(stopped).toBe(1);
   }
 });

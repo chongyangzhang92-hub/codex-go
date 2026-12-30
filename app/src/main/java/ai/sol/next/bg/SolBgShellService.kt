@@ -2460,7 +2460,7 @@ class SolBgShellService(
     override fun ping(): Boolean = true
 
     override fun identity(): IntArray = intArrayOf(Process.myUid(), Process.myPid(), ai.sol.next.BuildConfig.VERSION_CODE,
-        CliSingleInput.FOCUSED_TEXT or CliSingleInput.BACK_ONCE or CliSingleInput.TAP_ONCE)
+        CliSingleInput.HELPER_FEATURES)
 
     override fun runShellCommand(command: String): String {
         val clean = command.trim()
@@ -2667,6 +2667,9 @@ class SolBgShellService(
 
     override fun dumpUiTreeTsv(displayId: Int, width: Int, height: Int): String =
         if (permitsInput(displayId)) shellUiTree.dumpUiTreeTsv(displayId, width, height) else ""
+
+    override fun dumpFreshUiTreeTsv(displayId: Int, width: Int, height: Int): String =
+        if (displayId > 0 && permitsInput(displayId)) shellUiTree.dumpUiTreeTsv(displayId, width, height, fresh = true) else ""
 
     override fun isUiAutomationReady(): Boolean = shellUiTree.isReady()
 

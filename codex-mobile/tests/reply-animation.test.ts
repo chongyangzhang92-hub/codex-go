@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
-import { desktopForPackage } from "../desktop-builds.mjs";
-import { compactTextSource, patchReplyAnimation } from "../renderer-patches.mjs";
+import { currentDesktop, desktopForPackage } from "../desktop-builds.mjs";
+import { androidComposerKeys, compactTextSource, patchReplyAnimation } from "../renderer-patches.mjs";
 const compactSettledText = Function("return (" + compactTextSource + ")")();
 
 const stock = "p=t.isStreaming&&(t.animate??!0)&&!d,h=null==n";
@@ -27,6 +27,33 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
   const original = (codec === 2 ? brotliDecompressSync(bytes) : codec === 1 ? gunzipSync(bytes) : bytes).toString();
   const patched = patch(original);
   expect(patch(patched)).toBe(patched);
+  if (desktop === currentDesktop) {
+    // A self-build may start with the Android 1120 renderer (all earlier
+    // patches present). Exercise its actual keymap without copying its code.
+    const legacy = patched
+      .replace('r=!1===tn||eQ()&&!tj.dom.hasAttribute("data-codex-composer");', 'r=!1===tn||eQ();')
+      .replace('return/*mobile-pending-enter*/(', 'return(navigator.platform.startsWith("Win")||!window.matchMedia("(pointer: coarse)").matches)&&(')
+      .replace('...('+androidComposerKeys+')(eL.f,t=>tS.handleKeyEvent(t)),mousedown:',
+               'beforeinput:eL.f,keydown:(e,t)=>tS.handleKeyEvent(t),mousedown:');
+    expect(legacy.includes(androidComposerKeys)).toBe(false);
+    expect(patch(legacy)===patched).toBe(true);
+    const rule=patched.match(/,Enter:(\(e,t\)=>\{if\(V\.v\(V\.G\.getState\(e\)\).*?\}),"Mod-Enter":/)![1];
+    const press=Function("tk","multiline","chat","tn","code","popup",`
+      const V={v:x=>x,G:{getState:()=>popup}}, eQ=()=>true;
+      const tj={dom:{hasAttribute:()=>chat}},X={f:()=>multiline},E={p:()=>"code"};
+      const tI=()=>"submit",tg=()=>"line",t_=()=>"line";
+      return (${rule})({selection:{$from:{parent:{type:code?"code":"text"}}},schema:{nodes:{code_block:"code"}}});
+    `);
+    expect(press("enter",false,true)).toBe("submit");
+    expect(press("enter",true,true)).toBe("submit");
+    expect(press("cmdIfMultiline",false,true)).toBe("submit");
+    expect(press("cmdIfMultiline",true,true)).toBe("line");
+    expect(press("cmdAlways",false,true)).toBe("line");
+    expect(press("enter",false,true,false)).toBe("line");
+    expect(press("enter",false,false)).toBe("line");
+    expect(press("cmdIfMultiline",false,true,undefined,true)).toBe("code");
+    expect(press("enter",false,true,undefined,false,true)).toBe(true);
+  }
   expect(() => patch(patched + " ")).toThrow();
   expect(() => patch(original + stock)).toThrow();
   const expression = patched.match(/p=(t\.isStreaming[^,]+),h=null==n/)![1];

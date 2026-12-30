@@ -4,9 +4,13 @@ package ai.sol.next.auth
 import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class ManagedFailureStage(val streamCode: String? = null, val hint: String? = null) {
-    QUEUE, TICKET, NETWORK, INTERRUPTED, RESPONSE, CAPACITY,
+    QUEUE, ADMISSION, TICKET, NETWORK, INTERRUPTED, RESPONSE, CAPACITY,
     FAILED("completion_failed", "内置模型服务未能完成本次回复。请核对已完成的操作，稍后从上次进度继续，未自动重发。"),
     TIMED_OUT("completion_timeout", "等待模型超时。请先核对进度，再从上次完成处继续。"),
     TRUNCATED("completion_truncated", "回复传输中断。请核对文件或屏幕进度，再继续任务。"),
@@ -52,7 +56,60 @@ internal suspend fun <T> beforeManagedSend(
         if (!eligible || e.expired) throw e
         currentCoroutineContext().ensureActive()
         if (!current()) throw ModelServiceDenied()
+        // Give a short network handoff time to settle before opening the fresh connection.
+        delay(180L)
+        if (!current()) throw ModelServiceDenied()
         return attempt(true)
+    }
+}
+
+/** A fair per-login start budget matching model_service.rs model_run (12 burst, 2/s).
+ * No background pump or orphaned permits. Cancelled waiters reserve no future slots.
+ * The lock covers only admission, never ticket acquisition, HTTP or a stream callback.
+ */
+internal class ManagedAdmission(
+    private val now: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+) {
+    private val gate = Mutex()
+    private var next = now()
+    private var blockedUntil = next
+
+    private suspend fun admit() {
+        val admitted = withTimeoutOrNull(90_000L) {
+            gate.withLock {
+                // Virtual time admits 12 immediate requests, then one every 500 ms.
+                val wait = maxOf(next - 11 * 500L, blockedUntil) - now()
+                if (wait > 0L) pause(wait)
+                currentCoroutineContext().ensureActive()
+                next = maxOf(next, now()) + 500L
+            }
+            true
+        }
+        if (admitted != true) throw ModelServiceUnavailable(stage = ManagedFailureStage.QUEUE)
+    }
+
+    suspend fun <T> run(current: () -> Boolean, send: suspend () -> T): T {
+        var retried = false
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (!current()) throw ModelServiceDenied()
+            admit()
+            if (!current()) throw ModelServiceDenied()
+            try {
+                return send()
+            } catch (e: ModelServiceUnavailable) {
+                // Both failures prove the model has not started. Never retry a generic
+                // 429, ambiguous connection loss, a tool batch or a partial response.
+                if (retried || (e.stage != ManagedFailureStage.ADMISSION &&
+                        e.stage != ManagedFailureStage.QUEUE)) throw e
+                retried = true
+                if (e.stage == ManagedFailureStage.ADMISSION) gate.withLock {
+                    blockedUntil = now() + 600L
+                    next = maxOf(next, blockedUntil + 11 * 500L)
+                }
+            }
+        }
     }
 }
 

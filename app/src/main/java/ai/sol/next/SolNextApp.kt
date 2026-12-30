@@ -217,6 +217,7 @@ class SolNextApp : Application() {
         ai.sol.next.bg.SolMultiVirtualScreenPool(this)
     }
     val vscreenPool: ai.sol.next.bg.SolMultiVirtualScreenPool by vscreenPoolLazy
+    internal val matchReceipts by lazy { ai.sol.next.bridge.MobileMatchReceipts({ noBackupFilesDir }) }
     val skydiveCore: ai.sol.next.bg.SkydiveVirtualCore by lazy { ai.sol.next.bg.SkydiveVirtualCore(this) }
     internal val longScreenTasks by lazy { ai.sol.next.bg.LongScreenTasks(this) }
     private val dotReplyWorkLazy = lazy { ai.sol.next.canvas.DotReplyWork(appScope, auth.account) }

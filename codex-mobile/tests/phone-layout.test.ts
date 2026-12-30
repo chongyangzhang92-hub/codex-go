@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { androidComposerKeys } from "../renderer-patches.mjs";
 
 const source=readFileSync(new URL("../android/phone.js",import.meta.url),"utf8");
 const composerSelector="[data-codex-composer-root]";
@@ -91,6 +92,7 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
   window.top=window;
   runInNewContext(source,{
     window,document,location,innerWidth:400,innerHeight:800,AbortController,Node:{DOCUMENT_POSITION_FOLLOWING:4},
+    __codexApplyMobileModel:environment.__codexApplyMobileModel,
     JSON:{parse:JSON.parse,stringify(value:any){
       const raw=JSON.stringify(value);
       if(value?.type==="layout")encodedLayouts.push(raw);
@@ -734,6 +736,219 @@ test("changing the model allows draft cleanup without submitting to the old acco
   expect(blocked).toBe(3);
 });
 
+const switchRequest={type:"model-switch",token:"switch-1",slug:"raccoon/sn-deepseek",effort:"high",path:"/"};
+const switchReply={type:"model-switched",token:switchRequest.token,slug:switchRequest.slug,path:"/"};
+test("in-place model changes keep text and attachments and wait for Android to release Send",async()=>{
+  const calls:any[]=[];
+  const f=fixture(undefined,{__codexApplyMobileModel:async(slug:string,effort:string,path:string,current:()=>boolean)=>{
+    calls.push([slug,effort,path,current()]);
+    return true;
+  }});
+  f.composer.querySelectorAll=()=>[];
+  f.editor.innerText="草稿";
+  const attachment={};
+  f.editor.querySelector=()=>attachment;
+  f.state({reconnectRequired:true});
+  let blocked=0;
+  const enter={target:f.editor,isTrusted:true,key:"Enter",preventDefault(){blocked++},stopImmediatePropagation(){}};
+  f.enqueue(switchRequest);
+  f.window.emit("keydown",enter);
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  expect(calls).toEqual([[switchRequest.slug,"high","/",true]]);
+  expect(f.messages.at(-1)).toEqual({...switchReply,ok:true});
+  f.window.emit("keydown",enter);
+  expect(blocked).toBe(2);
+  f.state({reconnectRequired:false});
+  f.window.emit("keydown",enter);
+  expect(blocked).toBe(2);
+  expect(f.editor.innerText).toBe("草稿");
+  expect(f.editor.querySelector()).toBe(attachment);
+  expect(f.deleted).toEqual([]);
+  expect(f.messages.some(m=>m.type==="reconnect"||m.type==="send")).toBe(false);
+});
+
+test("model switch refuses busy, unguarded, stale, and noncanonical views without applying a model",()=>{
+  for(const kind of ["unlocked","task","voice","reply","upload","route","temporary","submitting"]){
+    let calls=0;
+    const f=fixture(undefined,{__codexApplyMobileModel:async()=>{calls++;return true}});
+    f.composer.querySelectorAll=()=>[];
+    if(kind==="submitting"){f.editor.innerText="old prompt";keyEnter(f)}
+    f.state({reconnectRequired:kind!=="unlocked",running:kind==="task",chatVoice:kind==="voice"});
+    if(kind==="upload")f.document.documentElement.hasAttribute=(key:string)=>key==="data-solnext-uploading";
+    if(kind==="reply"){
+      const stop=f.document.createElement();stop.dataset.testid="stop-button";f.composer.querySelectorAll=()=>[stop];
+    }
+    if(kind==="route")f.location.pathname="/thread/other";
+    if(kind==="temporary"){
+      f.location.pathname="/thread/client-new-thread%3A1234";f.window.emit("popstate");f.flush();
+    }
+    const path=kind==="temporary"?f.location.pathname:"/";
+    f.enqueue({...switchRequest,path});
+    expect({kind,calls,result:f.messages.at(-1)}).toEqual({kind,calls:0,result:{...switchReply,path,ok:false}});
+  }
+});
+
+test("async model commits are fenced by the request, port, conversation and send gate",async()=>{
+  for(const kind of ["token","port","path","state","running","cancel","fallback"]){
+    const jobs:{current:()=>boolean,finish:(ok:boolean)=>void}[]=[];
+    const f=fixture(undefined,{__codexApplyMobileModel:(_:string,__:string,___:string,current:()=>boolean)=>
+      new Promise<boolean>(finish=>jobs.push({current,finish}))});
+    f.composer.querySelectorAll=()=>[];
+    f.state({reconnectRequired:true});
+    f.enqueue(switchRequest);
+    expect(jobs[0].current()).toBe(true);
+    if(kind==="cancel"){
+      f.enqueue({type:"model-switch-cancel",token:"previous-token"});
+      expect(jobs[0].current()).toBe(true);
+      f.enqueue({type:"model-switch-cancel",token:switchRequest.token});
+    }
+    if(kind==="fallback"){
+      f.editor.querySelector=()=>({});
+      f.enqueue({...autoReconnect,token:""});
+      expect(jobs[0].current()).toBe(true);
+      f.enqueue(autoReconnect);
+      expect(f.messages.at(-1)).toMatchObject({type:"reconnect-blocked",reason:"attachment"});
+    }
+    if(kind==="token")f.enqueue({...switchRequest,token:"switch-2"});
+    if(kind==="port"){
+      const port:any={postMessage:(s:string)=>f.messages.push(JSON.parse(s)),close(){}};
+      f.window.emit("message",{data:"codex.mobile/1",source:null,ports:[port]});
+      port.onmessage({data:JSON.stringify({type:"state",reconnectRequired:true})});
+    }
+    if(kind==="path"){
+      for(const path of ["/thread/next","/"]){f.location.pathname=path;f.window.emit("popstate");f.flush()}
+    }
+    if(kind==="state" || kind==="running"){
+      f.state({reconnectRequired:kind==="running",running:kind==="running"});
+      f.state({reconnectRequired:true});
+    }
+    expect(jobs[0].current()).toBe(false);
+    jobs[0].finish(true);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    expect(f.messages.filter(m=>m.type==="model-switched")).toEqual(kind==="port"?[]:[{...switchReply,ok:false}]);
+    if(kind==="token"){
+      expect(jobs[1].current()).toBe(true);
+      jobs[1].finish(true);
+      await new Promise<void>(resolve=>setImmediate(resolve));
+      expect(f.messages.at(-1)).toEqual({...switchReply,token:"switch-2",ok:true});
+    }
+  }
+});
+
+test("missing or unsuccessful model hooks only notify Android and never trigger a local reload",async()=>{
+  for(const hook of [undefined,async()=>false,async()=>{throw new Error("no route")}]){
+    const f=fixture(undefined,{__codexApplyMobileModel:hook});
+    f.composer.querySelectorAll=()=>[];
+    f.state({reconnectRequired:true});
+    const start=f.messages.length;
+    f.enqueue(switchRequest);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    expect(f.messages.slice(start)).toEqual([{...switchReply,ok:false}]);
+  }
+});
+
+const autoReconnect={type:"reconnect",settings:true,automatic:true,token:"b881a100-8c73-4bff-9ef4-519b0994335f"};
+test("automatic model fallback waits for the current draft reply and restoration paint",()=>{
+  const f=fixture();
+  f.composer.querySelectorAll=()=>[];
+  f.window.codexAppendDraft=(text:string)=>{f.editor.innerText=text;return true};
+  f.state({reconnectRequired:true});
+  const start=f.messages.length;
+  f.enqueue(autoReconnect);
+  f.enqueue({type:"restore",path:"/",draft:"未发送",rev:12});
+  f.enqueue(autoReconnect);
+  expect(f.messages.slice(start)).toEqual(Array(2).fill({
+    type:"reconnect-blocked",automatic:true,token:autoReconnect.token,reason:"draft",
+  }));
+  f.flush();
+  expect(f.editor.innerText).toBe("未发送");
+  expect(f.messages.some(m=>m.type==="reconnect")).toBe(false);
+  f.enqueue(autoReconnect);
+  expect(f.messages.at(-1)).toEqual({type:"reconnect",automatic:true,token:autoReconnect.token,
+    path:"/",rev:13,draft:"未发送"});
+  expect(f.deleted).toEqual([]);
+  expect(f.messages.some(m=>m.type==="send")).toBe(false);
+});
+
+test("automatic model fallback refuses unsafe views silently and never schedules its own retry",()=>{
+  for(const [kind,reason] of [
+    ["hidden","not-ready"],["temporary","not-ready"],["route","not-ready"],["detached","not-ready"],
+    ["ime","composing"],["attachment","attachment"],["upload","attachment"],["task","running"],
+    ["reply","running"],["voice","voice"],["dialog","dialog"],["long","long-draft"],
+  ]){
+    const f=fixture();
+    f.composer.querySelectorAll=()=>[];
+    f.receive({type:"draft-state",path:"/",present:false});
+    f.editor.innerText=kind==="long"?"文".repeat(24001):"未完成的草稿";
+    if(kind==="temporary"){
+      f.location.pathname="/thread/client-new-thread%3Aanything";f.window.emit("popstate");f.flush();
+    }
+    if(kind==="route")f.location.pathname="/thread/other";
+    if(kind==="detached")f.editor.isConnected=false;
+    if(kind==="hidden")f.document.hidden=true;
+    if(kind==="ime")f.document.emit("compositionstart",{target:f.editor});
+    if(kind==="attachment")f.editor.querySelector=()=>({});
+    if(kind==="upload")f.document.documentElement.hasAttribute=(name:string)=>name==="data-solnext-uploading";
+    if(kind==="task")f.state({running:true});
+    if(kind==="voice")f.state({voiceActive:true});
+    if(kind==="dialog")f.document.querySelector=(s:string)=>s.includes("data-sol-dirty")?f.editor:null;
+    if(kind==="reply"){
+      const stop=f.document.createElement();stop.dataset.testid="stop-button";
+      f.composer.querySelectorAll=()=>[stop];
+    }
+    const start=f.messages.length,created=f.created.length;
+    f.enqueue(autoReconnect);
+    expect({kind,messages:f.messages.slice(start)}).toEqual({kind,messages:[
+      {type:"reconnect-blocked",automatic:true,token:autoReconnect.token,reason},
+    ]});
+    expect(f.created.length).toBe(created);
+    expect(f.deleted).toEqual([]);
+    expect(f.frames).toHaveLength(0);
+  }
+});
+
+test("automatic reconnect never restores a submitted prompt or erases its replacement",()=>{
+  for(const edited of [true,false]){
+    const f=fixture();
+    f.composer.querySelectorAll=()=>[];
+    f.location.pathname="/thread/existing";
+    f.window.emit("pageshow");f.flush();
+    f.receive({type:"restore",path:f.location.pathname,draft:"",rev:5});
+    f.editor.innerHTML=f.editor.innerText="第一条";
+    keyEnter(f);
+    f.enqueue(autoReconnect);
+    expect(f.messages.at(-1)).toMatchObject({type:"reconnect-blocked",reason:"submitting"});
+    if(edited){
+      f.editor.innerHTML=f.editor.innerText="下一条";
+      f.document.emit("input",{target:f.editor});
+    }
+    userReceipt(f,"existing","第一条");
+    f.enqueue(autoReconnect);
+    expect(f.messages.at(-1)).toMatchObject({type:"reconnect",token:autoReconnect.token,automatic:true,
+      path:f.location.pathname,draft:edited?"下一条":""});
+    expect(f.messages.some(m=>m.type==="send")).toBe(false);
+  }
+});
+
+test("a new phone port or a missing token cannot reuse an automatic reconnect handshake",()=>{
+  const f=fixture();
+  f.composer.querySelectorAll=()=>[];
+  f.restore("");
+  const start=f.messages.length;
+  f.enqueue({...autoReconnect,token:""});
+  f.enqueue({...autoReconnect,settings:false});
+  expect(f.messages).toHaveLength(start);
+  const port:any={postMessage:(s:string)=>f.messages.push(JSON.parse(s)),close(){}};
+  f.window.emit("message",{data:"codex.mobile/1",source:null,ports:[port]});
+  f.editor.innerText="本地已输入";
+  f.document.emit("focusout",{target:f.editor});
+  const before=f.messages.length;
+  f.enqueue(autoReconnect);
+  expect(f.messages).toHaveLength(before);
+  port.onmessage({data:JSON.stringify(autoReconnect)});
+  expect(f.messages.at(-1)).toMatchObject({type:"reconnect-blocked",reason:"draft"});
+});
+
 test("a temporary thread cannot replace the home draft when switching models",()=>{
   const f=fixture();
   f.composer.querySelectorAll=()=>[];
@@ -1321,6 +1536,103 @@ test("first-message receipt clears only its home backup across either order of n
   }
 });
 
+test("a confirmed home share stays retired when an older native restore lands after returning",()=>{
+  const f=fixture();
+  const text="请核对屏幕上的选项";
+  const appended:string[]=[];
+  f.window.codexAppendDraft=(value:string,el:any)=>{
+    appended.push(value);
+    el.innerText=el.innerHTML=value;
+    return true;
+  };
+  f.receive({type:"quote",id:"shared",path:"/",text});
+  const home=()=>f.messages.filter(m=>m.type==="checkpoint" && m.path==="/").at(-1);
+  const backup=home();
+  expect(backup.draft).toBe(text);
+  const btn={ariaLabel:"发送",closest:(sel:string)=>sel==="button"?btn:null};
+  f.composer.contains=(node:any)=>node===btn || node===f.editor;
+  f.window.emit("click",{isTrusted:true,target:btn});
+  f.editor.innerText=f.editor.innerHTML="";
+  f.location.pathname="/thread/new";
+  f.window.emit("pageshow");f.flush();
+  userReceipt(f,"new",text+"\n");
+  const retired=home();
+  expect(retired.draft).toBe("");
+  expect(retired.rev).toBeGreaterThan(backup.rev);
+  f.location.pathname="/";
+  f.window.emit("pageshow");f.flush();
+  f.receive({...backup,type:"restore",present:true});
+  f.receive({...retired,type:"restore",present:true});
+  expect(appended).toEqual([text]);
+  expect(f.editor.innerText).toBe("");
+  f.receive({type:"restore",path:"/",rev:retired.rev+1,draft:"下一条未发送的草稿",present:true});
+  expect(f.editor.innerText).toBe("下一条未发送的草稿");
+  f.editor.innerText=f.editor.innerHTML="";
+  const next:any={postMessage(){},close(){}};
+  f.window.emit("message",{data:"codex.mobile/1",source:null,ports:[next]});
+  next.onmessage({data:JSON.stringify({type:"restore",path:"/",rev:backup.rev,draft:"新连接上的草稿",present:true})});
+  f.flush();
+  expect(f.editor.innerText).toBe("新连接上的草稿");
+  expect(f.deleted).toEqual([]);
+});
+
+test("a slow first reply keeps only an acknowledged home send in the same temporary thread",()=>{
+  for(const scenario of ["receipt","early","unconfirmed","other","other-temp","return-home","edited","duplicate","no-navigation-api","bound","legacy-bound"]){
+    let now=0,id=0,route=()=>{};
+    const timers=new Map<number,{at:number,fn:Function}>();
+    const f=fixture({now:()=>now,
+      setTimeout(fn:Function,ms:number){timers.set(++id,{at:now+ms,fn});return id},
+      clearTimeout(id:number){timers.delete(id)},
+    },["no-navigation-api","legacy-bound"].includes(scenario)?{}:{navigation:{addEventListener(type:string,fn:()=>void){
+      if(type==="currententrychange")route=fn;
+    }}});
+    const home=()=>f.messages.filter(m=>m.type==="checkpoint"&&m.path==="/").at(-1);
+    const value="检查当前界面";
+    const temporary="/thread/client-new-thread%3A00000000-0000-0000-0000-000000000000";
+    const navigate=(path:string)=>{
+      f.location.pathname=path;
+      if(!f.window.navigation)f.window.emit("pageshow");
+      else route();
+      f.flush();
+    };
+    f.window.codexAppendDraft=(value:string,el:any)=>{el.innerText=el.innerHTML=value;return true};
+    f.receive({type:"quote",id:"share",path:"/",text:value});
+    const btn={ariaLabel:"发送",closest:(sel:string)=>sel==="button"?btn:null};
+    f.composer.contains=(node:any)=>node===btn || node===f.editor;
+    f.window.emit("click",{isTrusted:true,target:btn});
+    if(scenario==="duplicate")f.window.emit("click",{isTrusted:true,target:btn});
+    if(scenario==="edited"){
+      f.editor.innerText=f.editor.innerHTML="新的问题";
+      f.document.emit("input",{target:f.editor});
+      f.document.emit("focusout",{target:f.editor});
+    }
+    if(scenario==="early")userReceipt(f,"actual",value);
+    f.editor.innerText=f.editor.innerHTML="";
+    navigate(temporary);
+    f.window.emit("pageshow");f.flush();
+    if(scenario!=="early"&&scenario!=="unconfirmed")userReceipt(f,"actual",value);
+    if(scenario==="other-temp")navigate(temporary.slice(0,-1)+"1");
+    if(scenario==="return-home")navigate("/");
+    if(scenario==="legacy-bound")f.location.pathname="/thread/actual";
+    if(scenario==="bound"){
+      navigate("/thread/actual");
+      expect(home().draft).toBe("");
+    }
+    now=36000;
+    for(const [id,t] of [...timers])if(t.at<=now){timers.delete(id);t.fn()}
+    if(scenario==="bound"||scenario==="legacy-bound"){
+      expect(home().draft).toBe("");
+      continue;
+    }
+    expect(home().draft).toBe(scenario==="edited"?"新的问题":value);
+    if(scenario==="unconfirmed")userReceipt(f,"actual",value);
+    navigate(scenario==="other"?"/thread/different":"/thread/actual");
+    const accepted=["receipt","early","no-navigation-api"].includes(scenario);
+    expect({scenario,draft:home().draft}).toEqual({scenario,draft:accepted?"":scenario==="edited"?"新的问题":value});
+    expect(f.deleted).toEqual([]);
+  }
+});
+
 test("IME acceptance and trailing form submission cannot send a virtual screen task",()=>{
   const f=fixture();
   f.state({task:true});
@@ -1543,6 +1855,106 @@ test("todo tap adapter skips mouse, keyboard, synthetic, cancelled and stale int
     f.flush();
     expect(hover).toEqual([]);
   }
+});
+
+test("the first touch binds the chat editor before asking Android for its IME, even at startup",()=>{
+  const f=fixture({setTimeout,clearTimeout,now:()=>4});
+  f.document.activeElement=f.document.body;
+  const focus=f.editor.focus;
+  let focused=0;
+  f.editor.focus=()=>{
+    expect(f.messages.some(m=>m.type==="composer-focus")).toBe(false);
+    focused++;focus();
+    f.document.emit("focusin",{target:f.editor});
+  };
+  const line={closest:(s:string)=>s.includes("contenteditable")?f.editor:s===composerSelector?f.composer:null};
+  const touch={target:line,isTrusted:true,pointerType:"touch",isPrimary:true,button:0};
+  f.document.emit("pointerdown",{...touch,isTrusted:false});
+  expect(focused).toBe(0);
+  f.document.emit("pointerdown",touch);
+  expect(f.document.activeElement).toBe(f.editor);
+  f.document.emit("click",touch);
+  expect(focused).toBe(1);
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(1);
+});
+
+test("physical and IME Enter go through the editor once, Shift inserts a line, candidates never submit",()=>{
+  const f=fixture();
+  f.editor.innerText="中文";
+  const events=runInNewContext("("+androidComposerKeys+")",{
+    KeyboardEvent:class {constructor(type:string,fields:any){Object.assign(this,{type},fields)}},
+  })(()=>false,()=>false);
+  const commands:string[]=[];
+  let focused=true, editor=true;
+  const view={
+    editable:true, composing:false, dom:{hasAttribute:(name:string)=>editor&&name==="data-codex-composer"},
+    hasFocus:()=>focused,
+    someProp(name:string,fn:Function) {
+      expect(name).toBe("handleKeyDown");
+      return fn((_:any,e:any)=>{
+        if(!e.repeat)commands.push(e.shiftKey?"newline":e.key);
+        return true;
+      });
+    },
+  };
+  function fire(type:string,timeStamp:number,overrides:object={}){
+    let stopped=false;
+    const e={isTrusted:true,target:f.editor,key:"Enter",keyCode:13,cancelable:true,
+      inputType:"insertParagraph",timeStamp,defaultPrevented:false,
+      stopImmediatePropagation(){stopped=true},stopPropagation(){stopped=true},
+      preventDefault(){this.defaultPrevented=true},...overrides};
+    f.window.emit(type,e);
+    if(!stopped)events[type](view,e);
+    return [stopped,e.defaultPrevented];
+  }
+  expect(fire("keydown",100)).toEqual([true,true]);
+  expect(fire("beforeinput",102)).toEqual([true,true]);
+  expect(commands).toEqual(["Enter"]);
+  expect(fire("keydown",220,{shiftKey:true})).toEqual([true,true]);
+  fire("beforeinput",221,{inputType:"insertLineBreak"});
+  fire("keydown",250,{repeat:true});
+  expect(commands).toEqual(["Enter","newline"]);
+  f.document.emit("compositionstart",{target:f.editor});
+  expect(fire("keydown",400,{keyCode:229})).toEqual([true,false]);
+  expect(fire("beforeinput",401,{isComposing:true})).toEqual([true,false]);
+  f.document.emit("compositionend",{target:f.editor,timeStamp:411});
+  expect(fire("beforeinput",420)).toEqual([true,true]);
+  expect(commands).toEqual(["Enter","newline"]);
+  for(const inputType of ["insertParagraph","insertLineBreak","insertText"])
+    expect(fire("beforeinput",501,{inputType,data:"\n"})).toEqual([true,true]);
+  expect(commands).toEqual(["Enter","newline","Enter","Enter","Enter"]);
+  for(const props of [{isTrusted:false},{cancelable:false},{inputType:"insertFromPaste",data:"\n"}])
+    expect(fire("beforeinput",600,props)).toEqual([false,false]);
+  view.composing=true;fire("beforeinput",700);view.composing=false;
+  focused=false;fire("keydown",800);focused=true;
+  editor=false;fire("keydown",900);
+  expect(commands).toHaveLength(5);
+  expect(f.messages.some(m=>m.type==="send")).toBe(false);
+});
+
+test("a soft Enter in task mode cannot leak to chat or resend via a following form submit",()=>{
+  const f=fixture();
+  f.state({task:true});
+  f.editor.innerText="打开日历";
+  let stopped=0;
+  const event={target:f.editor,isTrusted:true,cancelable:true,timeStamp:400,inputType:"insertParagraph",
+    preventDefault(){},stopImmediatePropagation(){stopped++}};
+  f.window.emit("beforeinput",event);
+  f.window.emit("submit",event);
+  expect(stopped).toBe(2);
+  expect(f.messages.filter(m=>m.type==="send").map(m=>m.text)).toEqual(["打开日历"]);
+});
+
+test("restoring WebView focus before an iframe drag does not summon the keyboard",()=>{
+  const f=fixture({setTimeout,clearTimeout,now:()=>1000});
+  f.editor.closest=(s:string)=>s.includes("contenteditable")||s.includes("data-codex-composer-root")?f.editor:null;
+  f.editor.matches=(s:string)=>s.includes("contenteditable");
+  f.editor.focus();
+  f.window.emit("focus",{target:f.window});
+  f.document.emit("focusin",{target:f.editor});
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(0);
+  f.document.emit("pointerdown",{isTrusted:true,target:f.editor});
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(1);
 });
 
 test("tapping or focusing the composer editor emits composer-focus while buttons do not",()=>{

@@ -38,10 +38,9 @@ import okio.BufferedSink
 /**
  * Resilient mobile inference transport.
  *
- * Guarantees zero duplicate execution of server-processed inference requests while automatically
- * recovering from every common real-world Android failure mode before any response header arrives:
+ * Reconnect before the first request write or after an explicit HTTP/2 refusal.
+ * Losing a response on an idle pooled connection does not prove non-delivery.
  * - Dual-stack broken IPv6 (switches IP family immediately instead of stalling on a 2nd AAAA record)
- * - Stale keep-alive pooled sockets killed by mobile CGNAT / OEM Doze / VPN / Nginx idle timeouts
  * - HTTP/2 GOAWAY (`ConnectionShutdownException`), `REFUSED_STREAM`, and middlebox H2 resets
  *   (downgrades cleanly to a fresh HTTP/1.1 connection and caches H1.1 preference per host)
  * - Transient Conscrypt TCP-reset/Broken-pipe `SSLException`s (excluding handshake/cert errors)
@@ -178,14 +177,17 @@ internal class MobileInferenceTransport(
                 // If CallServerInterceptor never even started writing request headers (e.g. a fresh H2
                 // connection dropped during preface/SETTINGS or a proxy died immediately after TCP connect),
                 // zero bytes of the HTTP request left the phone, so retry is 100% duplicate-free.
-                val preHeaderFailure = (!wasCommitted || !probe.requestHeadersStarted) &&
+                val preHeaderFailure = !probe.requestHeadersStarted && !probe.requestBodyStarted &&
                     isPreHeaderRecoverable(failure)
 
-                val canRetry = when {
+                // A repeatable body is not an idempotent operation. Once writing starts,
+                // only REFUSED_STREAM or a shutdown before stream creation is conclusive.
+                // Pool reuse, EOF and generic H2 resets do not prove rejection.
+                val canRetry = !probe.responseHeadersReceived && when {
                     preHeaderFailure -> true
-                    !probe.responseHeadersReceived && (!probe.requestBodyStarted || bodyRepeatable) ->
-                        h2Unprocessed || h2ResetBeforeHeaders || stalePoolFailure
-                    else -> false
+                    !h2Unprocessed -> false
+                    !probe.requestBodyStarted -> true
+                    else -> failure is StreamResetException && bodyRepeatable
                 }
                 if (!canRetry) throw failure
                 checkCurrent(call)

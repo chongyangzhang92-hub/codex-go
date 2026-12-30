@@ -7136,7 +7136,15 @@ class SolDualDisplayDriver(
                             gameCanvasMode = isGameCanvas,
                             encodeImage = encodeImage,
                             displayId = displayId,
-                        )
+                        ).let { annotated ->
+                            if (cli == null || encodeImage) annotated
+                            else annotated.copy(augmentedElements = CliVisualTargets.refine(
+                                annotated.augmentedElements, bmp.width, bmp.height, argb = bmp::getPixel,
+                            ) { x, y ->
+                                val argb = bmp.getPixel(x, y)
+                                (((argb ushr 16) and 255) * 3 + ((argb ushr 8) and 255) * 6 + (argb and 255)) / 10
+                            })
+                        }
                     } finally {
                         cli?.timing?.let {
                             it.visual++

@@ -23,6 +23,57 @@ class SkydiveStaleRecoveryTest {
         stateId = "s48", structureSig = "page",
     )
 
+    private val search = target.copy(label = "Search", resId = "search")
+    private val oldPage = previous.copy(windowSig = latest.windowSig)
+    private val newPage = page.copy(items = listOf(search.copy(id = 8)))
+
+    @Test fun rejectedTapIsNotACompletedStepAndDoesNotGrantAnotherTap() {
+        val hint = SkydiveVirtualCore.unsentTarget(oldPage, listOf(search), 1, newPage, latest.windowSig)
+        assertEquals(8, hint)
+        val reply = SkydiveVirtualCore.staleReply("tap", "changed", newPage, { true }, hint) { null }
+        assertFalse(reply.ok)
+        assertFalse(reply.delayedTap)
+        assertTrue(reply.text.contains("Do not advance"))
+        assertTrue(reply.text.contains("same target [8]"))
+        assertTrue(reply.text.contains("expected_state=s48"))
+        val lost = SkydiveVirtualCore.staleReply("tap", "changed", newPage, { false }, hint) { null }
+        assertFalse(lost.text.contains("same target"))
+        val batch = SkydiveVirtualCore.staleReply("do_steps", "changed", newPage, { true }, hint) { null }
+        assertFalse(batch.text.contains("same target"))
+    }
+
+    @Test fun ambiguousOrSensitiveButtonsAndWindowTransitionsNeverGetAHint() {
+        fun hint(read: ScreenRead = newPage, old: UiItem = search, win: String = latest.windowSig) =
+            SkydiveVirtualCore.unsentTarget(oldPage, listOf(old), 1, read, win)
+        assertNull(hint(win = previous.windowSig))
+        assertNull(hint(newPage.copy(pkg = "another")))
+        assertNull(hint(newPage.copy(displayId = 9)))
+        assertNull(hint(newPage.copy(width = 800)))
+        assertNull(hint(newPage.copy(items = newPage.items + search)))
+        assertNull(hint(newPage.copy(items = listOf(search.copy(resId = "other")))))
+        assertNull(hint(newPage.copy(items = newPage.items + search.copy(id = 2, nx = 480,
+            nl = 400, nr = 600, label = "Another row owner"))))
+        for (item in listOf(target, search.copy(role = "ocr"), search.copy(label = "微信登录"),
+            search.copy(isPassword = true), search.copy(checkable = true), search.copy(enabled = false))) {
+            assertNull(hint(newPage.copy(items = listOf(item)), item))
+        }
+    }
+
+    @Test fun movedHitReturnsCurrentTreeWithoutSuggestingANewClick() {
+        val old = search.copy(topPx = 66, bottomPx = 86, ny = 45, nt = 39, nb = 51)
+        val read = newPage.copy(formattedTree = "current controls, new positions")
+        val hint = SkydiveVirtualCore.unsentTarget(oldPage, listOf(old), 1, read, latest.windowSig)
+        assertNull(hint)
+        val reply = SkydiveVirtualCore.staleReply("tap", "control moved", read, { true }, hint) { "current" }
+        assertFalse(reply.ok)
+        assertFalse(reply.delayedTap)
+        assertEquals("current", reply.imageBase64Jpeg)
+        assertTrue(reply.text.contains("tap not sent"))
+        assertTrue(reply.text.contains("Do not advance"))
+        assertFalse(reply.text.contains("same target"))
+        assertTrue(reply.text.endsWith(read.formattedTree))
+    }
+
     @Test fun disappearingMeituanPopupReturnsOneRecoveryTreeAndNoInputGrant() {
         val verdict = NocaObservationLedger.evaluateFreshness(previous, latestStateId = "s47",
             livePkg = pkg, liveWindowSig = latest.windowSig, liveDisplayId = 3)

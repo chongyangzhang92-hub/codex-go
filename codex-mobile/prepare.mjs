@@ -70,6 +70,13 @@ export function patchWebviewHtml(rawHtml, { fromApk = false } = {}) {
     }
     html = html.replace(SESSION_SCRIPT_RE, (match) => match + '<script src="/i18n.js"></script>');
   }
+  // Let WebView fetch and compile the desktop's main module while it loads the
+  // bridge. The original bootstrap still decides when to import and run it.
+  const runtime = html.match(/<meta\s+name=["']codex-primary-runtime-preload["']\s+content=["'](\/assets\/async\/[\w-]+\.[\da-f]+\.js)["']/i)?.[1];
+  if (runtime) {
+    const preload = `<link rel="modulepreload" href="${runtime}">`;
+    if (!html.includes(preload)) html = html.replace(SESSION_SCRIPT_RE, (session) => preload + session);
+  }
   // Keep the original renderer root and the CSS layer order. Drop the bundled
   // duplicate blossom loader. CodexLaunchMark renders the native motion once,
   // from cold start through the first interactive frame.

@@ -56,7 +56,7 @@
     });
     return el;
   }
-  let reconnectRequired=false;
+  let reconnectRequired=false, statePort=null, modelSwitch=null;
   let port=null, active=false, preview=false, busy=false, taskRunning=false, voiceActive=false, target="", action="运行";
   let pending=null, current=null, lastLayout=null, queued=false, alertTimer=0;
   const quotes=[], received=new Map();
@@ -686,7 +686,7 @@
     (!!initialStaticLang && !/^en(?:[-_]|$)/i.test(initialStaticLang));
   let localeReadyTimer=0;
   let draftRevCounter=0;
-  let draftReadyPath=null;
+  let draftReadyPath=null, draftReplyPath=null;
   function readDraftRev(){
     try {
       if(typeof sessionStorage!=="undefined"){
@@ -734,21 +734,19 @@
       return true;
     }catch{return false}
   }
-  function savePendingDraft(path,text,rev){
+  function savePendingDraft(path,text,rev,map=readPendingDraftMap()){
     try {
       if(typeof sessionStorage==="undefined")return false;
       sessionStorage.removeItem(LEGACY_PENDING_DRAFT_KEY);
-      if(!text)return clearPendingDraft(path);
-      const map=readPendingDraftMap();
+      if(!text)return clearPendingDraft(path,map);
       const effectiveRev=typeof rev==="number" && Number.isSafeInteger(rev) && rev>0 ? rev : bumpDraftRev();
       map[path]={rev:effectiveRev,text};
       return writePendingDraftMap(map);
     }catch{return false}
   }
-  function loadPendingDraft(expectedPath){
+  function loadPendingDraft(expectedPath,map=readPendingDraftMap()){
     try {
       if(typeof sessionStorage==="undefined")return null;
-      const map=readPendingDraftMap();
       const entry=map[expectedPath];
       if(entry && typeof entry.text==="string" && entry.text){
         const rev=typeof entry.rev==="number" && Number.isSafeInteger(entry.rev) && entry.rev>0 ? entry.rev : 0;
@@ -769,7 +767,7 @@
     }catch{}
     return null;
   }
-  function clearPendingDraft(path){
+  function clearPendingDraft(path,map=readPendingDraftMap()){
     try {
       if(typeof sessionStorage==="undefined")return true;
       sessionStorage.removeItem(LEGACY_PENDING_DRAFT_KEY);
@@ -777,7 +775,6 @@
         sessionStorage.removeItem(PENDING_DRAFTS_KEY);
         return true;
       }
-      const map=readPendingDraftMap();
       if(Object.prototype.hasOwnProperty.call(map,path)){
         delete map[path];
         return writePendingDraftMap(map);
@@ -1472,7 +1469,7 @@
   // Bound checkpoints to the current document and editor. Hold a draft in
   // Android memory across local-server/WebView failures, never in web storage.
   let watchedEditor=null, composingEditor=null, checkpointTimer=0, lastDraft=null, restore=null;
-  let checkpointDue=0, committedAt=null;
+  let checkpointDue=0, committedAt=null, composerEnter=null;
   const now=()=>globalThis.performance?.now()??Date.now();
   function cancelCheckpoint(){
     if(checkpointTimer)clearTimeout(checkpointTimer);
@@ -1485,15 +1482,28 @@
   const chatSubmissions=[];
   const seenChatReceipts=new Set();
   let submissionTimer=0;
+  // lastDraft resets on navigation. Keep only the confirmed home revision
+  // across route changes so a late restore cannot resurrect an accepted send.
+  let retiredHomeRev=0;
   function scheduleSubmissionExpiry(){
     if(submissionTimer)clearTimeout(submissionTimer);
     submissionTimer=0;
     if(!chatSubmissions.length)return;
     const next=Math.min(...chatSubmissions.map(item=>item.expires));
+    if(!Number.isFinite(next))return;
     submissionTimer=setTimeout(()=>{
+      // Older WebViews may miss history.pushState. Reconcile a matching
+      // acknowledgement before expiry, without polling or replaying a send.
+      if(currentPath!==location.pathname && chatSubmissions.some(sent=>sent.receipts?.has(location.pathname)))sync(false);
       const time=now();
       for(let i=chatSubmissions.length-1;i>=0;i--){
-        if(chatSubmissions[i].expires<=time)chatSubmissions.splice(i,1);
+        const sent=chatSubmissions[i];
+        if(sent.expires>time)continue;
+        // The desktop may keep its temporary route until the first model
+        // output. An acknowledged send now waits only for that route to bind.
+        if(sent.temporary===location.pathname && sent.receipts?.size && !sent.edited && !sent.ambiguous){
+          sent.expires=Infinity;
+        }else chatSubmissions.splice(i,1);
       }
       scheduleSubmissionExpiry();
     },Math.max(1,next-now()));
@@ -1538,8 +1548,9 @@
     const stored=loadPendingDraft("/");
     if(stored && stored.draft.trim()!==sent.text)return;
     const rev=bumpDraftRev(stored?.rev||0);
+    retiredHomeRev=rev;
     clearPendingDraft("/");
-    post({type:"checkpoint",path:"/",rev,draft:"",text:"",truncated:false});
+    post({type:"checkpoint",path:"/",rev,draft:"",truncated:false});
   }
   window.addEventListener("message",event=>{
     const msg=event.data;
@@ -1589,8 +1600,7 @@
     const path=draftPath();
     if(path!==location.pathname)return;
     const attachments=hasAttachments(el);
-    let draft=plainText(el);
-    if(attachments)draft="";
+    const draft=attachments?"":plainText(el);
     if(restore && restore.path===path){
       // The renderer can clear the editor while a restore waits for the
       // next animation frame. Only discard the pending copy of this send.
@@ -1600,18 +1610,21 @@
     }
     // Never let an empty editor wipe a per-path sessionStorage draft before native
     // finishes the per-path revision handshake on boot or thread navigation (R3-P1-01).
-    const storedForPath=loadPendingDraft(path);
+    // Share this synchronous read only. Other tabs or later restores may change the map.
+    const drafts=readPendingDraftMap();
+    const storedForPath=loadPendingDraft(path,drafts);
     if(draftReadyPath!==path && !draft && !attachments && storedForPath)return;
     if(draft || attachments)draftReadyPath=path;
     if(lastDraft?.path===path && lastDraft.draft===draft)return;
     const rev=bumpDraftRev(storedForPath?.rev||0);
     lastDraft={path,draft,rev};
     if(draft.length>24000){
-      savePendingDraft(path,draft,rev);
-      post({type:"checkpoint",path,rev,draft:"",text:"",truncated:true});
+      savePendingDraft(path,draft,rev,drafts);
+      post({type:"checkpoint",path,rev,draft:"",truncated:true});
     }else{
-      clearPendingDraft(path);
-      post({type:"checkpoint",path,rev,draft,text:draft,truncated:false});
+      clearPendingDraft(path,drafts);
+      // A second copy can exceed the native frame limit for escaped content.
+      post({type:"checkpoint",path,rev,draft,truncated:false});
     }
   }
   // A candidate string belongs to the keyboard. Only checkpoint committed
@@ -1678,6 +1691,7 @@
     return elapsed>=0 && elapsed<32;
   }
   window.addEventListener("keyup",event=>{
+    if(event.key==="Enter")composerEnter=null;
     if(committedAt!==null && event.key==="Enter" && watchedEditor?.contains(event.target))committedAt=null;
   },true);
   function followEditor(el){
@@ -1685,7 +1699,7 @@
     cancelCheckpoint();
     if(pending && pending.el===watchedEditor)pending.edited=true;
     draftObserver.disconnect();
-    composingEditor=null;committedAt=null;
+    composingEditor=null;committedAt=null;composerEnter=null;
     watchedEditor=el;
     if(!el)return;
     // The native renderer clears its contenteditable programmatically on send.
@@ -1898,7 +1912,7 @@
     }
   });
   window.navigation?.addEventListener("currententrychange",()=>{
-    if(chatVoice && currentPath!==location.pathname)schedule();
+    if((chatVoice || chatSubmissions.length) && currentPath!==location.pathname)schedule();
   });
   // The navigation marker wraps the entire transcript, including old turns.
   const userText="[data-user-message-bubble]";
@@ -2160,7 +2174,7 @@
       previous,previousKey:voiceKey(voiceRow(previous))};
     function sendOnce(){
       if(spokenTurn!==turn)return;
-      if(!chatVoice || active || voiceActive || busy || document.hidden || path!==location.pathname ||
+      if(reconnectRequired || !chatVoice || active || voiceActive || busy || document.hidden || path!==location.pathname ||
          el!==editor() || !visible(el) || generatingReply() ||
          overlay(blockers) || composingEditor || hasAttachments(el) || plainText(el).trim()!==turn.text)
         return finishSpoken(turn);
@@ -2190,25 +2204,62 @@
     event?.stopImmediatePropagation();
     post({type:"reconnect-required"});
   }
-  function reconnect(settings=false){
-    const blocked=reason=>{
+  const switchToken=token=>typeof token==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(token);
+  async function switchModel(msg,channel){
+    const {token,slug,effort,path}=msg;
+    if(!switchToken(token) || typeof slug!=="string" || !slug.trim() || typeof path!=="string")return;
+    modelSwitch=msg;
+    // A renderer import may finish after navigation or a second settings
+    // change. Check the same request again at the actual point of mutation.
+    const isCurrent=()=>modelSwitch===msg && port===channel && statePort===channel &&
+      reconnectRequired && path===currentPath && path===location.pathname && path===draftPath() &&
+      !document.hidden && visible(watchedEditor) && watchedEditor===editor() &&
+      !busy && !pending && !chatSubmissions.length && !taskRunning && !generatingReply() &&
+      !voiceActive && !chatVoice && !official && !spokenTurn && !composingEditor &&
+      !root.hasAttribute("data-solnext-uploading") && !quotes.some(q=>q.uploading);
+    let ok=false;
+    try{
+      // The composer stays mounted, including its existing text and attachments.
+      if(isCurrent() && typeof globalThis.__codexApplyMobileModel==="function")
+        ok=(await globalThis.__codexApplyMobileModel(slug,effort,path,isCurrent))===true && isCurrent();
+    }catch{}
+    if(modelSwitch===msg)modelSwitch=null;
+    // Only Android can release the send gate, via its next state message.
+    if(port===channel)post({type:"model-switched",token,slug,path,ok});
+  }
+  function reconnect(settings=false,token=null){
+    const automatic=token!==null;
+    const blocked=(reason,message)=>{
+      if(automatic)return post({type:"reconnect-blocked",automatic:true,token,reason});
       if(settings)post({type:"reconnect-blocked"});
-      toast(localLabel(reason));
+      toast(localLabel(message));
     };
-    const el=editor();
+    const el=editor(), path=draftPath();
     // A temporary desktop thread does not yet own a native draft key.
-    if(location.pathname!==draftPath() || currentPath!==location.pathname || !el || !visible(el))
-      return blocked("请等输入框加载完成再重新连接");
-    if(composingEditor)return blocked("请先确认输入法候选词");
-    if(busy||hasAttachments(el))return blocked("请先处理附件或等待任务提交完成");
-    if(generatingReply())return blocked("请先停止当前回复或等待完成");
+    if(location.pathname!==path || currentPath!==path || !el || !visible(el) ||
+       (automatic && (document.hidden || el!==watchedEditor)))
+      return blocked("not-ready","请等输入框加载完成再重新连接");
+    if(composingEditor)return blocked("composing","请先确认输入法候选词");
+    if(busy || (automatic && (pending || chatSubmissions.length)))
+      return blocked("submitting","请先处理附件或等待任务提交完成");
+    if(hasAttachments(el) || (automatic && quotes.some(q=>q.uploading)))
+      return blocked("attachment","请先处理附件或等待任务提交完成");
+    if((automatic && taskRunning) || generatingReply())
+      return blocked("running","请先停止当前回复或等待完成");
+    if(automatic){
+      if(chatVoice || voiceActive || official || spokenTurn)return blocked("voice");
+      if(hasDirtyDialog())return blocked("dialog");
+      // A local checkpoint can set draftReadyPath before Android has replied.
+      // Even after the reply, restore may be waiting for the next paint.
+      if(draftReplyPath!==path || restore)return blocked("draft");
+    }
     const draft=plainText(el);
-    if(draft.length>24000)return blocked("草稿过长，请先保存");
+    if(draft.length>24000)return blocked("long-draft","草稿过长，请先保存");
+    modelSwitch=null;
     cancelCheckpoint();
-    const path=draftPath();
     const rev=bumpDraftRev();
-    clearPendingDraft(path);
-    post({type:"reconnect",path,draft,rev});
+    if(!automatic)clearPendingDraft(path);
+    post({type:"reconnect",path,draft,rev,...(automatic?{automatic:true,token}:{})});
   }
   function submit(){
     if(reconnectRequired)return requestReconnect();
@@ -2348,12 +2399,16 @@
       cancelCheckpoint();
       for(const quote of quotes)quote.acceptedBy=null;
       currentPath=location.pathname;
-      restore=null;lastDraft=null;draftReadyPath=null;
+      modelSwitch=null;
+      restore=null;lastDraft=null;draftReadyPath=draftReplyPath=null;
       const nextPath=draftPath();
       for(const sent of [...chatSubmissions]){
-        if(sent.path!=="/" || (nextPath==="/" && !temporaryThread()) || sent.thread){
+        if(sent.path!=="/" || sent.thread){
           forgetSubmission(sent);
-        }else if(nextPath!=="/"){
+        }else if(nextPath==="/"){
+          if(!temporaryThread() || sent.temporary)forgetSubmission(sent);
+          else sent.temporary=location.pathname;
+        }else{
           sent.thread=nextPath;
           finishHomeSubmission(sent);
         }
@@ -2458,7 +2513,9 @@
     lastDraft=null;
     forgetSubmission();
     seenChatReceipts.clear();
-    draftReadyPath=null;
+    retiredHomeRev=0;
+    draftReadyPath=draftReplyPath=null;
+    modelSwitch=statePort=null;
     incomingImages=null;
     // Android replays unacknowledged quotes for the new channel's owner.
     quotes.length=0;
@@ -2533,7 +2590,22 @@
       if(msg.type==="browser-state"){window.solnextBrowser?.receive(msg);return}
       if(msg.type==="codex-tab-open"){window.solnextBrowser?.open(msg.url,msg.requestId);return}
       if(msg.type==="codex-link"){window.solnextBrowser?.follow?.(msg.url);return}
-      if(msg.type==="reconnect"){reconnect(msg.settings===true);return}
+      if(msg.type==="model-switch"){switchModel(msg,attached);return}
+      if(msg.type==="model-switch-cancel"){
+        if(modelSwitch && modelSwitch.token===msg.token)modelSwitch=null;
+        return;
+      }
+      if(msg.type==="reconnect"){
+        if(msg.automatic===true){
+          if(msg.settings===true && switchToken(msg.token)){
+            // A native fallback supersedes a timed-out picker, even when the
+            // current draft or attachments prevent rebuilding the WebView.
+            modelSwitch=null;
+            reconnect(true,msg.token);
+          }
+        }else reconnect(msg.settings===true);
+        return;
+      }
       if(msg.type==="restore" || msg.type==="draft-state"){
         const targetPath=typeof msg.path==="string"?msg.path:"";
         if(targetPath && location.pathname===targetPath && draftPath()===targetPath){
@@ -2541,9 +2613,9 @@
           const incomingText=typeof msg.draft==="string"?msg.draft:(typeof msg.text==="string"?msg.text:"");
           const incomingRev=typeof msg.rev==="number" && Number.isSafeInteger(msg.rev) && msg.rev>0 ? msg.rev : 0;
           const incomingTruncated=msg.truncated===true;
-          const nativePresent=msg.present!==false;
+          const nativePresent=msg.present!==false && !(canonicalPath==="/" && incomingRev>0 && incomingRev<=retiredHomeRev);
           observeDraftRev(incomingRev);
-          draftReadyPath=canonicalPath;
+          draftReadyPath=draftReplyPath=canonicalPath;
           // A delayed ready/path-change reply can predate a local edit or
           // an empty checkpoint. Never reinsert text from that revision.
           if(lastDraft?.path===canonicalPath && lastDraft.rev>=incomingRev)return;
@@ -2583,6 +2655,8 @@
         }
       }else if(msg.type==="state"){
         reconnectRequired=msg.reconnectRequired===true;
+        statePort=attached;
+        if(!reconnectRequired || msg.running || msg.chatVoice || msg.voiceActive)modelSwitch=null;
         if(typeof msg.replyAnimation==="boolean")reflectReplyAnimation(msg.replyAnimation);
         if(typeof msg.systemDark==="boolean"){
           const theme=msg.systemDark?"dark":"light";
@@ -2644,6 +2718,7 @@
     syncLanguagePreference();
   },true);
   window.addEventListener("keydown",event=>{
+    if(event.isTrusted)composerEnter=null;
     if(spokenTurn && event.isTrusted && (event.key==="Tab" || watchedEditor?.contains(event.target)))
       spokenTurn.manualFocus=true;
     if((event.key==="Enter" || event.key===" ")&&!event.isComposing)routePet(event);
@@ -2658,6 +2733,7 @@
       event.stopImmediatePropagation?.();
       return;
     }
+    if(event.isTrusted)composerEnter=event;
     if(event.shiftKey)return;
     if(commitEcho(event)){
       event.preventDefault();event.stopImmediatePropagation();return;
@@ -2667,6 +2743,39 @@
     if(!current?.contains(event.target) || overlay())return;
     event.preventDefault();event.stopImmediatePropagation();
     if(event.isTrusted&&!event.repeat)submit();
+  },true);
+  // Some Android keyboards only request a paragraph, others issue both events.
+  // Keep the same IME guard and receipt handling as a physical Enter. The
+  // actual chat command belongs to the renderer's configured keymap.
+  window.addEventListener("beforeinput",event=>{
+    if(!event.isTrusted || event.defaultPrevented || !event.cancelable ||
+       !watchedEditor?.contains(event.target))return;
+    const key=composerEnter;
+    composerEnter=null;
+    if(event.inputType!=="insertParagraph" && event.inputType!=="insertLineBreak" &&
+       !(event.inputType==="insertText" && event.data==="\n"))return;
+    if(composingEditor || event.isComposing){
+      event.stopImmediatePropagation();
+      return;
+    }
+    const followsKey=key && watchedEditor.contains(key.target) &&
+      event.timeStamp>=key.timeStamp && event.timeStamp-key.timeStamp<100;
+    if(commitEcho(event) || (followsKey && (key.defaultPrevented || key.repeat))){
+      event.preventDefault();event.stopImmediatePropagation();return;
+    }
+    // If a modified key was not bound by the editor, let Android insert
+    // its newline. It must not become a second, unmodified Enter command.
+    if(followsKey && (key.shiftKey || key.altKey || key.ctrlKey || key.metaKey)){
+      event.stopImmediatePropagation();return;
+    }
+    if(reconnectRequired && current?.contains(event.target) && !overlay())return requestReconnect(event);
+    if(!active){
+      if(!followsKey)rememberSubmission(event);
+      return;
+    }
+    if(!current?.contains(event.target) || overlay())return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!followsKey)submit();
   },true);
   window.addEventListener("click",event=>{
     routePet(event);
@@ -2910,7 +3019,7 @@
   },{capture:true,passive:true});
   document.addEventListener("visibilitychange",measureSoon);
   const editableInputSelector='[contenteditable="true"],textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]):not([type="hidden"])';
-  let lastComposerFocusAt=0;
+  let lastComposerFocusAt=-Infinity;
   let lastComposerTypingAt=0;
   function notifyComposerFocus(){
     if(!port || chatVoice)return;
@@ -2956,11 +3065,18 @@
       return;
     }
     if(target.closest('button,a,[role="button"],[data-composer-leading-controls],[data-composer-trailing-controls]'))return;
-    if(target.closest(editableInputSelector)){
+    const edit=target.closest(editableInputSelector);
+    if(edit){
       if(spokenTurn && target.closest(editorSelector))spokenTurn.manualFocus=true;
       // After hiding the keyboard the same field can still be focused.
       // A second tap shows the IME without firing another focusin event.
       if(event.isPrimary!==false)protectEditorScale(target);
+      // Android may grant focus to the host WebView on DOWN while the DOM
+      // still points at the body. Bind the real editor before requesting IME.
+      // Leave default hit-testing intact for caret placement and text selection.
+      if(event.isPrimary!==false && event.pointerType==="touch" &&
+         (edit===editor() || edit.matches?.('textarea[data-pending-input-initialized="true"]')) &&
+         document.activeElement!==edit && visible(edit))edit.focus({preventScroll:true});
       notifyComposerFocus();
       return;
     }
@@ -2995,8 +3111,10 @@
     const edit=target.closest(editableInputSelector) || target.closest(composerSelector)?.querySelector(editorSelector);
     if(edit && visible(edit)){
       if(spokenTurn && edit.matches(editorSelector))spokenTurn.manualFocus=true;
-      if(document.activeElement!==edit)edit.focus({preventScroll:true});
-      lastComposerFocusAt=0;
+      if(document.activeElement!==edit){
+        lastComposerFocusAt=-Infinity;
+        edit.focus({preventScroll:true});
+      }
       notifyComposerFocus();
     }
   },{capture:true,passive:true});
@@ -3010,15 +3128,27 @@
        el.getAttribute("inputmode")==="none" || plainText(el))return;
     el.blur();
   },true);
+  // Android restores the active editor on window focus, sometimes before
+  // hit-testing a first touch in another frame. Only suppress the matching
+  // focus restoration. Direct editor pointerdown and click still request IME.
+  let restoredEditor=null;
+  window.addEventListener("focus",event=>{
+    if(event.target!==window)return;
+    const active=document.activeElement;
+    restoredEditor=active?.matches?.(editorSelector)?active:null;
+    if(restoredEditor)requestAnimationFrame(()=>{restoredEditor=null});
+  });
   document.addEventListener("focusin",event=>{
     const target=event.target;
+    const restored=target===restoredEditor;
+    restoredEditor=null;
     const owner=target?.closest?.(composerSelector);
     if(owner&&owner!==current)schedule();
     else if(owner)measureSoon();
     if(target && typeof target.closest==="function" && target.closest(editableInputSelector)){
       // Desktop restores editor focus on tab changes. Only explicit taps
       // should force the Android keyboard over the restored conversation.
-      if(!desktop || !owner){
+      if(!restored && (!desktop || !owner)){
         protectEditorScale(target);
         notifyComposerFocus();
       }

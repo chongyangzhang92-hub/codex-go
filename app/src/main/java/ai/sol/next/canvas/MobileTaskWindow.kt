@@ -169,6 +169,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
     private val dock=DockPlacement()
     private var touchSlop=0
     private var frameQueued=false
+    private var compactCommit=0L
     private var generation=0
     private var inputRevision=0L
     private val owner=app.auth.account.value?.takeIf { it.uid.isNotBlank() }?.let{it.uid to it.loggedInAtMs}
@@ -197,7 +198,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
                 override fun onViewDetachedFromWindow(v:View) {
                     if(!attached)return
                     // The system removed our only stop control (e.g. overlay permission revoked).
-                    attached=false;dock.cancel();frameQueued=false
+                    attached=false;dock.cancel();frameQueued=false;compactCommit++
                     hideIme()
                     windowUnavailable()
                 }
@@ -327,7 +328,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
     private fun detach(){
         screenObserver.hide()
         if(!attached)return
-        attached=false;dock.cancel();frameQueued=false
+        attached=false;dock.cancel();frameQueued=false;compactCommit++
         hideIme()
         runCatching{windows.removeViewImmediate(ui)}
         lp.flags=lp.flags or LP.FLAG_NOT_FOCUSABLE
@@ -359,9 +360,22 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
         } else screenObserver.hide()
         ui.bind(state)
         ui.visibility=if(hiddenForFrame)View.INVISIBLE else View.VISIBLE
-        val discreet=state.sharing || state.confirm || state.control || state.answer.isNotEmpty() ||
-            !ui.input.text.isNullOrEmpty() || state.voiceActive
-        lp.flags=if(discreet)lp.flags or LP.FLAG_SECURE else lp.flags and LP.FLAG_SECURE.inv()
+        // Never remove protection from a surface still showing the previous panel.
+        // Only a committed, compact frame may be made visible to screen sharing.
+        val frame=++compactCommit
+        if(state.protectPanel(!ui.input.text.isNullOrEmpty()))lp.flags=lp.flags or LP.FLAG_SECURE
+        if(!state.open && !hiddenForFrame && (lp.flags and LP.FLAG_SECURE)!=0) {
+            if(!attached)lp.flags=lp.flags and LP.FLAG_SECURE.inv()
+            else if(ui.isHardwareAccelerated) {
+                ui.viewTreeObserver.registerFrameCommitCallback {
+                    if(frame==compactCommit && attached && !state.open && !hiddenForFrame) {
+                        lp.flags=lp.flags and LP.FLAG_SECURE.inv()
+                        place()
+                    }
+                }
+                ui.invalidate()
+            }
+        }
         // An IME key can arrive as ACTION_OUTSIDE. Keep typing in the focused panel.
         val watchOutside = state.open && (lp.flags and LP.FLAG_NOT_FOCUSABLE) != 0
         lp.flags=if(watchOutside)lp.flags or LP.FLAG_WATCH_OUTSIDE_TOUCH else lp.flags and LP.FLAG_WATCH_OUTSIDE_TOUCH.inv()

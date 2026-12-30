@@ -181,6 +181,7 @@ internal fun missingMobilePermissions(
 internal fun MobileChatFrame(
     app: SolNextApp, palette: OrbitPalette, background: Color, showStops: Boolean, showAccessibility: Boolean,
     permissionTick: Int, onReviewPermissions: () -> Unit,
+    receiptOwner: String?, receiptThread: String?,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val targets = if (showStops) rememberMobileStops(app) else emptyList()
@@ -200,7 +201,16 @@ internal fun MobileChatFrame(
     val health = permissionGuard.accessibilityHealth
     val missing = remember(inventory, health) { missingMobilePermissions(inventory, health) }
     val needsSetup = showAccessibility && (failed || missing.isNotEmpty())
-    val inset = if (targets.isEmpty() && !needsSetup) Modifier else Modifier.statusBarsPadding().displayCutoutPadding()
+    val receipt = if (receiptOwner != null && receiptThread != null) key(receiptOwner, receiptThread) {
+        val revision by app.matchReceipts.revision.collectAsState()
+        var entry by remember { mutableStateOf<ai.sol.next.bridge.MobileMatchReceipts.Entry?>(null) }
+        LaunchedEffect(revision) {
+            entry = withContext(Dispatchers.IO) { app.matchReceipts.latest(receiptOwner, receiptThread) }
+        }
+        entry
+    } else null
+    val inset = if (targets.isEmpty() && !needsSetup && receipt == null) Modifier
+        else Modifier.statusBarsPadding().displayCutoutPadding()
     Column(Modifier.fillMaxSize().background(background).then(inset)) {
         if (needsSetup) {
             val isCodexMobile = ai.sol.next.BuildConfig.SOL_CODEX_MOBILE
@@ -247,8 +257,41 @@ internal fun MobileChatFrame(
             }
         }
         if (targets.isNotEmpty()) MobileScreenStops(app, palette, targets, Modifier.padding(horizontal = 10.dp))
+        if (receipt != null) key(receiptOwner, receiptThread, receipt.turn) {
+            MatchReceiptBanner(receipt, palette)
+        }
         Box(Modifier.weight(1f).fillMaxWidth(), content = content)
     }
+}
+
+@Composable
+private fun MatchReceiptBanner(receipt: ai.sol.next.bridge.MobileMatchReceipts.Entry, palette: OrbitPalette) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = if (receipt.finished) solTr("本机回执 · 对局已结束", "Device receipt · Game ended")
+        else solTr("本机回执 · 对局未完成", "Device receipt · Game incomplete")
+    val at = remember(receipt.time) {
+        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            .format(java.util.Date(receipt.time))
+    }
+    Row(Modifier.fillMaxWidth().background(if (receipt.finished) palette.surfaceHigh else palette.redSoft)
+        .testTag("mobile-match-receipt").clickable(role = Role.Button) { expanded = true }
+        .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = palette.ink, fontSize = 14.sp, lineHeight = 18.sp)
+        Text(solTr("查看记录", "Details"), color = palette.blue, fontSize = 14.sp)
+    }
+    if (expanded) AlertDialog(
+        onDismissRequest = { expanded = false },
+        title = { Text(label) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(at, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(receipt.detail)
+            }
+        },
+        confirmButton = { TextButton(onClick = { expanded = false }) { Text(solTr("关闭", "Close")) } },
+    )
 }
 
 @Composable

@@ -117,8 +117,8 @@ internal class SolShellUiTree {
     /**
      * Reads the live node tree on [displayId] directly via `UiAutomationConnection` and returns the
      * 16 base TSV columns expected by Rust v3.10 `SolNativeKernel.pruneUiTreeTsv()`, prefixed with
-     * `#PKG=<packageName>\n`. Optional column 17 holds a CLI parent marker or the clipped
-     * bounds and focus flag for Skydive. Legacy readers use the same 16 base columns.
+     * `#PKG=<packageName>\n`. Optional trailers carry the parent marker and/or the
+     * clipped bounds and focus flag. Legacy readers use the same 16 base columns.
      */
     fun dumpUiTreeTsv(displayId: Int, width: Int, height: Int): String {
         val ua = ensureConnected() ?: return ""
@@ -133,12 +133,17 @@ internal class SolShellUiTree {
             val queue = ArrayDeque<AccessibilityNodeInfo>()
             val parents = if (displayId > Display.DEFAULT_DISPLAY) ArrayDeque<Int>() else null
             roots.forEach { root -> queue.addLast(root); parents?.addLast(0) }
+            // Only a single application root can attest that another hit under
+            // the same point is the actual ancestor of a leaf button.
+            val containers = if (parents != null && roots.size == 1 && primaryRoot.windowId >= 0)
+                ArrayDeque<Int>().apply { addLast(0) } else null
             var seen = 0
             val rect = Rect()
             try {
                 while (queue.isNotEmpty() && seen < 720) {
                     val node = queue.removeFirst()
                     val parent = parents?.removeFirst() ?: 0
+                    val ancestor = containers?.removeFirst() ?: 0
                     seen++
                     try {
                         if (displayId > Display.DEFAULT_DISPLAY && node.packageName?.toString() != pkg) continue
@@ -174,10 +179,31 @@ internal class SolShellUiTree {
                         if (parent != 0 && children == 0 && effectiveVisible && !password &&
                             !node.isLongClickable && node.isEnabled && !node.isFocused)
                             sb.append("\tp=").append(CliTreeElements.leafMarker(parent))
-                        else if (parents != null && effectiveVisible && (node.isClickable || node.isEditable || node.isCheckable || node.isScrollable)) {
+                        // A leaf can need both its row association and its hit rectangle.
+                        // Neither a row ID nor a normalized centre proves the hit area.
+                        if (parents != null && effectiveVisible && (node.isClickable || node.isEditable || node.isCheckable || node.isScrollable)) {
                             sb.append("\tb=").append(rect.left.coerceIn(0, w)).append(',').append(rect.top.coerceIn(0, h))
                                 .append(',').append(rect.right.coerceIn(0, w)).append(',').append(rect.bottom.coerceIn(0, h))
                                 .append(',').append(if (node.isFocused) '1' else '0')
+                        }
+                        val safe = containers != null && effectiveVisible && !password && node.isEnabled &&
+                            !node.isLongClickable && !node.isEditable && !node.isCheckable && !node.isScrollable &&
+                            !node.isSelected && !node.isFocused && hint.isBlank()
+                        val wrapper = safe && children > 0 && node.isClickable &&
+                            txt.isBlank() && desc.isBlank() && viewId.isBlank() &&
+                            (cls == "android.widget.LinearLayout" || cls == "android.widget.FrameLayout" ||
+                                cls == "android.widget.RelativeLayout") &&
+                            rect.width() >= w * 0.85 && rect.height() >= h * 0.75
+                        if (wrapper) sb.append("\ta=").append(-seen)
+                        else if (ancestor > 0 && safe && node.isClickable && children == 0 &&
+                            cls == "android.widget.Button" && txt.isNotBlank() && viewId.isNotBlank())
+                            sb.append("\ta=").append(ancestor)
+                        val carry = if (wrapper) seen else if (safe && !node.isClickable) ancestor else 0
+                        // Optional root-only trailer. Older readers consume the same first 16
+                        // columns. Never combine a background window with its foreground dialog
+                        // for a counted sequence. No window identity is emitted when ambiguous.
+                        if (seen == 1 && parents != null && roots.size == 1 && node.windowId >= 0) {
+                            sb.append("\tw=").append(node.windowId)
                         }
                         sb.append('\n')
                         val marker = if (parents == null || seen <= roots.size || !effectiveVisible || password ||
@@ -188,7 +214,9 @@ internal class SolShellUiTree {
                                 !node.isSelected && !node.isFocused)
                         else CliTreeElements.marker(seen, children, rect.height(), h)
                         for (i in 0 until children) {
-                            node.getChild(i)?.let { child -> queue.addLast(child); parents?.addLast(marker) }
+                            node.getChild(i)?.let { child -> queue.addLast(child)
+                                parents?.addLast(marker)
+                                containers?.addLast(carry) }
                         }
                     } finally {
                         safeRecycle(node)

@@ -6,20 +6,56 @@ umask 077
 cd "$(dirname "$0")/.."
 root="$(pwd -P)"
 fail() { printf 'Build stopped: %s\n' "$*" >&2; exit 1; }
-case "${1:-}" in
+mode=online
+action=build
+offline=false
+for option in "$@"; do
+case "$option" in
     --help|-h) cat <<'HELP'
-bash scripts/build-public-android.sh [--prepare-only | --test]
+bash scripts/build-public-android.sh [--components] [--offline] [--prepare-only | --test]
 Requires JDK 17, Android SDK 36 + NDK 29, Node 22.12+ and Rust (see docs/BUILD-ANDROID.md).
-First run downloads a pinned public runtime and creates an independent local signing key.
+By default the first run caches verified runtime inputs for future builds.
+--components uses independent CLI, terminal, OCR and desktop files without a previous APK.
+--offline uses only local inputs and previously populated development tool caches.
+--prepare-only verifies inputs and builds Web assets without creating a signing key.
 For an existing signing identity set SOL_KEYSTORE (absolute), SOL_KEYSTORE_PASSWORD,
 SOL_KEY_ALIAS and optionally SOL_KEY_PASSWORD. CODEX_GO_INPUT_APK accepts a local
 copy of the pinned official release. No install, upload or official signing is performed.
 HELP
         exit 0 ;;
-    --prepare-only|--test|"") ;;
+    --prepare-only|--test)
+        [[ "$action" == build ]] || fail "Choose either --prepare-only or --test"
+        action="$option" ;;
+    --offline) offline=true ;;
+    --components) mode=components ;;
     *) fail "See --help" ;;
 esac
-[[ $# -le 1 ]] || fail "See --help"
+done
+if [[ "$mode" == components ]]; then
+    [[ -z "${CODEX_GO_INPUT_APK:-}" ]] || fail "Cannot combine --components with CODEX_GO_INPUT_APK"
+    for var in SOL_AGENT_RT_DIR SOL_TERMUX_DIR SOL_OCR_DIR CODEX_DESKTOP_ASAR \
+        CODEX_DESKTOP_WEBVIEW_ASAR CODEX_4096_SKILLS CODEX_4096_PLUGINS; do
+        [[ "${!var:-}" = /* ]] || fail "Set $var to an absolute path (see docs/BUILD-ANDROID.md)"
+    done
+fi
+npm_flags=(--ignore-scripts --include=dev --include=optional --no-audit --no-fund)
+gradle_flags=(--no-daemon --no-build-cache)
+gradle_cmd=(bash gradlew)
+if [[ "$offline" == true ]]; then
+    if [[ "$mode" == online ]]; then mode=offline; fi
+    npm_flags+=(--offline)
+    gradle_flags+=(--offline)
+    export CARGO_NET_OFFLINE=true
+    if [[ "$action" != --prepare-only ]]; then
+        gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+        # Offline must never start a wrapper download. Use the distribution
+        # installed by this repository's exact Gradle 8.11.1 binary URL.
+        dist="$gradle_home/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c"
+        gradle_cmd=(bash "$dist/gradle-8.11.1/bin/gradle")
+        [[ -f "$dist/gradle-8.11.1-bin.zip.ok" && -f "${gradle_cmd[1]}" && \
+           -f "$dist/gradle-8.11.1/lib/gradle-launcher-8.11.1.jar" ]] || fail "Gradle 8.11.1 missing. Run once online."
+    fi
+fi
 # A developer's private environment must not silently select a vault or old native build.
 unset SOL_VAULT_FILE SOL_PUBLIC_DEEPSEEK_KEY SOL_PREBUILT_KERNEL_DIR SOL_CERT_SHA256
 unset CODEX_WEB_MODULES UNZIP UNZIPOPT ZIPINFO ZIPINFOOPT ZIP ZIPOPT
@@ -47,42 +83,28 @@ if grep -Eiq '^[[:space:]]*sol(Keystore|KeyPassword|KeyAlias|VaultFile|PublicDee
 fi
 cache="$root/build/public-android"
 mkdir -p "$cache"
-pin=bc562fd5b29468e2fa89e42285e37e156a924169b641c823bf0c82f869519d3d
-name=Sol-Next-v0.3.9-build.1122-arm64.apk
-input="${CODEX_GO_INPUT_APK:-$cache/$name}"
-check_input() {
-    local sum
-    if command -v sha256sum >/dev/null; then sum="$(sha256sum <"$1")"
-    else sum="$(shasum -a 256 <"$1")"; fi
-    [[ "${sum%% *}" == "$pin" ]]
-}
-if [[ -n "${CODEX_GO_INPUT_APK:-}" ]]; then
-    [[ -f "$input" ]] && check_input "$input" || fail "Expected the unmodified official $name"
-elif [[ ! -f "$input" ]] || ! check_input "$input"; then
-    part="$(mktemp "$cache/download.XXXXXXXX")"
-    trap 'rm -f -- "$part"' EXIT
-    for url in "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1122/$name" \
-               "https://dl.solnext.app/v0.3.9/$name"; do
-        if curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 599403280 \
-            --connect-timeout 20 --max-time 1200 --retry 2 -o "$part" "$url" && check_input "$part"; then
-            mv -f -- "$part" "$input"
-            break
-        fi
-    done
-    [[ -f "$input" ]] && check_input "$input" || fail "No verified public runtime. See CODEX_GO_INPUT_APK in --help"
-    trap - EXIT
+objects="${XDG_CACHE_HOME:-$HOME/.cache}/codex-go/android-1122"
+if [[ "$mode" != components ]]; then
+    [[ "$objects" = /* && "$objects" != "$root/"* ]] || fail "Keep the component cache outside the source directory"
 fi
 # Stage in a unique directory so stale runtime files cannot enter the new APK.
 stage="$(mktemp -d "$cache/stage.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
-export CODEX_IMPORT_DIR="$stage"
+bundle="$stage/bundle"
+mkdir "$bundle"
 (
-    unset SOL_KEYSTORE SOL_KEYSTORE_PASSWORD SOL_KEY_ALIAS SOL_KEY_PASSWORD
-    npm ci --prefix codex-mobile/codex-web --ignore-scripts --include=dev --include=optional --no-audit --no-fund
-    bash scripts/codex-mobile-from-apk.sh "$input" --rebuild-web --prepare-only
+    unset SOL_KEYSTORE SOL_KEYSTORE_PASSWORD SOL_KEY_ALIAS SOL_KEY_PASSWORD TAR_OPTIONS
+    node scripts/android-inputs.mjs "$bundle" "$objects" "$mode"
+    npm ci --prefix codex-mobile/codex-web "${npm_flags[@]}"
+    export CODEX_WEB_MODULES="$root/codex-mobile/codex-web/node_modules"
+    if [[ "$mode" == components ]]; then
+        node codex-mobile/prepare.mjs "$bundle" --repack
+    else
+        node codex-mobile/prepare.mjs "$bundle" --from-apk
+    fi
+    node "$bundle/stage/node_modules/typescript/bin/tsc" -p "$bundle/stage/src/server/tsconfig.json" --noEmit
 )
-bundle="$stage/$(cat "$stage/active")"
-if [[ "${1:-}" == --prepare-only ]]; then
+if [[ "$action" == --prepare-only ]]; then
     echo "Inputs verified and Web rebuilt. No keys created; temporary files will be removed."
     exit 0
 fi
@@ -116,8 +138,8 @@ node -e 'const fs = require("node:fs"); if (fs.realpathSync(process.env.SOL_KEYS
 keytool -exportcert -alias "$SOL_KEY_ALIAS" -keystore "$SOL_KEYSTORE" \
     -storepass:env SOL_KEYSTORE_PASSWORD -file "$stage/cert.der"
 tasks=(:app:assembleRelease)
-if [[ "${1:-}" == --test ]]; then tasks+=(:sol-core:test :app:testReleaseUnitTest); fi
-bash gradlew --no-daemon --no-build-cache --max-workers="${CODEX_GO_WORKERS:-3}" \
+if [[ "$action" == --test ]]; then tasks+=(:sol-core:test :app:testReleaseUnitTest); fi
+"${gradle_cmd[@]}" "${gradle_flags[@]}" --max-workers="${CODEX_GO_WORKERS:-3}" \
     "-Dorg.gradle.jvmargs=-Xmx8192m -Dfile.encoding=UTF-8 -XX:ActiveProcessorCount=6 -XX:ReservedCodeCacheSize=512m" \
     -Pkotlin.compiler.execution.strategy=in-process \
     -PsolPublicEdition=true -PsolArm64Only=true -PsolLab=false -PsolAurora=false -PsolLite=false \
@@ -127,4 +149,4 @@ bash gradlew --no-daemon --no-build-cache --max-workers="${CODEX_GO_WORKERS:-3}"
     "-PsolCodexWebAssets=$bundle/assets" "${tasks[@]}"
 unset SOL_KEYSTORE_PASSWORD SOL_KEY_PASSWORD
 node scripts/check-public-android.mjs "$ANDROID_HOME/build-tools/36.0.0" "$stage/cert.der" \
-    app/build/outputs/apk/release/app-arm64-v8a-release.apk "$input"
+    app/build/outputs/apk/release/app-arm64-v8a-release.apk

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Local builds have independent signing keys. Official release checks stay separate.
-import {execFileSync} from "node:child_process";
+import {inventory} from "./android-inputs.mjs";
+import {once} from "node:events";
+import {execFileSync, spawn} from "node:child_process";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -8,8 +10,8 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 import {inspectApk, mobileResources} from "./solnext-release-check.mjs";
 
-const [tools, certificate, apk, reference] = process.argv.slice(2);
-assert(reference && process.argv.length === 6, "Usage: check-public-android.mjs BUILD_TOOLS CERT.der APK PINNED_APK");
+const [tools, certificate, apk] = process.argv.slice(2);
+assert(apk && process.argv.length === 5, "Usage: check-public-android.mjs BUILD_TOOLS CERT.der APK");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const read = (file, name) => execFileSync("unzip", ["-p", file, name], {maxBuffer: 64 << 20});
@@ -20,9 +22,18 @@ const report = execFileSync(join(tools, "apksigner"), ["verify", "--print-certs"
 const signers = Array.from(report.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$/gmi), m => m[1].toLowerCase());
 assert.deepEqual(signers, [sha(readFileSync(certificate))], "Expected exactly the local release certificate");
 const {code, version} = await inspectApk(tools, "arm64", apk);
-const expected = entries(reference);
+const expected = new Set([...Object.keys(inventory.runtime), ...inventory.builtAndBundled]);
 const actual = entries(apk);
 for (const name of expected) assert(actual.has(name), "Missing release component " + name);
+// Pin the complete external runtime, including the 95 ARM64 tool libraries.
+for (const [name, digest] of Object.entries(inventory.runtime)) {
+  const member = spawn("unzip", ["-p", apk, name], {stdio:["ignore", "pipe", "inherit"]});
+  const status = once(member, "close");
+  const hash = createHash("sha256");
+  for await (const data of member.stdout) hash.update(data);
+  assert.equal((await status)[0], 0, "Cannot extract " + name);
+  assert.equal(hash.digest("hex"), digest, "Runtime mismatch in " + name);
+}
 const manifest = JSON.parse(read(apk, "assets/codex-go-source/manifest.json"));
 const archive = read(apk, "assets/codex-go-source/source.tgz");
 assert.equal(manifest.versionCode, code);

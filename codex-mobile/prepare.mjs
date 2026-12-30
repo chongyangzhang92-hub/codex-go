@@ -95,6 +95,52 @@ export function patchWebviewHtml(rawHtml, { fromApk = false, detached = false } 
   return html;
 }
 
+// Package only runtime assets. Never touch the input tree or follow a link to
+// the build's installed node_modules while normalizing archive metadata.
+export function writeDesktopZip(runtime, out) {
+  const roots = ["web.pack", "web.index.json", "skills", "skills.sha256", "marketplace",
+    "boot.cjs", "access.cjs", "sqlite.cjs", "pty.cjs", "scratch", "src", "node_modules"];
+  const staging = fs.mkdtempSync(path.join(path.dirname(out), ".desktop-"));
+  const archive = path.join(staging, "desktop.zip");
+  const names = [];
+  const stamp = Date.UTC(2000, 0, 1) / 1000;
+  function stage(name) {
+    if (/[\r\n\\]/.test(name)) throw Error("Invalid desktop archive path");
+    if (name.endsWith("/.DS_Store") || /^src\/server\/.*\.(?:map|d\.ts)$/.test(name)) return;
+    const src = path.join(runtime, name);
+    const target = path.join(staging, name);
+    const stat = fs.lstatSync(src);
+    if (stat.isDirectory()) {
+      fs.mkdirSync(target, {mode: 0o700});
+      names.push(name + "/");
+      for (const child of fs.readdirSync(src).sort()) stage(name + "/" + child);
+    } else if (stat.isFile()) {
+      fs.copyFileSync(src, target, fs.constants.COPYFILE_FICLONE);
+      // Ignore host umask differences without granting access to other users.
+      fs.chmodSync(target, stat.mode & 0o700);
+      names.push(name);
+    } else {
+      throw Error("Unexpected desktop archive entry: " + name);
+    }
+    // Creating children changes the parent directory's modification time.
+    fs.utimesSync(target, stamp, stamp);
+  }
+  try {
+    for (const root of roots) stage(root);
+    // -X omits Unix timestamps and uid/gid. DOS timestamps use local time.
+    // Info-ZIP prepends ZIP and ZIPOPT to argv, even ahead of the destination.
+    const env = {...process.env, TZ: "UTC0"};
+    delete env.ZIP;
+    delete env.ZIPOPT;
+    execFileSync("zip", ["-9qX", "-MM", "-nw", "desktop.zip", "-@"], {
+      cwd: staging, env, input: names.join("\n") + "\n",
+    });
+    fs.renameSync(archive, out);
+  } finally {
+    fs.rmSync(staging, {recursive: true, force: true});
+  }
+}
+
 async function main() {
 const require = createRequire(path.resolve(process.env.CODEX_WEB_MODULES || path.join(repo,"node_modules"),"../package.json"));
 const fromApk = process.argv.includes("--from-apk");
@@ -303,12 +349,7 @@ save(path.join(runtime,"node_modules/original-fs/index.js"),"module.exports = re
 save(path.join(runtime,"node_modules/better-sqlite3/index.js"),"module.exports = require('../../sqlite.cjs');");
 if (!process.argv.includes("--dev")) {
   const out=path.join(assets,"desktop.zip");
-  if (fs.existsSync(out))fs.unlinkSync(out);
-  // Info-ZIP prepends ZIP and ZIPOPT to argv, even ahead of the destination.
-  const env = {...process.env};
-  delete env.ZIP;
-  delete env.ZIPOPT;
-  execFileSync("zip",["-9qr",out,"web.pack","web.index.json","skills","skills.sha256","marketplace","boot.cjs","access.cjs","sqlite.cjs","pty.cjs","scratch","src","node_modules","-x","src/server/*.map","src/server/*.d.ts","*/.DS_Store"],{cwd:runtime, env});
+  writeDesktopZip(runtime, out);
   const checksum=createHash("sha256");
   for await (const bytes of fs.createReadStream(out)) checksum.update(bytes);
   const hash=checksum.digest("hex");

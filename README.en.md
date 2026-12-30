@@ -9,7 +9,7 @@
 <a href="https://dl.solnext.app/fast/?lang=en"><img src="https://solnext.app/media/readme/download-en.svg" alt="Download Android ARM64"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://solnext.app/media/readme/star-en.svg" alt="Star codex go on GitHub"></a><br>
 <sub>[Build 1122](#release) · Android 10–17 · No root · [All platforms](#platforms)</sub>
 
-[Build 1122 source ZIP](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/android-source-1122.1.zip) · [Build and sign the ARM64 release](docs/BUILD-ANDROID.md)
+[Build 1122 source ZIP](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/android-source-1122.2.zip) · [Build and sign the ARM64 release](docs/BUILD-ANDROID.md)
 
 <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/releases"><img src="https://img.shields.io/github/downloads/chongyangzhang92-hub/codex-go/total?style=flat-square&color=2563eb" alt="GitHub release downloads"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/forks"><img src="https://img.shields.io/github/forks/chongyangzhang92-hub/codex-go?style=flat-square&color=7c3aed" alt="GitHub forks"></a> <a href="https://trendshift.io/repositories/384785"><img src="https://img.shields.io/badge/Trendshift-trends-3f51b5?style=flat-square" alt="View Trendshift activity"></a>
 

@@ -17,7 +17,7 @@ internal object ChatCompletionValidation {
     private val textStops = setOf("stop", "end_turn", "stop_sequence", "STOP")
     private val literal = Regex("""true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?""")
 
-    fun requireComplete(reply: JsonObject, request: JsonObject? = null) {
+    fun requireComplete(reply: JsonObject, request: JsonObject? = null, visibleTools: Set<String>? = null) {
         reply.requireSuccess()
         require("object" !in reply || reply["object"] == JsonPrimitive("chat.completion"))
         val choice = requireNotNull((reply["choices"] as? JsonArray)?.singleOrNull() as? JsonObject)
@@ -54,6 +54,7 @@ internal object ChatCompletionValidation {
             val arguments = requireArguments(function.string("arguments"))
             if (catalog != null) {
                 val tool = requireNotNull(SolEmbeddedAgentRuntime.resolveWireTool(catalog, name))
+                if (visibleTools != null) require(catalog.any { (key, entry) -> entry === tool && key in visibleTools })
                 val schema = tool.schema["parameters"] as? JsonObject
                 val required = schema?.get("required") as? JsonArray ?: return@forEachIndexed
                 for (key in required) require(key is JsonPrimitive && key.isString && key.content in arguments)
@@ -91,7 +92,7 @@ internal object ChatCompletionValidation {
         else -> throw IllegalArgumentException("Invalid chat content")
     }
 
-    private fun requireArguments(raw: String): JsonObject {
+    internal fun requireArguments(raw: String): JsonObject {
         require(raw.length in 2..2 * 1024 * 1024)
         // JsonObject keeps the last duplicate key. Compare the original member count
         // with the decoded tree so even an escaped duplicate cannot change an action.

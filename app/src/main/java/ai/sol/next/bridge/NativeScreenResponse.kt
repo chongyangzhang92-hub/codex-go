@@ -14,13 +14,11 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString.Companion.encodeUtf8
 
-/** Repair only virtual-screen calls that this request advertised unambiguously. */
+/** Restore only unambiguous function calls advertised in this Responses request. */
 internal class NativeScreenResponse private constructor(private val aliases: Map<String, Target>) {
     private data class Target(val name: String, val group: String?)
 
     companion object {
-        private const val GROUP = "mcp__sol_bridge"
-        private const val ANDROID_GROUP = NativeComputerUseProtocol.ANDROID_GROUP
         private const val MAX_EVENT = 256L * 1024
         private const val MAX_NATIVE_EVENT = 12L * 1024 * 1024
         private val functionCall = "function_call".encodeUtf8()
@@ -29,11 +27,6 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
             .map { "\"$it\"".encodeUtf8() }
         private val endings = "\r\n".encodeUtf8()
         private val separators = charArrayOf('\r', '\n')
-        private val screenTools = mapOf(
-            GROUP to setOf("sol_vscreen_exec", "sol_task_bridge", MobileScreenSteps.TOOL,
-                MobileFrameApproval.TOOL, MobileComputerUseShare.TOOL, "computer"),
-            ANDROID_GROUP to setOf("computer", "status", "stop", "watch"),
-        )
 
         fun forStream(request: JsonObject) = forRequest(request) ?: NativeScreenResponse(emptyMap())
 
@@ -48,22 +41,19 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
                 else if (target != null) candidates[alias] = target
             }
             fun register(tool: JsonObject, group: String?) {
-                val name = tool.string("name") ?: return
-                val short = name.substringAfterLast("__")
-                if (screenTools.values.none { short in it }) return
-                val qualified = if (group == null) name else "${group}__$short"
-                val server = group ?: name.removeSuffix("__$short")
-                val valid = tool.string("type") == "function" && short in screenTools[server].orEmpty() &&
-                    (name == "${server}__$short" || group != null && name == short)
-                val target = if (valid) Target(name, group) else null
-                registerAlias(short, target)
-                if (qualified != short) registerAlias(qualified, target)
+                val name = tool.string("name")?.takeIf { it.isNotBlank() } ?: return
+                // Custom tools and exact top-level names still reserve their spelling.
+                val target = if (tool.string("type") == "function" && (tool["namespace"] ?: JsonNull) == JsonNull)
+                    Target(name, group) else null
+                MobileToolAliases.aliases(group, name) { alias, allowed ->
+                    registerAlias(alias, if (allowed) target else null)
+                }
             }
             for (entry in tools) {
                 val tool = entry as? JsonObject ?: continue
                 register(tool, null)
                 if (tool.string("type") != "namespace") continue
-                val group = tool.string("name") ?: ""
+                val group = tool.string("name")?.takeIf { it.isNotBlank() } ?: continue
                 for (child in (tool["tools"] as? JsonArray).orEmpty()) {
                     if (child is JsonObject) register(child, group)
                 }

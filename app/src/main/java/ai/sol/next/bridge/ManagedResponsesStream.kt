@@ -113,7 +113,10 @@ internal object ManagedResponsesStream {
         request: JsonObject,
         delivery: Delivery,
         replay: ToolReasoningCache.Route? = null,
-    ) = transfer(source, Turn(out, model, request, delivery, managed = false, replay = replay))
+        packing: ChatToolPacking? = null,
+        visibleTools: Set<String>? = null,
+    ) = transfer(source, Turn(out, model, request, delivery, managed = false, replay = replay,
+        packing = packing, visibleTools = visibleTools))
 
     /** Provider-native adapters write validated events directly, skipping synthetic Chat SSE. */
     internal fun forwardNative(
@@ -321,6 +324,8 @@ internal object ManagedResponsesStream {
         private val delivery: Delivery,
         private val managed: Boolean,
         private val replay: ToolReasoningCache.Route? = null,
+        private val packing: ChatToolPacking? = null,
+        private val visibleTools: Set<String>? = null,
     ) {
         var committed = false
             private set
@@ -958,10 +963,12 @@ internal object ManagedResponsesStream {
         private fun validatedTools(): List<JsonObject> {
             val catalog = if (request != null && calls.isNotEmpty()) SolEmbeddedAgentRuntime.toolCatalog(request) else null
             return calls.map { call ->
-                val name = call.name.toString()
-                val rawArguments = call.arguments.toString()
+                val packed = packing?.unwrap(call.name.toString(), call.arguments.toString())
+                val name = packed?.first ?: call.name.toString()
+                val rawArguments = packed?.second ?: call.arguments.toString()
                 check(identifier.matches(name))
                 val tool = catalog?.let { checkNotNull(SolEmbeddedAgentRuntime.resolveWireTool(it, name)) }
+                if (visibleTools != null) check(catalog?.any { (key, entry) -> entry === tool && key in visibleTools } == true)
                 if (name == ChatPatch.NAME) checkNotNull(tool)
                 val parameters = tool?.schema?.optionalObject("parameters")
                 val arguments = if (!managed && rawArguments.isBlank()) {
@@ -977,8 +984,8 @@ internal object ManagedResponsesStream {
                         check(key is JsonPrimitive && key.isString && key.content in parsed)
                     }
                 }
-                val patch = if (tool?.customPatch == true)
-                    ChatPatch.input(arguments, call.callId, checkNotNull(request)) else null
+                val patch = if (tool?.custom == true)
+                    tool.customInput(arguments, call.callId, checkNotNull(request)) else null
                 buildJsonObject {
                     put("type", if (patch == null) "function_call" else "custom_tool_call")
                     put("id", call.itemId)

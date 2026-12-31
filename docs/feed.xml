@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-31T06:38:48Z</updated>
+  <updated>2026-12-31T07:17:21Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1125 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1125-arm64.apk" length="599083792" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/Sol-Next-v0.3.9-build.1125-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-31:v0.3.9-build.1125</id>
+    <updated>2026-12-31T07:17:21Z</updated>
+    <summary>[Added] More models can use phone, browser, and connected plugin tools directly.
+[Improved] Codex Go adapts to how each model uses tools and keeps track of results across multi-step tasks.
+[Fixed] Resolved missing tools, ambiguity between tools with the same name, and missing results being reported as successful.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1124 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1124" />

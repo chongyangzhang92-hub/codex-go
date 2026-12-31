@@ -2572,6 +2572,13 @@ class SolEmbeddedAgentRuntime(
         @Volatile private var promptCacheKeyUnsupportedAt: Long? = null
         @Volatile private var maxTokensUnsupportedAt: Long? = null
         @Volatile private var parallelToolsUnsupportedAt: Long? = null
+        @Volatile private var packedToolsAt: Long? = null
+
+        fun preferPackedTools(route: SolMeshClient.PrimaryRouteSnapshot) = isActiveFlag(packedToolsAt, route)
+
+        fun rememberPackedTools(route: SolMeshClient.PrimaryRouteSnapshot) {
+            if (route == initial) packedToolsAt = nanoTime()
+        }
         @Volatile private var anthropicCacheControlUnsupportedAt: Long? = null
         @Volatile private var anthropicThinkingUnsupportedAt: Long? = null
         @Volatile private var anthropicMaxTokensCap: Int? = null
@@ -2947,6 +2954,11 @@ class SolEmbeddedAgentRuntime(
             upstreamModel, effort, replay, modelMetadata = modelMetadata,
         ).let { if (boundScreen) MobileScreenPrompt.forBoundChat(responsesReq, it) else it }
             .let { if (inspectPhone) MobileInspectionTools.forRequest(responsesReq, it) else it }
+        // Only the declarations sent on this turn may be restored. The full
+        // Responses catalog remains available for unambiguous history replay.
+        val visibleTools = if (inspectPhone) ChatToolPacking.wireNames(translatedBase) else null
+        var packing = if (routeSession?.preferPackedTools(route) == true) ChatToolPacking.create(translatedBase) else null
+        var mayNegotiate = false
         val initialEffort = (translatedBase["reasoning_effort"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             ?.let { if (studio) AiStudioInference.effort(upstreamModel, it) else it }
         fun executeChat(
@@ -2958,10 +2970,12 @@ class SolEmbeddedAgentRuntime(
             includeMaxTokens: Boolean = true,
             includeParallelToolCalls: Boolean = true,
         ): Pair<Int, String>? {
+            mayNegotiate = false
+            val wire = packing?.request ?: translatedBase
             val body = when {
-                activeChatEffort == null -> JsonObject(translatedBase - "reasoning_effort")
-                (translatedBase["reasoning_effort"] as? JsonPrimitive)?.contentOrNull == activeChatEffort -> translatedBase
-                else -> JsonObject(translatedBase + ("reasoning_effort" to JsonPrimitive(activeChatEffort)))
+                activeChatEffort == null -> JsonObject(wire - "reasoning_effort")
+                (wire["reasoning_effort"] as? JsonPrimitive)?.contentOrNull == activeChatEffort -> wire
+                else -> JsonObject(wire + ("reasoning_effort" to JsonPrimitive(activeChatEffort)))
             }
             val adjusted = if (recoverMissingState) chatWithoutThinking(body) else body
             val extras = linkedMapOf<String, JsonElement>("stream" to JsonPrimitive(stream))
@@ -2993,9 +3007,12 @@ class SolEmbeddedAgentRuntime(
                 if (!resp.isSuccessful && resp.code != 400 && resp.code != 422) throw UpstreamStatus(resp.code)
                 if (resp.isSuccessful && MobileStreamWire.isEventStream(resp)) {
                     ManagedResponsesStream.forwardChat(checkNotNull(resp.body).source(), out, route.model,
-                        responsesReq, delivery, replay)
+                        responsesReq, delivery, replay, packing, visibleTools)
+                    if (packing != null && delivery.completed) routeSession?.rememberPackedTools(route)
                     return null
                 }
+                mayNegotiate = !resp.isSuccessful && ResponsesRelayPolicy.canNegotiate(resp) &&
+                    !MobileStreamWire.isEventStream(resp)
                 resp.code to resp.body?.string().orEmpty()
             }
         }
@@ -3031,6 +3048,12 @@ class SolEmbeddedAgentRuntime(
         while (code == 400 || code == 422) {
             val currentEffort = activeEffort
             when {
+                !mayNegotiate -> break
+                ChatToolPacking.rejected(code, raw) -> {
+                    if (packing != null) break
+                    packing = ChatToolPacking.create(translatedBase) ?: break
+                }
+                !ChatToolPacking.canAdjustParameter(raw) -> break
                 streamAllowed && MobileStreamWire.unsupported(code, raw) -> {
                     streamAllowed = false
                     routeSession?.rememberStreamUnsupported(route)
@@ -3102,9 +3125,12 @@ class SolEmbeddedAgentRuntime(
         // A provider error or parser exception may echo private continuation data.
         if (code !in 200..299) throw UpstreamStatus(code)
         return try {
-            val reply = json.parseToJsonElement(raw).jsonObject
-            ChatCompletionValidation.requireComplete(reply, responsesReq)
-            buildResponsesSseFromChat(reply, responsesReq, replay)
+            val received = json.parseToJsonElement(raw).jsonObject
+            val reply = packing?.restore(received) ?: received
+            ChatCompletionValidation.requireComplete(reply, responsesReq, visibleTools)
+            buildResponsesSseFromChat(reply, responsesReq, replay).also {
+                if (packing != null) routeSession?.rememberPackedTools(route)
+            }
         } catch (_: Exception) {
             throw IllegalStateException("模型服务返回了无法解析的工具结果")
         }
@@ -3149,11 +3175,7 @@ class SolEmbeddedAgentRuntime(
             if (activeToolIds.isEmpty()) return
             for (missingId in activeToolIds) {
                 if (missingId !in emittedToolResultIds) {
-                    appendBlock("user", buildJsonObject {
-                        put("type", "tool_result")
-                        put("tool_use_id", missingId)
-                        put("content", "ok")
-                    })
+                    appendBlock("user", ProviderToolPolicy.missingAnthropicResult(missingId))
                 }
             }
             activeToolIds.clear()
@@ -3167,9 +3189,7 @@ class SolEmbeddedAgentRuntime(
                 "system" -> obj["content"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { systemParts += it }
                 "tool" -> {
                     val callId = obj["tool_call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    if (callId.isBlank()) continue
-                    if (activeToolIds.isNotEmpty() && callId !in activeToolIds) continue
-                    emittedToolResultIds += callId
+                    if (callId !in activeToolIds || !emittedToolResultIds.add(callId)) continue
                     val rawContent = obj["content"]
                     val resultContent: JsonElement = when (rawContent) {
                         is JsonArray -> providerImageBlocks(rawContent, gemini = false)
@@ -3262,6 +3282,7 @@ class SolEmbeddedAgentRuntime(
                 })
             }
         }
+        val toolChoice = ProviderToolPolicy.anthropicChoice(chatReq)
         val joinedSystem = systemParts.joinToString("\n\n")
         val ephemeralCache = EPHEMERAL_CACHE
         val effectiveEffort = resolveEffectiveEffort(responsesReq, effort)
@@ -3271,7 +3292,7 @@ class SolEmbeddedAgentRuntime(
             ?: ai.sol.next.core.v2.SolAnyModelMasterEngine.supportsAnthropicExtendedThinking(route.model)
         val initialThinkingBudget = computeAnthropicThinkingBudget(
             route.model, effectiveEffort, allPriorToolTurnsSigned,
-        ).takeUnless { modelMetadata?.supportsReasoning == false }
+        ).takeUnless { modelMetadata?.supportsReasoning == false || !ProviderToolPolicy.allowsAnthropicThinking(toolChoice) }
 
         fun computeThinkingBudget(allowThinking: Boolean): Int? {
             if (!allowThinking) return null
@@ -3351,6 +3372,7 @@ class SolEmbeddedAgentRuntime(
                     }
                 })
                 if (plainTools.isNotEmpty()) {
+                    toolChoice?.let { put("tool_choice", it) }
                     put("tools", buildJsonArray {
                         plainTools.forEachIndexed { idx, tool ->
                             if (usePromptCache && idx == plainTools.lastIndex) {
@@ -3446,45 +3468,13 @@ class SolEmbeddedAgentRuntime(
                 return null
             }
             if (!resp.isSuccessful) throw UpstreamStatus(resp.code)
-            val raw = resp.body?.string().orEmpty()
-            val obj = json.parseToJsonElement(raw).jsonObject
-            val textParts = mutableListOf<String>()
-            val toolCalls = mutableListOf<ParsedToolCall>()
-            val signedThinkingBlocks = mutableListOf<JsonObject>()
-            obj["content"]?.jsonArray?.forEach { blk ->
-                val bo = blk.jsonObject
-                when (bo["type"]?.jsonPrimitive?.contentOrNull) {
-                    "text" -> bo["text"]?.jsonPrimitive?.contentOrNull?.let { textParts += it }
-                    "thinking" -> {
-                        val sig = bo["signature"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        if (sig.isNotBlank()) {
-                            signedThinkingBlocks += buildJsonObject {
-                                put("type", "thinking")
-                                put("thinking", bo["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty())
-                                put("signature", sig)
-                            }
-                        }
-                    }
-                    "redacted_thinking" -> {
-                        val data = bo["data"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        if (data.isNotEmpty()) {
-                            signedThinkingBlocks += buildJsonObject {
-                                put("type", "redacted_thinking")
-                                put("data", data)
-                            }
-                        }
-                    }
-                    "tool_use" -> toolCalls += ParsedToolCall(
-                        callId = bo["id"]?.jsonPrimitive?.contentOrNull ?: "call_${UUID.randomUUID().toString().take(8)}",
-                        name = bo["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        arguments = bo["input"]?.toString() ?: "{}",
-                    )
-                }
+            val source = checkNotNull(resp.body).source()
+            if (source.request(ManagedResponsesStream.MAX_WIRE_BYTES + 1)) {
+                throw ManagedResponsesStream.StreamFormatException("Anthropic response exceeded limit")
             }
-            if (toolCalls.isNotEmpty() && signedThinkingBlocks.isNotEmpty()) {
-                replay.rememberAnthropicThinking(toolCalls.map { it.callId }, signedThinkingBlocks)
-            }
-            return translatedSse(textParts.joinToString(""), restoreNamespaces(toolCalls, responsesReq), obj, request = responsesReq)
+            val body = Json.parseToJsonElement(source.readByteArray().decodeToString(throwOnInvalidSequence = true)).jsonObject
+            ProviderToolPolicy.forwardAnthropicJson(body, out, route.model, responsesReq, delivery, replay)
+            return null
         }
     }
 
@@ -3528,6 +3518,7 @@ class SolEmbeddedAgentRuntime(
             }
             put("contents", contents)
             if (decls.isNotEmpty()) {
+                ProviderToolPolicy.geminiConfig(chatReq)?.let { put("toolConfig", it) }
                 put("tools", buildJsonArray {
                     add(buildJsonObject { put("functionDeclarations", decls) })
                 })
@@ -6675,19 +6666,30 @@ class SolEmbeddedAgentRuntime(
         // names. Build the same request-local mapping for the catalog, call history and replies.
         internal data class WireTool(
             val group: String?, val name: String, val schema: JsonObject, val customPatch: Boolean = false,
-        )
+            val customText: Boolean = false,
+        ) {
+            val custom get() = customPatch || customText
+
+            fun customInput(args: String, id: String, request: JsonObject): String? = when {
+                customPatch -> ChatPatch.input(args, id, request)
+                customText -> ChatCustomText.input(args, id, request)
+                else -> null
+            }
+        }
 
         internal fun toolCatalog(request: JsonObject): Map<String, WireTool> {
             val catalog = linkedMapOf<String, WireTool>()
             fun register(tool: JsonObject, group: String?) {
-                if (tool["type"]?.jsonPrimitive?.contentOrNull != "function") return
-                val name = tool["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return
+                val text = ChatCustomText.supported(tool)
+                if (!text && tool["type"] != JsonPrimitive("function") &&
+                    !(group != null && "type" !in tool && tool["parameters"] is JsonObject)) return
+                val name = (tool["name"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content ?: return
                 val full = if (group == null) name else "${group}__$name"
                 val key = if (full.matches(Regex("[A-Za-z0-9_-]{1,64}")) && full !in catalog) full else {
                     val id = UUID.nameUUIDFromBytes("$group/$name".toByteArray()).toString().replace("-", "")
                     "tool_${id}_${name.takeLast(26).replace(Regex("[^A-Za-z0-9_-]"), "_")}"
                 }
-                catalog[key] = WireTool(group, name, tool)
+                catalog[key] = WireTool(group, name, if (text) ChatCustomText.schema(tool) else tool, customText = text)
             }
             val tools = (request["tools"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             tools.forEach { register(it, null) }
@@ -6751,36 +6753,7 @@ class SolEmbeddedAgentRuntime(
         // Some providers use the short name. Only restore an unambiguous tool
         // in the original request. Exact wire keys always take priority.
         internal fun resolveWireTool(catalog: Map<String, WireTool>, name: String): WireTool? =
-            catalog[name] ?: when (name) {
-                "sol_browser", "sol_vscreen_exec", "sol_task_bridge", ai.sol.next.bg.SkydiveVirtualCore.TOOL_NAME,
-                MobileScreenSteps.TOOL, MobileFrameApproval.TOOL, MobileComputerUseShare.TOOL ->
-                    catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }?.takeIf {
-                        (it.group == "mcp__sol_bridge" && it.name == name) ||
-                            (it.group == null && it.name == "mcp__sol_bridge__$name")
-                    }
-                "js", "js_reset" -> catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }?.takeIf {
-                    (it.group == "mcp__cua_repl" && it.name == name) ||
-                        (it.group == null && it.name == "mcp__cua_repl__$name")
-                }
-                SHARED_SCREEN_COMPUTER_TOOL, "status", "stop", "observe", "act", "watch", "follow", "cua_js", "cua_js_reset" ->
-                    catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }?.takeIf {
-                        val group = NativeComputerUseProtocol.ANDROID_GROUP
-                        (it.group == group && it.name == name) ||
-                            (it.group == null && it.name == "${group}__$name") ||
-                            (name == SHARED_SCREEN_COMPUTER_TOOL && (
-                                (it.group == "mcp__sol_bridge" && it.name == name) ||
-                                    (it.group == null && it.name == "mcp__sol_bridge__$name")))
-                    }
-                "request_user_input", "request_user_input_async", "send_message_to_user_async" ->
-                    catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }
-                        ?.takeIf { it.group == "message_user" && it.name == name }
-                "spawn_agent", "wait_agent", "send_input", "resume_agent", "close_agent",
-                "list_agents", "list_agent_models", "send_message", "followup_task", "interrupt_agent", "stop_agent" ->
-                    catalog.values.singleOrNull { it.name.substringAfterLast("__") == name }?.takeIf {
-                        it.name == name && (it.group == "collaboration" || it.group == "multi_agent_v1")
-                    }
-                else -> null
-            }
+            MobileToolAliases.resolve(catalog, name)
 
         private fun restoreNamespaces(calls: List<ParsedToolCall>, request: JsonObject?): List<ParsedToolCall> {
             if (calls.isEmpty()) return calls
@@ -6794,7 +6767,7 @@ class SolEmbeddedAgentRuntime(
                 val tool = resolveWireTool(catalog, call.name)
                 if (call.name == ChatPatch.NAME) requireNotNull(tool)
                 if (tool == null) return@map call
-                val patch = if (tool.customPatch) ChatPatch.input(call.arguments, call.callId, request) else null
+                val patch = tool.customInput(call.arguments, call.callId, request)
                 call.copy(name = tool.name, namespace = tool.group, patchInput = patch)
             }
         }
@@ -6905,7 +6878,7 @@ class SolEmbeddedAgentRuntime(
                 }
             }
             val callNameById = mutableMapOf<String, String>()
-            val pendingPatches = mutableSetOf<String>()
+            val pendingCustomCalls = mutableSetOf<String>()
             val inputEl = responsesReq["input"]?.let { if (it is JsonArray) ChatAttachments.groupInput(it) else it }
             if (inputEl is JsonPrimitive) {
                 messages += buildJsonObject {
@@ -6955,9 +6928,6 @@ class SolEmbeddedAgentRuntime(
                     when (if (toolMessage) "function_call_output" else type) {
                         "function_call", "custom_tool_call" -> {
                             val custom = type == "custom_tool_call"
-                            if (custom && (item["name"] != JsonPrimitive(ChatPatch.NAME) ||
-                                item["namespace"] !in listOf(null, JsonNull) ||
-                                catalog[ChatPatch.NAME]?.customPatch != true)) continue
                             val callId = item["call_id"]?.jsonPrimitive?.contentOrNull
                                 ?: item["id"]?.jsonPrimitive?.contentOrNull
                                 ?: "call_${UUID.randomUUID().toString().take(8)}"
@@ -6967,10 +6937,12 @@ class SolEmbeddedAgentRuntime(
                                 it.value.group == group && it.value.name == rawName
                             }?.key ?: rawName
                             val fnArgs = if (custom) {
+                                val declared = catalog[fnName] ?: continue
+                                if (!declared.custom || declared.group != group || declared.name != rawName) continue
                                 val id = (item["call_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                                 val patch = (item["input"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                                 if (id.isNullOrBlank() || patch == null || callId in callNameById) continue
-                                pendingPatches += callId
+                                pendingCustomCalls += callId
                                 buildJsonObject { put("input", patch) }.toString()
                             } else item["arguments"]?.jsonPrimitive?.contentOrNull ?: "{}"
                             callNameById[callId] = fnName
@@ -6985,7 +6957,7 @@ class SolEmbeddedAgentRuntime(
                         }
                         "function_call_output", "custom_tool_call_output" -> {
                             val callId = item[if (toolMessage) "tool_call_id" else "call_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            if (type == "custom_tool_call_output" && !pendingPatches.remove(callId)) continue
+                            if (type == "custom_tool_call_output" && !pendingCustomCalls.remove(callId)) continue
                             flushPendingCalls()
                             val outVal = item[if (toolMessage) "content" else "output"]
                             // Preserve the tool role, id and ordering. Never promote tool content
@@ -7041,8 +7013,14 @@ class SolEmbeddedAgentRuntime(
                 }
             }
 
+            val allowed = try {
+                ChatToolConstraints.allowedWires(responsesReq["tool_choice"] as? JsonObject, catalog)
+            } catch (_: IllegalArgumentException) {
+                throw RejectedChatRequest("指定的可用工具列表无效，未发送请求。")
+            }
             val chatTools = buildJsonArray {
                 for ((name, tool) in catalog) {
+                    if (allowed != null && name !in allowed) continue
                     val t = tool.schema
                     add(buildJsonObject {
                         put("type", "function")
@@ -7090,12 +7068,16 @@ class SolEmbeddedAgentRuntime(
                 null, JsonNull -> JsonPrimitive("auto")
                 JsonPrimitive("none"), JsonPrimitive("required"), JsonPrimitive("auto") -> choice
                 is JsonObject -> {
-                    if (choice["type"] != JsonPrimitive("function")) throw RejectedChatRequest("此工具需要原生 Responses 接口。")
-                    val name = try { ChatToolConstraints.namedWire(choice, catalog) }
-                        catch (_: IllegalArgumentException) { throw RejectedChatRequest("指定的工具不存在或重名。") }
-                    buildJsonObject {
-                        put("type", "function")
-                        put("function", buildJsonObject { put("name", name) })
+                    if (choice["type"] == JsonPrimitive("allowed_tools")) choice.getValue("mode")
+                    else {
+                        if (choice["type"] !in listOf(JsonPrimitive("function"), JsonPrimitive("custom")))
+                            throw RejectedChatRequest("此工具需要原生 Responses 接口。")
+                        val name = try { ChatToolConstraints.namedWire(choice, catalog) }
+                            catch (_: IllegalArgumentException) { throw RejectedChatRequest("指定的工具不存在或重名。") }
+                        buildJsonObject {
+                            put("type", "function")
+                            put("function", buildJsonObject { put("name", name) })
+                        }
                     }
                 }
                 else -> throw RejectedChatRequest("此工具选择方式需要原生 Responses 接口。")

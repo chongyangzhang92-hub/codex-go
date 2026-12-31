@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1125) — 2026-12-31
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125)
+
+- 【新增】更多模型可直接调用手机、浏览器和已连接的插件工具。
+- 【优化】自动适配不同模型的工具调用方式，连续执行任务时更准确地接续上一步。
+- 【修复】解决部分工具找不到、同名工具混淆、操作结果缺失时被误判为成功的问题。
+
+- [Added] More models can use phone, browser, and connected plugin tools directly.
+- [Improved] Codex Go adapts to how each model uses tools and keeps track of results across multi-step tasks.
+- [Fixed] Resolved missing tools, ambiguity between tools with the same name, and missing results being reported as successful.
+
 ## v0.3.9 (Build 1124) — 2026-12-31
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1124)

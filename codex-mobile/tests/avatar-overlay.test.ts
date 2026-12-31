@@ -14,13 +14,13 @@ const code = new Bun.Transpiler({loader:"ts"}).transformSync(
   source.slice(start, end) + "\nglobalThis.control = handleAvatarOverlayControl;",
 );
 
-function fixture(pathname = "/", extras: Record<string,unknown> = {}) {
+function fixture(pathname = "/", extras: Record<string,unknown> = {}, visualViewport?: object) {
   const frames: any[] = [], attached: any[] = [];
   const handlers = new Map<string, Function>();
   const scope: any = {
     ...extras,
     isRecord: (x: unknown) => !!x && typeof x === "object",
-    window: { location:{pathname}, innerWidth:414, innerHeight:844,
+    window: { location:{pathname}, innerWidth:414, innerHeight:844, visualViewport,
       addEventListener:(key:string, fn:Function) => handlers.set(key,fn) },
     document: {
       activeElement: null, documentElement: {dataset:{}}, querySelectorAll:()=>[],
@@ -196,7 +196,7 @@ test("Mini fits a desktop scene through display:contents, clips gaps for touch, 
   expect(disconnected).toBe(2);
 });
 
-function touchMini() {
+function touchMini(visualViewport?: object) {
   const frames = new Set<Function>();
   const handlers = new Map<string, Function>();
   const watched = new Set<unknown>();
@@ -211,7 +211,7 @@ function touchMini() {
     ResizeObserver: class extends Observer { constructor(cb:Function){ super(); resize=cb; } },
     requestAnimationFrame(cb: Function) { frames.add(cb); return 1; },
     cancelAnimationFrame() { frames.clear(); },
-  });
+  }, visualViewport);
   f.control({action:"show", bounds:{width:811, height:330}});
   const frame = f.frames[0];
   frame.getBoundingClientRect = () => ({left:parseFloat(frame.style.left),top:parseFloat(frame.style.top)});
@@ -328,6 +328,28 @@ test("Mini keeps the active error, resume and diagnostics tappable and follows s
   expect(hits(...center() as [number,number])).toBe(true);
 });
 
+test("Mini yields all touches when the error card and permissions notice leave only narrow strips",()=>{
+  const {f,frame,paint,hits,center,mutation,resize}=touchMini();
+  const card={getBoundingClientRect:()=>({top:109,bottom:328,left:16,right:350,width:334,height:219})};
+  const button={isConnected:true,closest:()=>card,classList:{contains:(k:string)=>k==="codex-phone-recovery"}};
+  let top=362;
+  const composer={
+    isConnected:true,getClientRects:()=>[{}],closest:()=>null,
+    getBoundingClientRect:()=>({top,bottom:670,left:16,right:350,width:334,height:670-top}),
+  };
+  f.window.innerWidth=360;f.window.innerHeight=683;
+  f.document.querySelector=()=>button;
+  f.document.querySelectorAll=()=>[composer];
+  f.handlers.get("resize")!();
+  mutation([{type:"childList",target:{ownerDocument:f.document},addedNodes:[button]}]);paint();
+  expect(frame.style.pointerEvents).toBe("none");
+  expect(frame.style.clipPath).toBe("inset(50%)");
+  top=550;resize();paint();
+  expect(hits(...center() as [number,number])).toBe(true);
+  expect(center()[1]).toBeGreaterThan(328);
+  expect(center()[1]).toBeLessThan(550);
+});
+
 test("Mini clears the newest assistant reply and its toolbar without rescanning while scrolling or streaming",()=>{
   const {f,paint,center,pointer,hits,mutation,watched,resize}=touchMini();
   const original=center(), [x,y]=original;
@@ -340,6 +362,7 @@ test("Mini clears the newest assistant reply and its toolbar without rescanning 
     getBoundingClientRect:()=>box(rowHeight-50),contains:(node:any)=>node===reply,
   };
   const main={ownerDocument:f.document,querySelectorAll:(s:string)=>{
+    if(s==="[data-user-message-bubble]")return [];
     expect(s).toBe(answerSelector);
     scans++;
     return reply.isConnected?[reply]:[];
@@ -382,16 +405,97 @@ test("Mini clears the newest assistant reply and its toolbar without rescanning 
   expect(center()).toEqual([x-20,y-15]);
 });
 
-test("Mini keeps the composer tappable in a short viewport with no free parking spot",()=>{
-  const {f,paint,hits,center}=touchMini();
+test("Mini parks clear of the newest user bubble and reply, then restores the requested position",()=>{
+  const {f,paint,center,pointer,hits,mutation,watched,handle}=touchMini();
+  const [x,y]=center();
+  pointer("pointerdown",x,y);pointer("pointerup",284,150);paint();
+  const original=center();
+  let scans=0, top=78;
+  const userSelector="[data-user-message-bubble]";
+  const bubble={
+    nodeType:1,isConnected:true,matches:(s:string)=>s===userSelector,
+    getBoundingClientRect:()=>({top,bottom:top+66,left:114,right:342,width:228,height:66}),
+  };
+  const reply={
+    isConnected:true,closest:()=>null,contains:()=>false,
+    getBoundingClientRect:()=>({top:228,bottom:263,left:16,right:344,width:328,height:35}),
+  };
+  const main={ownerDocument:f.document,querySelectorAll:(s:string)=>{
+    scans++;
+    return s===userSelector?(bubble.isConnected?[bubble]:[]):[reply];
+  }};
+  const composer={
+    isConnected:true,getClientRects:()=>[{}],closest:(s:string)=>s==="main"?main:null,
+    getBoundingClientRect:()=>({top:352,bottom:664,left:16,right:344,width:328,height:312}),
+  };
+  f.document.querySelectorAll=()=>[composer];
+  f.window.innerHeight=683;
+  f.handlers.get("resize")!();paint();
+  expect(watched.has(bubble)).toBe(true);
+  const initialScans=scans;
+  for(let i=0;i<10;i++) {
+    top+=.3;
+    f.handlers.get("scroll")!();paint();
+    const [cx,cy]=center(), {height}=handle.getBoundingClientRect();
+    expect(height).toBeGreaterThanOrEqual(44);
+    expect(cy-height/2).toBeGreaterThanOrEqual(top+66);
+    expect(cy+height/2).toBeLessThan(228);
+    expect(hits(cx,cy)).toBe(true);
+    expect(hits(cx,top+64)).toBe(false);
+  }
+  expect(scans).toBe(initialScans);
+  bubble.isConnected=false;
+  mutation([{type:"childList",target:main}]);paint();
+  expect(watched.has(bubble)).toBe(false);
+  f.window.innerHeight=844;
+  f.handlers.get("resize")!();paint();
+  expect(center()).toEqual(original);
+  bubble.isConnected=true;
+  mutation([{type:"childList",target:main,addedNodes:[bubble]}]);paint();
+  expect(watched.has(bubble)).toBe(true);
+  expect(hits(original[0],top+64)).toBe(false);
+});
+
+test("Mini follows a keyboard that resizes only the visible viewport and restores on dismissal",()=>{
+  const listeners=new Map<string,Function>();
+  const viewport={height:844,scale:1,offsetTop:0,
+    addEventListener:(name:string,fn:Function)=>listeners.set(name,fn)};
+  const {paint,center,handle,hits}=touchMini(viewport);
+  const original=center();
+  for(const [height,offset] of [[260,0],[188,0],[188,93],[310,65],[844,0]]){
+    const event=height===viewport.height?"scroll":"resize";
+    viewport.height=height;viewport.offsetTop=offset;
+    listeners.get(event)!();paint();
+    const [x,y]=center(), half=handle.getBoundingClientRect().height/2;
+    expect(y-half).toBeGreaterThanOrEqual(offset);
+    expect(y+half).toBeLessThanOrEqual(offset+height);
+    expect(hits(x,y)).toBe(true);
+  }
+  viewport.height=308;
+  viewport.scale=2;
+  listeners.get("resize")!();paint();
+  expect(center()).toEqual(original);
+});
+
+test("Mini shrinks intact above the composer in a short viewport and never leaves a clipped strip",()=>{
+  const {f,paint,hits,center,handle,resize}=touchMini();
   f.window.innerHeight=240;
+  let top=114;
   f.document.querySelectorAll=()=>[{
     isConnected:true, getClientRects:()=>[{}], closest:()=>null,
-    getBoundingClientRect:()=>({top:114,bottom:212,left:16,right:398,width:382,height:98}),
+    getBoundingClientRect:()=>({top,bottom:212,left:16,right:398,width:382,height:212-top}),
   }];
   f.handlers.get("resize")!();paint();
   expect(hits(center()[0],145)).toBe(false);
-  expect(hits(center()[0],224)).toBe(true);
+  expect(hits(center()[0],224)).toBe(false);
+  const half=handle.getBoundingClientRect().height/2;
+  expect(center()[1]+half).toBeLessThan(top);
+  expect(hits(center()[0],center()[1]-half)).toBe(true);
+  expect(hits(center()[0],center()[1]+half)).toBe(true);
+  top=36;resize();paint();
+  expect(hits(...center() as [number,number])).toBe(false);
+  top=114;resize();paint();
+  expect(hits(...center() as [number,number])).toBe(true);
 });
 
 test("Mini follows the finger even when its transparent frame fills the phone width",()=>{

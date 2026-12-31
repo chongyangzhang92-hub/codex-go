@@ -53,7 +53,7 @@ internal fun ModelSetupEntry(palette: OrbitPalette, onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(solTr("AI 模型配置助手", "AI model setup"), color = palette.ink,
                     style = SolType.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
-                Text(solTr("检查可用服务，自动选模型并启用", "Find, test and activate a chat model."),
+                Text(solTr("自动推荐，或填写自定义模型", "Get a recommendation or add a custom model."),
                     color = palette.ink2, style = SolType.Caption.copy(fontSize = 13.sp, lineHeight = 18.sp))
             }
             OrbitIcon(OrbitIconKind.CHEVRON_RIGHT, palette.blue, 16.dp)
@@ -101,6 +101,8 @@ internal fun ModelSetupDialog(
         key(account?.uid) {
             val scope = rememberCoroutineScope()
             val focus = LocalFocusManager.current
+            var direct by remember { mutableStateOf(false) }
+            var modelId by remember { mutableStateOf("") }
             var pasted by remember { mutableStateOf("") }
             var preference by remember { mutableStateOf("") }
             var chosen by remember { mutableStateOf<Provider?>(null) }
@@ -122,15 +124,28 @@ internal fun ModelSetupDialog(
             val input = remember(pasted) { ModelSetupAdvisor.parse(pasted) }
             val goal = remember(preference) { ModelSetupAdvisor.parse(preference) }
             val hint = reuse?.let(Flow::savedProvider) ?: input.provider ?: goal.provider
-            val custom = remember(pasted, baseField, additionalKey, reuse) {
-                if (reuse != null) Flow.savedCustom(reuse) else CustomSetup.parse(listOf(baseField, pasted, additionalKey).filter { it.isNotBlank() }.joinToString("\n"))
+            val exact = modelId.trim().takeIf { direct }
+            val custom = remember(pasted, baseField, additionalKey, reuse, exact) {
+                if (exact != null) CustomSetup.fromFields(baseField, pasted, exact)
+                else if (reuse != null) Flow.savedCustom(reuse) else CustomSetup.parse(listOf(baseField, pasted, additionalKey).filter { it.isNotBlank() }.joinToString("\n"))
             }
-            val provider = if (custom == null) hint ?: chosen else null
-            val credential = custom?.key ?: reuse?.apiKey ?: input.key
+            val provider = when {
+                custom != null -> null
+                direct -> Flow.officialProvider(baseField, pasted.trim())
+                else -> hint ?: chosen
+            }
+            val credential = if (direct) pasted.trim() else custom?.key ?: reuse?.apiKey ?: input.key
             val conflict = goal.conflict || goal.key.isNotBlank() || (custom == null &&
                 (input.conflict || baseField.isNotBlank() || (goal.provider != null && goal.provider != hint)))
-            val pref = if (goal.preference == "balanced") custom?.preference ?: input.preference else goal.preference
-            val ready = !conflict && (provider != null || custom != null) && credential.isNotBlank()
+            val pref = when {
+                direct -> "balanced"
+                goal.preference != "balanced" -> goal.preference
+                else -> custom?.preference ?: input.preference
+            }
+            val local = direct && CustomSetup.keylessLocal(baseField.trim())
+            val ready = if (direct) CustomSetup.validModel(modelId.trim()) && (provider != null || custom != null) &&
+                (credential.isNotEmpty() || local)
+            else !conflict && (provider != null || custom != null) && credential.isNotBlank()
             val busy = stage != null
             val done = result?.takeIf { it.issue == null }
             val primary = rememberOrbitEditorialPalette(palette.isDark)
@@ -140,6 +155,7 @@ internal fun ModelSetupDialog(
                 focus.clearFocus(force = true)
                 if (quick || done != null || stage != null) onDismiss() else {
                     pasted = ""; baseField = ""; additionalKey = ""; savedId = null; preference = ""; result = null
+                    direct = false; modelId = ""; chosen = null; addBase = false; pasteNow = false; noClip = false
                     quick = true
                 }
             }
@@ -157,7 +173,7 @@ internal fun ModelSetupDialog(
                 result = null
                 undo = null
                 undoFailed = false
-                stage = Flow.Stage.CATALOG
+                stage = if (direct) Flow.Stage.CHAT else Flow.Stage.CATALOG
                 scope.launch {
                     fun current() = guard.current() &&
                         (reuse == null || store.state.value.profiles.any { it.id == reuse.id &&
@@ -171,7 +187,7 @@ internal fun ModelSetupDialog(
                             fetch = { withContext(Dispatchers.IO) {
                                 Gateway.fetchGatewayModels(base, credential, requestedProtocol)
                             }.also { if (it.ok) metadata = it.modelMetadata } },
-                            custom = custom,
+                            custom = custom, exactModel = exact,
                             check = { candidates ->
                                 val fact = Gateway.catalogMetadata(base, candidates.first(), metadata)
                                 if (vendor != null) ModelSetupProbe.check(vendor, credential, candidates, pref, fact)
@@ -191,7 +207,7 @@ internal fun ModelSetupDialog(
                                             Gateway.automaticProtocol(base, wire, model) && !it.builtInRelay &&
                                         it.apiKey == credential && it.chatModel == model && store.isProfileConfigured(it) &&
                                         store.state.value.profiles.contains(it) }
-                                    val profile = if (match != null) store.activateCheckedChat(match, catalog)
+                                    val profile = if (match != null) store.activateCheckedChat(match, catalog.takeUnless { direct })
                                     else store.upsertProfile(
                                         id = null, name = label + " · " + model,
                                         kind = if (vendor == Provider.GOOGLE) "gemini" else vendor?.name?.lowercase() ?: "custom",
@@ -250,7 +266,7 @@ internal fun ModelSetupDialog(
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OrbitIcon(OrbitIconKind.GEM, palette.blue, 22.dp)
-                        Text(solTr("AI 模型配置助手", "AI model setup"), color = palette.ink,
+                        Text(if (direct) solTr("自定义模型", "Custom model") else solTr("AI 模型配置助手", "AI model setup"), color = palette.ink,
                             style = SolType.Title.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.weight(1f))
                         IconButton(onClick = ::leave, enabled = stage != Flow.Stage.SAVE,
@@ -260,7 +276,7 @@ internal fun ModelSetupDialog(
                     }
                     if (quick) {
                         ModelQuickStart(app, palette, setup, currentModel, onUseKey = { quick = false },
-                            onDetails = onDismiss, onReady = onSuccess)
+                            onCustom = { direct = true; quick = false }, onDetails = onDismiss, onReady = onSuccess)
                     } else Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when {
@@ -268,7 +284,8 @@ internal fun ModelSetupDialog(
                                 Text(solTr("已启用对话模型", "Chat model active"), color = palette.green,
                                     style = SolType.Title.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold))
                                 Text(done.model, color = palette.ink, style = SolType.Body)
-                                Text(solTr("已获取 ${done.count} 个模型，试聊成功。原有配置仍可使用。",
+                                Text(if (direct) solTr("试聊成功，已保存并启用指定模型。", "Chat test passed. Your custom model is active.")
+                                    else solTr("已获取 ${done.count} 个模型，试聊成功。原有配置仍可使用。",
                                     "Found ${done.count} models. Chat test passed. Your previous profiles are still available."),
                                     color = palette.ink2, style = SolType.Caption)
                                 val restored = solTr("已恢复上一个对话模型", "Previous chat model restored")
@@ -284,6 +301,54 @@ internal fun ModelSetupDialog(
                                 }
                                 if (undoFailed) Text(solTr("无法恢复，请在模型设置中检查当前选择。", "Couldn’t restore. Check the current selection in model settings."),
                                     color = palette.red, style = SolType.Caption)
+                            }
+                            direct -> {
+                                Text(solTr("填写完整模型 ID，助手会自动选择接口，无需获取模型列表。",
+                                    "Enter the exact model ID. I’ll choose the API format without listing models."),
+                                    color = palette.ink2, style = SolType.Caption)
+                                OutlinedTextField(value = baseField, onValueChange = {
+                                    baseField = it; result = null
+                                }, label = { Text(solTr("API 地址", "API URL")) },
+                                    placeholder = { Text("https://api.example.com/v1") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                                    modifier = Modifier.fillMaxWidth().testTag("setup-custom-url"), enabled = !busy,
+                                    singleLine = true, shape = RoundedCornerShape(14.dp))
+                                OutlinedTextField(value = pasted, onValueChange = {
+                                    pasted = it; result = null
+                                }, label = { Text(if (local) solTr("API 密钥（本机可选）", "API key (optional on device)") else solTr("API 密钥", "API key")) },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                                    modifier = Modifier.fillMaxWidth().testTag("setup-custom-key"), enabled = !busy,
+                                    singleLine = true, shape = RoundedCornerShape(14.dp))
+                                OutlinedTextField(value = modelId, onValueChange = {
+                                    modelId = it; result = null
+                                }, label = { Text(solTr("模型 ID", "Model ID")) },
+                                    placeholder = { Text("vendor/model-name") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                                    modifier = Modifier.fillMaxWidth().testTag("setup-custom-id"), enabled = !busy,
+                                    singleLine = true, shape = RoundedCornerShape(14.dp))
+                                if (modelId.isNotBlank() && !CustomSetup.validModel(modelId.trim())) {
+                                    Text(solTr("请填写完整的模型 ID，不要填写密钥或网址。", "Enter a model ID, not a key or URL."),
+                                        color = palette.red, style = SolType.Caption)
+                                } else if (!ready && baseField.isNotBlank() && modelId.isNotBlank() && (local || pasted.isNotBlank())) {
+                                    Text(solTr("请核对地址和密钥。非本机地址需使用 HTTPS。", "Check your URL and key. Remote services require HTTPS."),
+                                        color = palette.red, style = SolType.Caption)
+                                }
+                                val host = (custom?.baseUrl ?: provider?.baseUrl)?.toHttpUrlOrNull()?.host
+                                if (ready && host != null) Text(solTr("将向 $host 试聊，可能消耗额度。通过后切换对话模型。",
+                                    "Test with $host and switch chat models on success. Usage charges may apply."),
+                                    style = SolType.Caption, color = palette.ink2)
+                                result?.issue?.let { issue ->
+                                    val text = when {
+                                        issue == Flow.Issue.CREDENTIAL && credential.isEmpty() ->
+                                            solTr("本机服务拒绝访问，请检查是否需要密钥或模型授权。",
+                                                "The local service denied access. Check whether it requires a key or model permission.")
+                                        issue == Flow.Issue.NO_MATCH ->
+                                            solTr("请核对模型 ID 和服务地址是否匹配。", "Check the model ID and service URL.")
+                                        else -> issueText(issue, false)
+                                    }
+                                    Text(text, color = palette.red, style = SolType.Caption)
+                                }
                             }
                             else -> {
                                 Text(solTr("粘贴官方密钥，或第三方服务商的地址与密钥。我会帮你选好模型并测试连接。",
@@ -378,7 +443,7 @@ internal fun ModelSetupDialog(
                         }
                     }
                     if (!quick) {
-                        val clipboard = pasted.isBlank() && reuse == null && baseField.isBlank() && done == null
+                        val clipboard = !direct && pasted.isBlank() && reuse == null && baseField.isBlank() && done == null
                         val canStart = ready || done != null || clipboard
                         Surface(onClick = {
                             if (done != null) onSuccess(success + " · " + done.model)
@@ -399,7 +464,11 @@ internal fun ModelSetupDialog(
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = primary.obsidianFg, strokeWidth = 2.dp)
                                     Spacer(Modifier.width(9.dp))
                                 }
-                                Text(stage?.let { stageText(it) } ?: if (done != null) solTr("完成", "Done")
+                                Text(stage?.let {
+                                    if (direct && it == Flow.Stage.CHAT) solTr("正在测试指定模型", "Testing your model")
+                                    else stageText(it)
+                                } ?: if (done != null) solTr("完成", "Done")
+                                    else if (direct) solTr("测试并启用", "Test and activate")
                                     else if (clipboard) solTr("粘贴并自动配置", "Paste and set up")
                                     else solTr("自动配置并启用", "Set up and activate"),
                                     color = if (canStart) primary.obsidianFg else palette.ink3,
@@ -408,10 +477,10 @@ internal fun ModelSetupDialog(
                         }
                         if (done == null && !busy) {
                             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                if (account != null) TextButton(onClick = {
+                                if (direct || account != null) TextButton(onClick = {
                                     leave()
                                 }) { Text(solTr("返回智能配置", "Back to automatic setup"), color = palette.blue) }
-                                TextButton(onClick = onManual) { Text(solTr("手动添加", "Manual setup"), color = palette.ink2) }
+                                TextButton(onClick = onManual) { Text(if (direct) solTr("高级设置", "Advanced setup") else solTr("手动添加", "Manual setup"), color = palette.ink2) }
                             }
                         }
                     }

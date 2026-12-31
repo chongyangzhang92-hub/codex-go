@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -2261,6 +2262,7 @@ internal suspend fun probeCustomModelConnectivity(
     apiKey: String,
     explicitProtocol: String = SolProviderGateway.PROTO_AUTO,
     modelMetadata: SolProviderGateway.ModelMetadata? = null,
+    transport: okhttp3.Call.Factory? = null,
 ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     if (!SolProviderGateway.isAllowedDeepSeekModel(modelId, baseUrl)) {
         return@withContext false to "模型 ID 无效，未发送测试请求"
@@ -2375,7 +2377,7 @@ internal suspend fun probeCustomModelConnectivity(
 
     val t0 = System.nanoTime()
     runCatching {
-        val client = SolSharedHttp.newBuilder()
+        val client = transport ?: SolSharedHttp.newBuilder()
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
@@ -2390,14 +2392,15 @@ internal suspend fun probeCustomModelConnectivity(
             var payload = initialPayload
             var tryAlternate = false
             while (true) {
+                ensureActive()
                 val retryTokenLimit = client.newCall(buildRequest(wire, parsedUrl, payload)).execute().use { response ->
                     statusCode = response.code
+                    tryAlternate = wire != candidateWires.last() && ResponsesRelayPolicy.rejectedProbePath(response)
+                    if (tryAlternate) return@use false
                     val body = response.peekBody(32_769L)
                     respBody = body.string()
                     val canRetry = ResponsesRelayPolicy.canNegotiate(response) && body.contentLength() <= 32_768L
-                    tryAlternate = canRetry && (ResponsesRelayPolicy.rejectedPath(response) ||
-                        ResponsesRelayPolicy.missingPath(statusCode, respBody, chat = wire == SolProviderGateway.PROTO_OPENAI))
-                    canRetry && !tryAlternate && statusCode == 400 && wire == SolProviderGateway.PROTO_OPENAI &&
+                    canRetry && statusCode == 400 && wire == SolProviderGateway.PROTO_OPENAI &&
                         payload == initialPayload && (respBody.contains("max_tokens", true) ||
                         respBody.contains("max_completion_tokens", true))
                 }

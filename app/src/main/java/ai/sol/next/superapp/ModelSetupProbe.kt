@@ -60,11 +60,12 @@ internal object ModelSetupProbe {
         transport: Call.Factory, current: () -> Boolean = { true }, modelMetadata: Gateway.ModelMetadata? = null,
     ): Result {
         // Validate the original value first. Normalization alone can silently strip query credentials.
-        if (protocol !in customProtocols || !CustomSetup.validBase(baseUrl) || key in baseUrl) return Result(failure = Failure.INVALID)
+        if (protocol !in customProtocols || !CustomSetup.validBase(baseUrl) || (key.isNotEmpty() && key in baseUrl)) return Result(failure = Failure.INVALID)
         val base = Gateway.normalizeGatewayBaseUrl(baseUrl)
         val options = candidates.take(6).distinct()
-        if (!CustomSetup.validBase(base) || !CustomSetup.validKey(key) || options.isEmpty() ||
-            options.any { !CustomSetup.validModel(it) || key in it }) return Result(failure = Failure.INVALID)
+        val keyless = key.isEmpty() && CustomSetup.keylessLocal(base)
+        if (!CustomSetup.validBase(base) || (!keyless && !CustomSetup.validKey(key)) || options.isEmpty() ||
+            options.any { !CustomSetup.validModel(it) || (!keyless && key in it) }) return Result(failure = Failure.INVALID)
         // Use the same first request as ordinary CLI chat. Official providers have
         // their own pinned request in probe() and cannot enter via validBase().
         val mode = Gateway.automaticProtocol(baseUrl, protocol, options.first())
@@ -78,7 +79,7 @@ internal object ModelSetupProbe {
             currentCoroutineContext().ensureActive()
             if (!current()) return Reply(-1)
             return send(request(base, mode, null, key, options.first(), prompt), transport,
-                checkResponsesPath = automatic && mode == Gateway.PROTO_OPENAI_RESPONSES)
+                checkEndpoint = automatic && mode == wire)
         }
         var actual = wire
         var reply = attempt(actual)
@@ -121,7 +122,7 @@ internal object ModelSetupProbe {
 
     private class Reply(val code: Int, val raw: String = "", val missingPath: Boolean = false)
 
-    private suspend fun send(request: Request, transport: Call.Factory, checkResponsesPath: Boolean = false): Reply {
+    private suspend fun send(request: Request, transport: Call.Factory, checkEndpoint: Boolean = false): Reply {
         return suspendCancellableCoroutine { cont ->
             val call = transport.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
@@ -134,15 +135,10 @@ internal object ModelSetupProbe {
                     val result = try {
                         response.use {
                             if (!cont.isActive) return
-                            if (checkResponsesPath && ResponsesRelayPolicy.rejectedPath(it))
+                            if (checkEndpoint && ResponsesRelayPolicy.rejectedProbePath(it))
                                 return@use Reply(it.code, missingPath = true)
                             val body = it.peekBody(MAX_RESPONSE + 1)
-                            if (body.contentLength() > MAX_RESPONSE) Reply(-1) else {
-                                val raw = body.string()
-                                Reply(it.code, raw, ResponsesRelayPolicy.canNegotiate(it) &&
-                                    ResponsesRelayPolicy.missingPath(it.code, raw,
-                                        chat = request.url.encodedPath.endsWith("/chat/completions")))
-                            }
+                            if (body.contentLength() > MAX_RESPONSE) Reply(-1) else Reply(it.code, body.string())
                         }
                     } catch (_: IOException) {
                         Reply(0)
@@ -162,16 +158,19 @@ internal object ModelSetupProbe {
         val builder = Request.Builder().header("Accept", if (stream) "text/event-stream, application/json" else "application/json")
         val path = when (protocol) {
             Gateway.PROTO_GEMINI -> {
-                builder.header("x-goog-api-key", key)
+                if (key.isNotEmpty()) builder.header("x-goog-api-key", key)
                 "models/${model.removePrefix("models/")}:generateContent"
             }
             Gateway.PROTO_ANTHROPIC -> {
-                builder.header("x-api-key", key).header("anthropic-version", "2023-06-01")
-                if (provider == null) builder.header("Authorization", "Bearer $key")
+                builder.header("anthropic-version", "2023-06-01")
+                if (key.isNotEmpty()) {
+                    builder.header("x-api-key", key)
+                    if (provider == null) builder.header("Authorization", "Bearer $key")
+                }
                 "messages"
             }
             else -> {
-                builder.header("Authorization", "Bearer $key")
+                if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
                 if (protocol == Gateway.PROTO_OPENAI_RESPONSES) "responses" else "chat/completions"
             }
         }

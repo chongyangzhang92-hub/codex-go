@@ -469,7 +469,7 @@ class SolCcSwitchStore private constructor(
 
     /** Activate the profile that was actually checked. Do not apply another
      * account's catalog if the profile was edited during the network call. */
-    internal fun activateCheckedChat(expected: ProviderProfile, catalog: SolProviderGateway.ModelsFetchResult) =
+    internal fun activateCheckedChat(expected: ProviderProfile, catalog: SolProviderGateway.ModelsFetchResult?) =
         assignModuleSlot("chat", expected.id, null, expected, catalog)
 
     private fun assignModuleSlot(

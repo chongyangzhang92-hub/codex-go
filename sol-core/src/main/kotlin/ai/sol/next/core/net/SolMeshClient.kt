@@ -46,6 +46,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.ByteString
+import okio.ByteString.Companion.encodeUtf8
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.DatagramPacket
@@ -749,7 +751,9 @@ class SolMeshClient(
         @Volatile var supportsAnthropicPromptCache: Boolean = true,
     )
 
-    private val endpointCaps = java.util.concurrent.ConcurrentHashMap<String, EndpointCapabilities>()
+    // A relay can expose different tools, protocols and limits per credential.
+    private data class CapabilityKey(val base: String, val model: String, val protocol: String, val credential: ByteString)
+    private val endpointCaps = java.util.concurrent.ConcurrentHashMap<CapabilityKey, EndpointCapabilities>()
     /** Bounded cache of Gemini 3 `extra_content` / `thought_signature` by toolCallId so Turn 2+ calls preserve signatures. */
     private val toolCallExtraContentCache = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
     /** Bounded cache of Anthropic extended thinking `(thinkingText, signature)` by toolCallId for Turn 2+ tool loops. */
@@ -863,8 +867,13 @@ class SolMeshClient(
         )
     }
 
-    private fun capsFor(baseUrl: String, model: String): EndpointCapabilities =
-        endpointCaps.computeIfAbsent("$baseUrl|$model") { defaultCapsFor(model, baseUrl) }
+    private fun capsFor(baseUrl: String, model: String, protocol: String, token: String): EndpointCapabilities {
+        val key = CapabilityKey(baseUrl, model, SolProviderGateway.normalizeProtocol(protocol), token.encodeUtf8().sha256())
+        return endpointCaps.computeIfAbsent(key) { defaultCapsFor(model, baseUrl) }
+    }
+
+    private fun capsFor(route: ChatRouteCandidate) =
+        capsFor(route.baseUrl, route.model, route.protocol, route.bearerToken)
 
     /** Returns the active primary node baseUrl, or `""` if not configured. */
     fun activePrimaryBaseUrl(): String =
@@ -886,7 +895,8 @@ class SolMeshClient(
             (effectiveBase.isBlank() || normalizeBaseUrl(effectiveBase).equals(normalizeBaseUrl(primary.baseUrl), ignoreCase = true))
         val effectiveModel = if (sameAsPrimary) primary!!.model else cleanModel
         return if (effectiveBase.isNotBlank()) {
-            capsFor(effectiveBase, effectiveModel).supportsVision
+            if (sameAsPrimary) capsFor(checkNotNull(primary)).supportsVision
+            else defaultCapsFor(effectiveModel, effectiveBase).supportsVision
         } else {
             !isKnownTextOnlyModel(effectiveModel, effectiveBase)
         }
@@ -1104,7 +1114,7 @@ class SolMeshClient(
             cleanAlias != GB10_FALLBACK_MODEL
         if (canUsePrimary) {
             val effectiveModel = selectedModel
-            val caps = capsFor(resolvedBase, effectiveModel)
+            val caps = capsFor(resolvedBase, effectiveModel, snapshot.protocol, resolvedKey)
             val isKeylessLocalCandidate = snapshot.allowKeylessLocal && resolvedKey.isBlank()
             out += ChatRouteCandidate(
                 label = when {
@@ -1137,7 +1147,7 @@ class SolMeshClient(
                 if (!backupSnap.isBuiltInCharity && bBase.isNotBlank() && (bKey.isNotBlank() || backupSnap.allowKeylessLocal) &&
                     out.none { it.baseUrl == bBase && it.model == bModel && it.bearerToken == bKey }
                 ) {
-                    val bCaps = capsFor(bBase, bModel)
+                    val bCaps = capsFor(bBase, bModel, backupSnap.protocol, bKey)
                     out += ChatRouteCandidate(
                         label = "hybrid-backup-${idx + 1}",
                         baseUrl = bBase,
@@ -1177,7 +1187,7 @@ class SolMeshClient(
             extraHedgeEndpointsProvider?.invoke().orEmpty().forEachIndexed { idx, (rawBase, key, model) ->
                 val base = normalizeBaseUrl(rawBase)
                 val mdl = model.trim().ifEmpty { resolvedModel }
-                val caps = capsFor(base, mdl)
+                val caps = capsFor(base, mdl, SolProviderGateway.PROTO_AUTO, key.trim())
                 if (base.isNotBlank() && out.none { it.baseUrl == base && it.model == mdl }) {
                     out += ChatRouteCandidate(
                         label = "hedge-arm-${idx + 2}",
@@ -1535,7 +1545,7 @@ class SolMeshClient(
     ): Long = withContext(Dispatchers.IO) {
         val cand = buildChatCandidates(modelAlias, reasoningEffort).firstOrNull() ?: return@withContext -1L
         if (isAnthropicNativeEndpoint(cand.baseUrl, cand.protocol) || isGeminiNativeEndpoint(cand.baseUrl, cand.protocol, cand.model)) return@withContext -1L
-        val caps = capsFor(cand.baseUrl, cand.model)
+        val caps = capsFor(cand)
         // Byte-for-byte prefix alignment with TriSystemOrchestrator (single immutable system prompt + coreToolDefinitions)
         // and reasoning_effort="none" so KV warmup finishes in ~250ms with 100% server-side prefix match!
         val messages = applyActiveSystemPrompt(
@@ -1638,7 +1648,7 @@ class SolMeshClient(
         if (base.isBlank() || (key.isBlank() && !isLocalNoKeyOk)) {
             return@withContext false to "尚未填写 API Key，请先填入你的模型 API Key"
         }
-        val caps = capsFor(base, model)
+        val caps = capsFor(base, model, snap.protocol, key)
         if (isAnthropicNativeEndpoint(base, snap.protocol)) {
             val pingBody = buildJsonObject {
                 put("model", model)
@@ -2127,7 +2137,7 @@ class SolMeshClient(
                         // Universal 4-Pass HTTP 400 Capability Self-Healer for ALL BYOK & local providers:
                         // Learns offending parameters ONCE into `endpointCaps` so Turn 2..N pay ZERO repeat 400s,
                         // and breaks immediately if a pass changes zero capability bits.
-                        val caps = capsFor(cand.baseUrl, cand.model)
+                        val caps = capsFor(cand)
                         var curCand = cand
                         var curMsgs = effectiveMessages
                         var curToolChoice = toolChoice
@@ -2755,7 +2765,7 @@ class SolMeshClient(
         onFirstPayload: (() -> Unit)? = null,
         maxTokens: Int? = null,
     ): StreamCompletion {
-        val caps = capsFor(cand.baseUrl, cand.model)
+        val caps = capsFor(cand)
         // Universal Text-Model Multimodal Empowerment: if target model is pure text-only and messages contain
         // images/screenshots/video contact sheets, transparently distill them into rich spatial+OCR+scene text!
         val effectiveMessages = if (!caps.supportsVision && messages.any { it.imageBatch.isNotEmpty() || (visionDistiller != null && it.hasImages) }) {
@@ -3736,7 +3746,7 @@ class SolMeshClient(
         onFirstPayload: (() -> Unit)?,
         maxTokens: Int? = null,
     ): StreamCompletion {
-        val caps = capsFor(cand.baseUrl, cand.model)
+        val caps = capsFor(cand)
         val wantStream = caps.supportsStreaming
         val wireThinking = cand.wireThinking(messages, "anthropic")
         // Guard multi-turn Anthropic extended thinking: official Anthropic API allows Turn 2+ extended thinking
@@ -4380,7 +4390,7 @@ class SolMeshClient(
         onFirstPayload: (() -> Unit)?,
         maxTokens: Int? = null,
     ): StreamCompletion {
-        val caps = capsFor(cand.baseUrl, cand.model)
+        val caps = capsFor(cand)
         val wantStream = caps.supportsStreaming
         val wireThinking = cand.wireThinking(messages, "gemini")
         val cappedMax = maxTokens?.takeIf { it > 0 }?.let { tok ->
@@ -4659,7 +4669,7 @@ class SolMeshClient(
         onFirstPayload: (() -> Unit)?,
         maxTokens: Int? = null,
     ): StreamCompletion {
-        val caps = capsFor(cand.baseUrl, cand.model)
+        val caps = capsFor(cand)
         val wantStream = caps.supportsStreaming
         val redactPii = privacyFirewallEnabledProvider()
         fun safeText(raw: String): String =

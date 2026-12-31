@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** Validate a buffered provider reply before generating any SSE or caching a tool result. */
+/** Shared Chat validation before publishing calls or caching a tool result. */
 internal object ChatCompletionValidation {
     // Same wire limits and BYOK identifiers as ManagedResponsesStream.
     private val callId = Regex("[A-Za-z0-9_.:/+@-]{1,192}")
@@ -67,9 +67,12 @@ internal object ChatCompletionValidation {
     private fun JsonObject.string(key: String): String =
         requireNotNull((get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content)
 
-    private fun JsonObject.requireSuccess() {
+    fun requireToolFragment(part: JsonObject) = part.requireSuccess(streaming = true)
+
+    private fun JsonObject.requireSuccess(streaming: Boolean = false) {
         require(value("error") == null && value("incomplete_details") == null)
-        require("status" !in this || this["status"] == JsonPrimitive("completed"))
+        require("status" !in this || this["status"] == JsonPrimitive("completed") ||
+            streaming && this["status"] == JsonPrimitive("in_progress"))
     }
 
     private fun visibleText(content: JsonElement?): Boolean = when (content) {

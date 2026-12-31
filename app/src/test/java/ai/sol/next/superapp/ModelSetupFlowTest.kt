@@ -194,6 +194,79 @@ class ModelSetupFlowTest {
         }
     }
 
+    @Test fun customFormPinsTheModelSkipsDiscoveryAndCommitsOnlyAfterChat() = runBlocking {
+        val id = "raccoon/sn-deepseek-v4-1-flash-1214"
+        val relay = "https://relay.test/sub/v1"
+        val draft = checkNotNull(CustomSetup.fromFields(" $relay/chat/completions ", " test-only-key ", " $id "))
+        assertEquals(relay, draft.baseUrl)
+        assertEquals(id, draft.model)
+        assertEquals(Gateway.PROTO_AUTO_CHAT, draft.protocol)
+        for (answer in listOf(id, "second", null)) {
+            val stages = mutableListOf<Setup.Stage>()
+            val saved = mutableListOf<String>()
+            val result = Setup.run(null, draft.key, "balanced", { true }, { stages.add(it) },
+                fetch = { error("explicit IDs must work without a models endpoint") },
+                check = { choices ->
+                    assertEquals(listOf(id), choices)
+                    ModelSetupProbe.Result(answer, if (answer == null) ModelSetupProbe.Failure.MODEL else null)
+                },
+                save = { model, models, wire ->
+                    assertEquals(listOf(id), models.models)
+                    assertEquals(Gateway.PROTO_AUTO_CHAT, wire)
+                    saved.add(model)
+                }, custom = draft, exactModel = id)
+            if (answer == id) {
+                assertEquals(listOf(Setup.Stage.CHAT, Setup.Stage.SAVE), stages)
+                assertEquals(listOf(id), saved)
+                assertEquals(id, result.model)
+            } else {
+                assertEquals(Setup.Issue.CHAT, result.issue)
+                assertEquals(listOf(Setup.Stage.CHAT), stages)
+                assertTrue(saved.isEmpty())
+            }
+        }
+    }
+
+    @Test fun customFormKeepsTheWorkingFirstAttemptAfterProtocolDiscovery() = runBlocking {
+        val model = "vendor/opaque"
+        for ((route, actual, expected) in listOf(
+            Triple("responses", Gateway.PROTO_OPENAI, Gateway.PROTO_AUTO_CHAT),
+            Triple("chat/completions", Gateway.PROTO_OPENAI_RESPONSES, Gateway.PROTO_AUTO_RESPONSES),
+        )) {
+            val draft = checkNotNull(CustomSetup.fromFields("https://relay.test/v1/$route", "test-only-key", model))
+            val result = Setup.run(null, draft.key, "balanced", { true }, {},
+                fetch = { error("No catalog for explicit IDs") },
+                check = { ModelSetupProbe.Result(model, protocol = actual) },
+                save = { _, _, wire ->
+                    assertEquals(expected, wire)
+                    assertEquals(actual, Gateway.resolveCodexWireProtocol(draft.baseUrl, wire, model))
+                    true
+                }, custom = draft, exactModel = model)
+            assertEquals(model, result.model)
+        }
+    }
+
+    @Test fun customFormOnlyAllowsKeylessLoopbackAndRejectsCrossFieldPastes() = runBlocking {
+        val local = "http://127.0.0.1:3425/v1"
+        val model = "vendor/My-Chat:free"
+        for (url in listOf(local, "https://relay.test/v1")) {
+            val draft = checkNotNull(CustomSetup.fromFields(url, "", model))
+            val result = Setup.run(null, "", "balanced", { true }, {},
+                { error("no catalog") }, { assertEquals(local, url); ModelSetupProbe.Result(it.single()) },
+                { id, _, _ -> id == model }, custom = draft, exactModel = model)
+            if (url == local) assertEquals(model, result.model) else assertEquals(Setup.Issue.CREDENTIAL, result.issue)
+        }
+        assertNull(CustomSetup.fromFields(local, "test-only-key", "model\nbase_url=https://other.test"))
+        assertNull(CustomSetup.fromFields("https://relay.test/v1?k=bad", "test-only-key", model))
+        assertNull(CustomSetup.fromFields("http://relay.test/v1", "test-only-key", model))
+        assertNull(CustomSetup.fromFields(local, "test-only-key", "vendor/test-only-key"))
+        val googleKey = "AI" + "za" + "a1".repeat(17)
+        assertEquals(google, Setup.officialProvider(google.baseUrl, googleKey))
+        assertNull(Setup.officialProvider("https://relay.test/v1", googleKey))
+        assertNull(Setup.officialProvider("https://api.openai.com/v1", googleKey))
+        assertNull(CustomSetup.fromFields("https://relay.test/v1", googleKey, model))
+    }
+
     @Test fun customEndpointWithDisabledCatalogUsesOnlyExplicitModel() = runBlocking {
         val draft = checkNotNull(CustomSetup.parse("https://relay.example.org/v1/chat/completions\nsk-example1234567890\nmodel=demo-vision-v2"))
         var tested = 0

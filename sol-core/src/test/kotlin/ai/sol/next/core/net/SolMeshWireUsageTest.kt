@@ -25,6 +25,36 @@ class SolMeshWireUsageTest {
         return checkNotNull(LiveUsage.snapshots.value[turn])
     }
 
+    @Test fun streamCompatibilityIsLearnedForTheCurrentCredentialAndProtocolOnly() = runBlocking {
+        MockWebServer().use { server ->
+            var selected = SolMeshClient.PrimaryRouteSnapshot(server.url("/v1").toString(),
+                "fixture-a", "fixture-model", protocol = "openai", suppressCloudFallback = true)
+            val client = SolMeshClient(routerBaseUrl = "", deepseekBaseUrl = "", worldDirectUrl = "",
+                worldPublicUrl = "", publicEngineUrl = "", hedgedRacingEnabledProvider = { false },
+                transientRetryBaseDelayMs = 0, primaryRouteSnapshotProvider = { selected })
+            fun reply() = sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""", "[DONE]")
+            suspend fun turn() {
+                server.enqueue(reply())
+                client.streamChat(messages = listOf(SolMeshClient.ChatMessage("user", "check")))
+            }
+            fun usage() = "stream_options" in Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            server.enqueue(MockResponse().setResponseCode(400).setBody("unsupported stream_options.include_usage"))
+            turn()
+            assertEquals(2, server.requestCount)
+            assertTrue(usage())
+            assertFalse(usage())
+            turn()
+            assertFalse(usage())
+            selected = selected.copy(apiKey = "fixture-b")
+            turn()
+            assertTrue("new credentials must negotiate independently", usage())
+            selected = selected.copy(apiKey = "fixture-a", protocol = "auto_chat")
+            turn()
+            assertTrue("new protocol must negotiate independently", usage())
+            assertEquals(5, server.requestCount)
+        }
+    }
+
     @Test fun usageOnlyTrailerAndRejectedOptionAreIndependentPhysicalAttempts() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(400).setBody("unsupported stream_options.include_usage"))

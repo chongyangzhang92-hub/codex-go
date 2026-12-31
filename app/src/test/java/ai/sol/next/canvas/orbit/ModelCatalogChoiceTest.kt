@@ -3,6 +3,12 @@ package ai.sol.next.canvas.orbit
 
 import ai.sol.next.core.net.SolProviderGateway as Gateway
 import ai.sol.next.core.net.SolProviderGateway.ModelMetadata
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -65,5 +71,28 @@ class ModelCatalogChoiceTest {
         assertEquals(listOf(Gateway.PROTO_ANTHROPIC), modelProbeWires(base, Gateway.PROTO_ANTHROPIC, "opaque"))
         assertEquals(listOf(Gateway.PROTO_OPENAI_RESPONSES),
             modelProbeWires("https://api.openai.com/v1", Gateway.PROTO_AUTO, "gpt-4o"))
+    }
+
+    @Test fun connectivityRetriesOnlyTheProvenMissingMethodOnAnAutomaticRoute() = runBlocking {
+        val proof = """{"error":{"code":"unsupported_protocol","message":"Chat Completions API is not supported","submitted":false}}"""
+        val replies = mutableListOf<String>()
+        suspend fun check(mode: String, error: String, vararg paths: String) {
+            replies.clear()
+            val stub = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                replies.add(request.url.toString())
+                val first = replies.size == 1
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("test")
+                    .code(if (first) 403 else 200)
+                    .body((if (first) error else "{}").toResponseBody("application/json".toMediaType())).build()
+            }.build()
+            val result = probeCustomModelConnectivity(base, chat, "fixture-only", mode, transport = stub)
+            assertEquals(paths.map { "$base/$it" }, replies)
+            assertEquals(paths.size == 2, result.first)
+        }
+        check(Gateway.PROTO_AUTO_CHAT, proof, "chat/completions", "responses")
+        check(Gateway.PROTO_AUTO, proof.replace("Chat Completions", "Responses"), "responses", "chat/completions")
+        check(Gateway.PROTO_AUTO_CHAT, proof.replace("false", "true"), "chat/completions")
+        check(Gateway.PROTO_OPENAI, proof, "chat/completions")
     }
 }

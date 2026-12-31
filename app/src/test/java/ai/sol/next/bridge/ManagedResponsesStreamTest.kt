@@ -530,6 +530,27 @@ class ManagedResponsesStreamTest {
         }
     }
 
+    @Test fun duplicateToolArgumentDoesNotReleaseAnyCallInTheBatch() {
+        val calls = call(0, "a", "inspect", "{}") +
+            call(1, "b", "inspect", """{"target":{"x":1,""") +
+            call(1, null, null, """"\u0078":2}}""") + chunk("{}", "tool_calls")
+        assertFailed(chat(calls + done))
+        assertFailed(forward(calls + usage, chatRequest))
+    }
+
+    @Test fun toolFragmentErrorsDoNotReleaseEarlierCalls() {
+        val first = call(0, "a", "inspect", "{}")
+        val function = """"name":"inspect","arguments":"{}""""
+        for (field in listOf(""""error":{"message":"private"}""",
+                """"incomplete_details":{"reason":"length"}""", """"status":"failed"""")) {
+            for (part in listOf("""$field,"function":{$function}""", """"function":{$function,$field}""")) {
+                val calls = first + chunk("""{"tool_calls":[{"index":1,"id":"b","type":"function",$part}]}""", "tool_calls")
+                assertFailed(chat(calls + done))
+                assertFailed(forward(calls + usage, chatRequest))
+            }
+        }
+    }
+
     private fun assertFailed(wire: String) {
         assertEquals(1, wire.split("HTTP/1.1").size - 1)
         val stream = events(wire)

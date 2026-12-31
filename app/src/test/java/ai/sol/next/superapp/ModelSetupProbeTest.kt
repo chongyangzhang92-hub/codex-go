@@ -134,6 +134,28 @@ data: {"type":"response.completed","response":{"status":"completed"}}
 
 """
 
+    @Test fun localCustomChatUsesTheExactIdAndOmitsEmptyAuthHeaders() = runBlocking {
+        val calls = mutableListOf<Request>()
+        val client = ModelSetupProbe.client.newBuilder().addInterceptor { chain ->
+            calls.add(chain.request())
+            val body = """{"choices":[{"message":{"role":"assistant","content":"1"},"finish_reason":"stop"}]}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("ok").body(body.toResponseBody("application/json".toMediaType()))
+                .header("Content-Type", "application/json").build()
+        }.build()
+        val id = "team/Model-7B:trial"
+        suspend fun test(url: String) = ModelSetupProbe.probeCustom(url, Gateway.PROTO_AUTO_CHAT, "",
+            listOf(id), "balanced", client, { true })
+        assertEquals(Failure.INVALID, test("https://relay.test/v1").failure)
+        assertEquals(id, test("http://127.0.0.1:3425/v1").model)
+        val req = calls.single()
+        assertEquals("/v1/chat/completions", req.url.encodedPath)
+        assertNull(req.header("Authorization"))
+        assertNull(req.header("x-api-key"))
+        val sent = Buffer().also { checkNotNull(req.body).writeTo(it) }.readUtf8()
+        assertEquals(id, Json.parseToJsonElement(sent).jsonObject["model"]?.jsonPrimitive?.content)
+    }
+
     private suspend fun custom(
         replies: List<Pair<Int, String>>, mode: String = Gateway.PROTO_AUTO,
         base: String = relay, model: String = chatModel,
@@ -213,6 +235,32 @@ data: {"type":"response.completed","response":{"status":"completed"}}
     private val relayModes = listOf(Gateway.PROTO_AUTO, Gateway.PROTO_NEWAPI, Gateway.PROTO_SUB2API,
         Gateway.PROTO_OPENAI, Gateway.PROTO_OPENAI_RESPONSES, Gateway.PROTO_AUTO_RESPONSES)
     private val rejected = """{"error":{"code":"unsupported_endpoint","message":"Responses API is not supported"}}"""
+
+    @Test fun automaticProbeRequiresProofOfNonDispatchForEitherForbiddenMethod() = runBlocking {
+        val chat = """{"error":{"code":"unsupported_protocol","message":"Chat Completions API is not supported","submitted":false}}"""
+        val responses = chat.replace("Chat Completions", "Responses")
+        for (chatFirst in listOf(true, false)) {
+            val mode = if (chatFirst) Gateway.PROTO_AUTO_CHAT else Gateway.PROTO_AUTO_RESPONSES
+            val proof = if (chatFirst) chat else responses
+            val wrongPath = if (chatFirst) responses else chat
+            val expected = if (chatFirst) Gateway.PROTO_OPENAI_RESPONSES else Gateway.PROTO_OPENAI
+            val paths = listOf("$relay/chat/completions", "$relay/responses")
+            val answer = if (chatFirst) responseStream else chatStream
+            val result = custom(listOf(403 to proof, 200 to answer), mode) { sent ->
+                assertEquals(if (chatFirst) paths else paths.reversed(), sent.map { it.url.toString() })
+                assertTrue(sent.all { it.header("Authorization") == "Bearer $key" })
+            }
+            assertEquals(ModelSetupProbe.Result("second", protocol = expected), result)
+            for (refusal in listOf(wrongPath, proof.replace("false", "true"), proof.replace("submitted", "accepted"),
+                proof.replace("unsupported_protocol", "invalid_api_key"), proof.replace("unsupported_protocol", "insufficient_quota"))) {
+                assertEquals(Failure.AUTH, custom(listOf(403 to refusal), mode).failure)
+            }
+            assertNull(custom(listOf(403 to proof, 403 to wrongPath), mode).model)
+        }
+        var checks = 0
+        assertNull(custom(listOf(403 to chat), Gateway.PROTO_AUTO_CHAT, current = { ++checks == 1 }).model)
+        assertEquals(2, checks)
+    }
 
     @Test fun relayChecksUseCodexRouteAndKeepTheModelAlias() = runBlocking {
         for (mode in relayModes) {

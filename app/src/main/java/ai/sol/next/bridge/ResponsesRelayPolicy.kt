@@ -227,6 +227,17 @@ internal object ResponsesRelayPolicy {
         if (response.code == 403) protocolRefusal(response, chat = true)
         else chatErrorText(response)?.let { missingPath(response.code, it, chat = true) } == true
 
+    /** Setup probes can try the other OpenAI method only after the same rejection as live chat. */
+    fun rejectedProbePath(response: Response): Boolean {
+        val path = response.request.url.encodedPath
+        if (path.endsWith("/chat/completions")) return missingChatEndpoint(response)
+        if (response.request.method != "POST" || !path.endsWith("/responses")) return false
+        if (response.code !in setOf(400, 404, 405, 422, 501)) return rejectedPath(response)
+        if (!canNegotiate(response)) return false
+        val raw = boundedErrorText(response, allowEmpty = true) ?: return false
+        return missingPath(response.code, raw)
+    }
+
     fun missingPath(code: Int, raw: String, chat: Boolean = false): Boolean {
         if (code !in setOf(400, 404, 405, 422, 501) || raw.length > MAX_CHAT_ERROR_BYTES) return false
         val text = raw.trim()

@@ -33,6 +33,37 @@ class ResponsesRelayPolicyTest {
 
     @get:org.junit.Rule val dir = org.junit.rules.TemporaryFolder()
 
+    @Test fun rotatingCredentialsRelearnsTheWireWithoutRestartingOrMixingCatalogSlots() {
+        val sessions = SolEmbeddedAgentRuntime.RouteSessions()
+        val old = route.copy(protocol = Gateway.PROTO_AUTO_CHAT)
+        val rotated = old.copy(apiKey = "test-b")
+        val denied = SolEmbeddedAgentRuntime.UpstreamStatus(404, missingChatEndpoint = true)
+        val hints = VerifiedRelayRoutes(dir.newFolder("rotated"))
+        val hint = hints.Selection("owner", old)
+        hint.confirmed(Gateway.PROTO_OPENAI_RESPONSES)
+        val stale = hints.Selection("owner", old)
+        assertEquals(Gateway.PROTO_OPENAI_RESPONSES, stale.preferred)
+        val untouched = sessions.forRequest("other", old)
+        for (slot in listOf(null, "relay")) {
+            val first = sessions.forRequest(slot, old)
+            first.rememberStreamUnsupported(old)
+            assertFalse(sessions.forRequest(slot, old).supportsStream(old))
+            val next = sessions.forRequest(slot, rotated)
+            assertNotSame(first, next)
+            assertTrue(next.supportsStream(rotated))
+            assertTrue(next.canLearn(rotated))
+            assertFalse(next.canLearn(old))
+            assertEquals(Gateway.PROTO_OPENAI, next.firstWire(rotated, null, stale))
+            assertEquals(Gateway.PROTO_OPENAI_RESPONSES, next.afterChatMiss(rotated, next.wire, false, denied))
+            assertNull(first.afterChatMiss(rotated, first.wire, false, denied))
+            // An MCP list call can still see the original catalog after the hot swap.
+            assertFalse(sessions.usesNative(slot, old))
+            assertSame(next, sessions.forRequest(slot, rotated))
+        }
+        assertSame(untouched, sessions.forRequest("other", old))
+        assertNotSame(sessions.forRequest(null, rotated), sessions.forRequest("relay", rotated))
+    }
+
     @Test fun refusalPreservesSpecificCodesWithoutDisclosingDetailsOrReplaying() {
         for ((tag, label) in listOf(
             "unknown" to "访问限制", "invalid_api_key" to "身份验证失败", "model_not_allowed" to "未开放当前模型",

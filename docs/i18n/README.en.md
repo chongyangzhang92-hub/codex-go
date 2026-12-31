@@ -44,17 +44,17 @@ These recordings show earlier builds. Start with the [28-second Taobao price com
 
 <a name="release"></a>
 
-## Download · v0.3.9 · ARM64 Build 1126
+## Download · v0.3.9 · ARM64 Build 1127
 
 For virtual screens, use Android 10–17. Install over your existing official app to keep your data.
 
-- [Added] Clearer guidance when a model service is unavailable.
-- [Improved] Smoother conversations and tool use across different models.
-- [Fixed] Resolved some interrupted replies, misleading error messages and repeated actions.
+- [Added] You can now enter a custom model directly in the AI model setup assistant.
+- [Improved] The assistant remembers which connection worked to reduce repeated attempts.
+- [Fixed] Fixed an issue where some models stopped following shared screen changes after a switch.
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1127)
 
-- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1126-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/Sol-Next-v0.3.9-build.1126-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
+- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1127-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1127/Sol-Next-v0.3.9-build.1127-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
 - [Legacy universal APK](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) for ARM64 and x86_64, Build 1059, manual updates only.
 - [iOS and HarmonyOS installation](../../README.md#platforms) · [All download options](../../README.md#release)
 

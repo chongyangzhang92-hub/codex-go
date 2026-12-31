@@ -14,6 +14,17 @@ internal object ModelSetupFlow {
     enum class Issue { CREDENTIAL, QUOTA, NETWORK, CATALOG, NO_MATCH, CHAT, CHANGED, STORE }
     data class Outcome(val issue: Issue? = null, val model: String = "", val count: Int = 0)
 
+    /** Official credentials stay on the provider's own origin, even in the custom form. */
+    fun officialProvider(address: String, key: String): Provider? {
+        val url = address.trim().trimEnd('/')
+        if (url.isBlank() || key.isBlank() || url.any { it.isWhitespace() || it in "?#@" }) return null
+        val base = Gateway.normalizeGatewayBaseUrl(url).trimEnd('/')
+        val provider = Provider.entries.firstOrNull { base == it.baseUrl ||
+            url == "https://" + java.net.URI(it.baseUrl).host } ?: return null
+        val parsed = ModelSetupAdvisor.parse(provider.baseUrl + "\n" + key)
+        return provider.takeIf { !parsed.conflict && parsed.provider == it && parsed.key == key }
+    }
+
     fun savedProvider(p: SolCcSwitchStore.ProviderProfile): Provider? {
         if (p.apiKey.isBlank() || p.builtInRelay || p.id.startsWith("settings_") ||
             p.baseUrl.any { it in "?#@" }) return null
@@ -74,15 +85,26 @@ internal object ModelSetupFlow {
         check: suspend (List<String>) -> ModelSetupProbe.Result,
         save: suspend (String, Gateway.ModelsFetchResult, String) -> Boolean,
         custom: CustomSetup.Draft? = null,
+        exactModel: String? = null,
     ): Outcome {
         if ((provider == null) == (custom == null) ||
             custom != null && (custom.key != key || !CustomSetup.validBase(custom.baseUrl)))
             return Outcome(Issue.CREDENTIAL)
-        if (key.isBlank() || key.length > 1024 || key.any { it.isWhitespace() || it.isISOControl() })
+        val keyless = key.isEmpty() && custom != null && exactModel != null && CustomSetup.keylessLocal(custom.baseUrl)
+        if ((!keyless && key.isBlank()) || key.length > 1024 || key.any { it.isWhitespace() || it.isISOControl() })
             return Outcome(Issue.CREDENTIAL)
         if (!current()) return Outcome(Issue.CHANGED)
-        stage(Stage.CATALOG)
-        val discovered = fetch()
+        // Explicit configuration never depends on /models or switches to a recommendation.
+        val discovered = if (exactModel != null) {
+            if (!CustomSetup.validModel(exactModel) || (key.isNotEmpty() && key in exactModel) ||
+                (custom != null && custom.model != exactModel) ||
+                !Gateway.isAllowedDeepSeekModel(exactModel, custom?.baseUrl ?: checkNotNull(provider).baseUrl, false))
+                return Outcome(Issue.NO_MATCH)
+            Gateway.ModelsFetchResult(true, listOf(exactModel))
+        } else {
+            stage(Stage.CATALOG)
+            fetch()
+        }
         // Private gateways often disable /models but include an explicit model in the
         // copied profile. Only test that supplied ID, never guess one across hosts.
         val result = if (custom != null && custom.model.isNotBlank() && !discovered.ok &&
@@ -96,7 +118,7 @@ internal object ModelSetupFlow {
             result.catalogReceived -> Issue.NO_MATCH
             else -> Issue.CATALOG
         })
-        val options = if (custom != null) {
+        val options = if (exactModel != null) listOf(exactModel) else if (custom != null) {
             val source = if (custom.model.isBlank()) result.models else listOf(custom.model)
             CustomSetup.rank(custom.baseUrl, source, result.modelMetadata, preference)
         } else ModelSetupAdvisor.rank(checkNotNull(provider), result.models, result.modelMetadata, preference)
@@ -105,7 +127,7 @@ internal object ModelSetupFlow {
         val facts = result.modelMetadata.associateBy { Gateway.catalogId(it.id, custom?.baseUrl ?: provider!!.baseUrl) }
         val toolReady = options.filter { facts[it]?.supportsTools == true }
         val ranked = (if (custom?.model.isNullOrBlank() && toolReady.isNotEmpty()) toolReady else options)
-            .filter { it.length in 1..180 && !it.contains(key) && it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:/-]*")) }
+            .filter { it.length in 1..180 && (key.isEmpty() || !it.contains(key)) && it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:/-]*")) }
             .distinct().take(6)
         if (ranked.isEmpty()) return Outcome(Issue.NO_MATCH)
         suspend fun commit(model: String, verified: ModelSetupProbe.Result): Outcome {
@@ -114,8 +136,19 @@ internal object ModelSetupFlow {
             // An opaque native gateway needs its authentication scheme on the next launch.
             val origin = custom?.baseUrl ?: checkNotNull(provider).baseUrl
             val requested = custom?.protocol ?: checkNotNull(provider).protocol
-            val native = verified.protocol?.takeIf { it == Gateway.PROTO_ANTHROPIC || it == Gateway.PROTO_GEMINI }
-            val protocol = Gateway.automaticProtocol(origin, native ?: requested, model)
+            val hint = when (verified.protocol) {
+                Gateway.PROTO_ANTHROPIC, Gateway.PROTO_GEMINI -> verified.protocol
+                // A verified fallback on an exact model should be the next first attempt.
+                // Keep auto negotiation enabled and leave multi-model recommendations alone.
+                Gateway.PROTO_OPENAI, Gateway.PROTO_OPENAI_RESPONSES -> {
+                    if (exactModel == null || custom == null ||
+                        Gateway.resolveCodexWireProtocol(origin, requested, model) == verified.protocol) requested
+                    else if (verified.protocol == Gateway.PROTO_OPENAI) Gateway.PROTO_AUTO_CHAT
+                    else Gateway.PROTO_AUTO_RESPONSES
+                }
+                else -> requested
+            }
+            val protocol = Gateway.automaticProtocol(origin, hint, model)
             stage(Stage.SAVE)
             return if (save(model, result, protocol)) Outcome(model = model, count = result.models.size)
                 else Outcome(Issue.STORE)

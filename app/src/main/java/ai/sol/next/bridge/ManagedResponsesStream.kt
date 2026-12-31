@@ -848,6 +848,7 @@ internal object ManagedResponsesStream {
         }
 
         private fun appendCall(part: JsonObject) {
+            ChatCompletionValidation.requireToolFragment(part)
             flushPendingText(true)
             val callId = part.string("id")?.takeIf { managed || it.isNotEmpty() }
             val index = part.count("index") ?: if (!managed) {
@@ -880,6 +881,7 @@ internal object ManagedResponsesStream {
                 }
             }
             val fn = if (managed) part["function"] as JsonObject else part.optionalObject("function") ?: return
+            ChatCompletionValidation.requireToolFragment(fn)
             fn.string("name")?.let { call.name.append(it) }
             fn.string("arguments")?.let {
                 reserve(it.length)
@@ -978,7 +980,7 @@ internal object ManagedResponsesStream {
                         parameters.optionalObject("properties").isNullOrEmpty())
                     "{}"
                 } else rawArguments
-                val parsed = Json.parseToJsonElement(arguments) as JsonObject
+                val parsed = ChatCompletionValidation.requireArguments(arguments)
                 parameters?.get("required")?.let { required ->
                     for (key in required as JsonArray) {
                         check(key is JsonPrimitive && key.isString && key.content in parsed)

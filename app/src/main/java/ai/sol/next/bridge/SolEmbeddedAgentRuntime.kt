@@ -307,10 +307,9 @@ class SolEmbeddedAgentRuntime(
         val webWorkspace: File? = null,
         val supportsWebReasoning: Boolean = true,
         val managed: ai.sol.next.auth.ModelServiceSelection? = null,
-        val responses: ResponsesSession = ResponsesSession(selected.routeSnapshot),
         val configuredRoutes: Map<String, SolAndroidWorkbenchRuntime.ConfiguredChatRoute> = emptyMap(),
         val supportsReasoningBySlug: Map<String, Boolean> = emptyMap(),
-        val routeSessions: ConcurrentHashMap<String, ResponsesSession> = ConcurrentHashMap(),
+        val routeSessions: RouteSessions = RouteSessions(),
         val toolReasoning: ToolReasoningCache = ToolReasoningCache(),
         val dispatched: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger(),
         val webLookupBudgets: WebLookupBudgetRegistry = WebLookupBudgetRegistry(
@@ -757,10 +756,6 @@ class SolEmbeddedAgentRuntime(
                 else pinnedOverrides(route.model, defaultEffort, port, files, checkNotNull(catalogFile))
                 val primaryManagedConsent = ManagedChatRoute.bind(app, selected)
                 val consent = primaryManagedConsent ?: if (files == null) app.activeManagedModel() else null
-                val primaryResponses = ResponsesSession(route)
-                val routeSessions = ConcurrentHashMap<String, ResponsesSession>().apply {
-                    put(route.model, primaryResponses)
-                }
                 val actions = if (files == null) MobileTurnActions() else null
                 proxy.activeTurn.set(ActiveTurnContext(
                     actions = actions,
@@ -771,10 +766,8 @@ class SolEmbeddedAgentRuntime(
                     androidComputerUse = androidComputerUse,
                     supportsWebReasoning = supportsReasoning,
                     managed = consent,
-                    responses = primaryResponses,
                     configuredRoutes = configuredBySlug,
                     supportsReasoningBySlug = supportsReasoningBySlug,
-                    routeSessions = routeSessions,
                 ))
                 val catalogSignature = if (files == null) workbench.desktopSignature(selected) else ""
                 val fingerprint = if (files == null) webRouteFingerprint(
@@ -1257,9 +1250,6 @@ class SolEmbeddedAgentRuntime(
         val activeSelected = activeChoice?.selected ?: turn.selected
         val activeModelMetadata = (activeChoice ?: turn.configuredRoutes.values.firstOrNull { it.isPrimary })?.modelMetadata
         val route = activeSelected.routeSnapshot
-        val routeSession = if (activeChoice != null && !activeChoice.isPrimary) {
-            turn.routeSessions.computeIfAbsent(activeChoice.catalogSlug) { ResponsesSession(route) }
-        } else turn.responses
         val activeSupportsReasoning = activeChoice?.let { turn.supportsReasoningBySlug[it.catalogSlug] } ?: turn.supportsWebReasoning
         val owner = screenOwner ?: turn.browserOwner?.takeIf { it == workbench.browserOwner() }
         // A feed token can change on model switch. Screen affinity follows
@@ -1271,7 +1261,7 @@ class SolEmbeddedAgentRuntime(
             (requestedModel == null && turn.configuredRoutes.size <= 1)
         val allowFrames = pinnedCall == null && owner != null && knownRoute &&
             ChatAttachments.supportsToolImages(if (official) requestedModel ?: route.model else route.model,
-                activeModelMetadata, official || routeSession.usesNative(route))
+                activeModelMetadata, official || turn.routeSessions.usesNative(activeChoice?.sessionSlot(), route))
         // The CLI caches tools/list for the whole server, before a thread selects a model.
         // Advertise the union here, then check the actual model again on every tools/call.
         val listing = rpc?.stringField("method") == "tools/list"
@@ -2320,9 +2310,8 @@ class SolEmbeddedAgentRuntime(
                         ResponsesRelayPolicy.probeOnce(response) else response
                     CcSwitchChatFailover.checkRejection(checked, !accepted && index < backups.size && currentRoute())
                 }
-                val routeSession = if (backup != null) ResponsesSession(route) else if (chosenConfig != null && !chosenConfig.isPrimary) {
-                    turn.routeSessions.computeIfAbsent(chosenConfig.catalogSlug) { ResponsesSession(route) }
-                } else turn.responses
+                val routeSession = if (backup != null) ResponsesSession(route)
+                    else turn.routeSessions.forRequest(chosenConfig?.sessionSlot(), route)
                 val ownerId = webOwner ?: owner?.uid.orEmpty()
                 val routeHint = if (event == null && routeSession.canLearn(route)) {
                     val profileId = backup?.id ?: if (fromStudio) initialState.activeChatProfileId else selected.candidate.profileId
@@ -2521,6 +2510,25 @@ class SolEmbeddedAgentRuntime(
         SUMMARY_ONLY,
         EFFORT_VALUE,
         REASONING_PARAM_UNSUPPORTED,
+    }
+
+    private fun SolAndroidWorkbenchRuntime.ConfiguredChatRoute.sessionSlot(): String? =
+        if (isPrimary) null else catalogSlug
+
+    /** A running CLI can outlive a credential change. Only requests with a freshly
+     * resolved route can replace a session. MCP sees the startup catalog, so its
+     * capability checks must never put an old credential back into the cache. */
+    internal class RouteSessions {
+        private val sessions = ConcurrentHashMap<String, ResponsesSession>()
+
+        fun forRequest(slot: String?, route: SolMeshClient.PrimaryRouteSnapshot): ResponsesSession =
+            checkNotNull(sessions.compute(slot.orEmpty()) { _, old ->
+                old?.takeIf { it.matches(route) } ?: ResponsesSession(route)
+            })
+
+        fun usesNative(slot: String?, catalog: SolMeshClient.PrimaryRouteSnapshot): Boolean =
+            sessions[slot.orEmpty()]?.usesNative() ?: (SolProviderGateway.resolveCodexWireProtocol(
+                catalog.baseUrl, catalog.protocol, catalog.model) == SolProviderGateway.PROTO_OPENAI_RESPONSES)
     }
 
     /** Transient errors stay in this CLI session. Only a proven endpoint change can outlive it. */
@@ -2826,7 +2834,9 @@ class SolEmbeddedAgentRuntime(
             }
         }
 
-        fun usesNative(route: SolMeshClient.PrimaryRouteSnapshot): Boolean {
+        fun matches(route: SolMeshClient.PrimaryRouteSnapshot) = route == initial
+
+        fun usesNative(route: SolMeshClient.PrimaryRouteSnapshot = initial): Boolean {
             if (wire == SolProviderGateway.PROTO_OPENAI) return isActiveFlag(chatMissingAt, route)
             if (wire != SolProviderGateway.PROTO_OPENAI_RESPONSES) return false
             val rejected = unsupportedAt ?: return true

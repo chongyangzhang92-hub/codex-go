@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1127) — 2026-12-31
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1127)
+
+- 【新增】AI 模型配置助手支持直接填写自定义模型。
+- 【优化】自动匹配可用的连接方式，减少重复尝试。
+- 【修复】修复部分模型切换后无法跟随共享画面变化的问题。
+
+- [Added] You can now enter a custom model directly in the AI model setup assistant.
+- [Improved] The assistant remembers which connection worked to reduce repeated attempts.
+- [Fixed] Fixed an issue where some models stopped following shared screen changes after a switch.
+
 ## v0.3.9 (Build 1126) — 2026-12-31
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126)

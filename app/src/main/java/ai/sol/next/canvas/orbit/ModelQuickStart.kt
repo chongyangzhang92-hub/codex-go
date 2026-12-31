@@ -102,7 +102,7 @@ private fun ModelConnectionCheck(app: SolNextApp, palette: OrbitPalette, route: 
 @Composable
 internal fun ModelQuickStart(
     app: SolNextApp, palette: OrbitPalette, setup: Boolean, currentModel: String,
-    onUseKey: () -> Unit, onDetails: () -> Unit, onReady: (String) -> Unit,
+    onUseKey: () -> Unit, onCustom: () -> Unit, onDetails: () -> Unit, onReady: (String) -> Unit,
 ) {
     val account by app.auth.account.collectAsState()
     val owner = account
@@ -231,6 +231,11 @@ internal fun ModelQuickStart(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(15.dp),
             border = BorderStroke(1.dp, palette.border)) {
             Text(solTr("自动接入自有 API 或第三方服务", "Connect an API key or custom service"), color = palette.ink)
+        }
+        OutlinedButton(onClick = onCustom, enabled = !applying,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("setup-custom-model"),
+            shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, palette.border)) {
+            Text(solTr("自定义模型", "Custom model"), color = palette.ink)
         }
         TextButton(onClick = onDetails, enabled = !applying, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text(solTr("查看全部模型设置", "All model settings"), color = palette.ink2)

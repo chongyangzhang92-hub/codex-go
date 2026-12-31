@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.9-build.1123",
+  "tag": "v0.3.9-build.1124",
   "versionName": "0.3.9",
-  "versionCode": 1123,
-  "version_code": 1123,
-  "publishedAt": "2026-12-31T04:53:45Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123",
+  "versionCode": 1124,
+  "version_code": 1124,
+  "publishedAt": "2026-12-31T06:38:48Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1124",
   "mirrors": [],
-  "tag_name": "v0.3.9-build.1123",
-  "name": "codex go 0.3.9 · Build 1123",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123",
-  "published_at": "2026-12-31T04:53:45Z",
+  "tag_name": "v0.3.9-build.1124",
+  "name": "codex go 0.3.9 · Build 1124",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1124",
+  "published_at": "2026-12-31T06:38:48Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.9-build.1123-arm64.apk",
-      "size": 598981392,
-      "digest": "sha256:783e64e2966ba992e5fb795cf5f42aefd994f443a0b7b1281f616dd333f24cb9",
-      "sha256": "783e64e2966ba992e5fb795cf5f42aefd994f443a0b7b1281f616dd333f24cb9",
-      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1123-arm64.apk",
+      "name": "Sol-Next-v0.3.9-build.1124-arm64.apk",
+      "size": 599051024,
+      "digest": "sha256:0a8877137a350a9db5dcba5b260c769056e2881ad81591ebbc107afb7de458cf",
+      "sha256": "0a8877137a350a9db5dcba5b260c769056e2881ad81591ebbc107afb7de458cf",
+      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1124-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1123-arm64.apk",
-  "arm64SizeBytes": 598981392,
-  "arm64Sha256": "783e64e2966ba992e5fb795cf5f42aefd994f443a0b7b1281f616dd333f24cb9",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1123/Sol-Next-v0.3.9-build.1123-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1124-arm64.apk",
+  "arm64SizeBytes": 599051024,
+  "arm64Sha256": "0a8877137a350a9db5dcba5b260c769056e2881ad81591ebbc107afb7de458cf",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1124/Sol-Next-v0.3.9-build.1124-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1123.sidx",
-      "size": 1701628,
-      "sha256": "dac9206cf558446b6d74e52f869be50c09c06e9b8b68b1a82469e7f235ff5df9"
+      "name": "arm64-1124.sidx",
+      "size": 1701648,
+      "sha256": "99a6bd56800d95833b9bdb68100dd89e391612ef78f87497699397f34cbd5635"
     },
     "from": [
       {
-        "versionCode": 1122,
-        "baseSha256": "bc562fd5b29468e2fa89e42285e37e156a924169b641c823bf0c82f869519d3d",
-        "name": "arm64-1122-1123.snd.gz",
-        "size": 45979560,
-        "sha256": "567b21385fd95ab465b2ceb945d9bb8a4ca5fd86a116a4455985bf15f60c9aff"
+        "versionCode": 1123,
+        "baseSha256": "783e64e2966ba992e5fb795cf5f42aefd994f443a0b7b1281f616dd333f24cb9",
+        "name": "arm64-1123-1124.snd.gz",
+        "size": 39910261,
+        "sha256": "a828785890003cee7302f2a2f63d577caaa218c64524f39ece36696e17152681"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】不同对话自动分配独立的虚拟屏，减少相互干扰。聊天输入框刷新后可自动接续编辑。\n【优化】加快虚拟屏输入后的核对和响应，减少重复点击。\n【修复】解决任务进行中输入框偶尔点不动、键盘意外收起和相似输入框可能选错的问题。\n\n[Added] Conversations now get separate virtual screens automatically to reduce interference. Resume typing automatically when the chat input refreshes.\n[Improved] Faster input checks and fewer repeated taps on the virtual screen.\n[Fixed] Resolved missed taps in chat, unexpected keyboard dismissal during tasks, and possible mix-ups between similar input fields.",
-  "body": "## codex go 0.3.9 · Build 1123\n\n【新增】不同对话自动分配独立的虚拟屏，减少相互干扰。聊天输入框刷新后可自动接续编辑。\n\n【优化】加快虚拟屏输入后的核对和响应，减少重复点击。\n\n【修复】解决任务进行中输入框偶尔点不动、键盘意外收起和相似输入框可能选错的问题。\n\n[Added] Conversations now get separate virtual screens automatically to reduce interference. Resume typing automatically when the chat input refreshes.\n\n[Improved] Faster input checks and fewer repeated taps on the virtual screen.\n\n[Fixed] Resolved missed taps in chat, unexpected keyboard dismissal during tasks, and possible mix-ups between similar input fields.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1123` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1123-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1123-arm64.apk) · 598,981,392 bytes (571.2 MiB)\n- SHA-256 `783e64e2966ba992e5fb795cf5f42aefd994f443a0b7b1281f616dd333f24cb9`\n"
+  "notes": "【新增】填写服务地址和所需密钥后，可自动选择合适的模型，无需手动选择接口类型。\n【优化】保留原有配置和模型选择，记住已验证可用的连接方式，让连续对话和工具调用更顺畅。\n【修复】解决部分中转在主聊天中无法回复、个别工具未按指定方式调用的问题。\n\n[Added] Enter your service address and any required key to get a suggested model. Codex Go selects the connection type automatically.\n[Improved] Keep existing settings and model choices. Codex Go remembers working connections for smoother conversations and tool use.\n[Fixed] Resolved missing replies from some relays in main chat and cases where tools ignored the requested selection or order.",
+  "body": "## codex go 0.3.9 · Build 1124\n\n【新增】填写服务地址和所需密钥后，可自动选择合适的模型，无需手动选择接口类型。\n\n【优化】保留原有配置和模型选择，记住已验证可用的连接方式，让连续对话和工具调用更顺畅。\n\n【修复】解决部分中转在主聊天中无法回复、个别工具未按指定方式调用的问题。\n\n[Added] Enter your service address and any required key to get a suggested model. Codex Go selects the connection type automatically.\n\n[Improved] Keep existing settings and model choices. Codex Go remembers working connections for smoother conversations and tool use.\n\n[Fixed] Resolved missing replies from some relays in main chat and cases where tools ignored the requested selection or order.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1124` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1124-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1124-arm64.apk) · 599,051,024 bytes (571.3 MiB)\n- SHA-256 `0a8877137a350a9db5dcba5b260c769056e2881ad81591ebbc107afb7de458cf`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1124.zip)\n"
 }

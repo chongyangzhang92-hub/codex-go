@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-31T04:53:45Z</updated>
+  <updated>2026-12-31T06:38:48Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1124 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1124" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1124-arm64.apk" length="599051024" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1124/Sol-Next-v0.3.9-build.1124-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-31:v0.3.9-build.1124</id>
+    <updated>2026-12-31T06:38:48Z</updated>
+    <summary>[Added] Enter your service address and any required key to get a suggested model. Codex Go selects the connection type automatically.
+[Improved] Keep existing settings and model choices. Codex Go remembers working connections for smoother conversations and tool use.
+[Fixed] Resolved missing replies from some relays in main chat and cases where tools ignored the requested selection or order.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1123 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123" />

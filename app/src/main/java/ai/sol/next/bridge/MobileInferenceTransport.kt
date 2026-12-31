@@ -57,9 +57,11 @@ internal class MobileInferenceTransport(
     internal interface RepeatableOneShotBody
 
     private val http1FallbackUntilNs = ConcurrentHashMap<String, Long>()
+    private val nonPersistentUntilNs = ConcurrentHashMap<String, Long>()
 
     fun clearProtocolFallbacks() {
         http1FallbackUntilNs.clear()
+        nonPersistentUntilNs.clear()
     }
 
     @Throws(IOException::class)
@@ -84,8 +86,11 @@ internal class MobileInferenceTransport(
         val failedFamilies = LinkedHashSet<Class<out InetAddress>>()
         var failedProxyAttempts = 0
         var bypassSystemProxy = false
-        var forceHttp1 = supportsHttp1 && isHttp1FallbackActive(hostKey)
-        var useFreshPool = false
+        var forceHttp1 = supportsHttp1 && isActive(http1FallbackUntilNs, hostKey)
+        // HTTP/1.0 defaults to closing the socket even when a Content-Length is present.
+        // A second POST on that socket may be lost after the write and cannot safely be replayed.
+        val origin = "${wireRequest.url.scheme}://$hostKey"
+        var useFreshPool = isActive(nonPersistentUntilNs, origin)
         var genericRetriesUsed = 0
         var strategyRetriesUsed = 0
 
@@ -157,6 +162,10 @@ internal class MobileInferenceTransport(
                 val response = call.execute()
                 try {
                     checkCurrent(call)
+                    if (response.protocol == Protocol.HTTP_1_0 &&
+                        response.headers.values("Connection").none { it.equals("keep-alive", true) }) {
+                        remember(nonPersistentUntilNs, origin)
+                    }
                     return response
                 } catch (failure: Exception) {
                     response.close()
@@ -221,7 +230,7 @@ internal class MobileInferenceTransport(
                     forceHttp1 = true
                     if (h2ResetBeforeHeaders || failure is ConnectionShutdownException ||
                         (!probe.requestHeadersStarted && probe.negotiatedProtocol == Protocol.HTTP_2)) {
-                        rememberHttp1Fallback(hostKey)
+                        remember(http1FallbackUntilNs, hostKey)
                     }
                     strategyUnlocked = true
                 }
@@ -247,18 +256,16 @@ internal class MobileInferenceTransport(
         mediaType.substringBefore(';').trim().equals("text/event-stream", ignoreCase = true)
     }
 
-    private fun isHttp1FallbackActive(hostKey: String): Boolean {
-        val until = http1FallbackUntilNs[hostKey] ?: return false
+    private fun isActive(cache: ConcurrentHashMap<String, Long>, hostKey: String): Boolean {
+        val until = cache[hostKey] ?: return false
         if (nanoTime() < until) return true
-        http1FallbackUntilNs.remove(hostKey, until)
+        cache.remove(hostKey, until)
         return false
     }
 
-    private fun rememberHttp1Fallback(hostKey: String) {
-        if (http1FallbackUntilNs.size >= MAX_FALLBACK_HOSTS && !http1FallbackUntilNs.containsKey(hostKey)) {
-            http1FallbackUntilNs.clear()
-        }
-        http1FallbackUntilNs[hostKey] = nanoTime() + HTTP1_FALLBACK_TTL_NS
+    private fun remember(cache: ConcurrentHashMap<String, Long>, hostKey: String) {
+        if (cache.size >= MAX_FALLBACK_HOSTS && !cache.containsKey(hostKey)) cache.clear()
+        cache[hostKey] = nanoTime() + HTTP1_FALLBACK_TTL_NS
     }
 
     private fun isPreHeaderRecoverable(failure: IOException): Boolean =

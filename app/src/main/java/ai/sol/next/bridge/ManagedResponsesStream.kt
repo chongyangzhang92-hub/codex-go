@@ -72,6 +72,10 @@ internal object ManagedResponsesStream {
         constructor(current: () -> Boolean = { true }) : this(System::nanoTime, current)
         private enum class State { WAITING, STREAMING, REVOKED, CLOSED }
         private val state = AtomicReference(State.WAITING)
+        @Volatile var completed = false
+            private set
+
+        fun markCompleted() { completed = true }
 
         fun begin() {
             check(current() && state.compareAndSet(State.WAITING, State.STREAMING))
@@ -943,7 +947,11 @@ internal object ManagedResponsesStream {
             if (managed && tokens == null) {
                 interrupted(ManagedFailureStage.MISSING_USAGE)
             }
-            val tools = checkedTools { validatedTools() }
+            val tools = checkedTools {
+                val batch = validatedTools()
+                if (request != null) ChatToolConstraints.validate(request, batch)
+                batch
+            }
             publish(tools)
         }
 
@@ -1039,6 +1047,7 @@ internal object ManagedResponsesStream {
             // flushing that same frame even if the grant changes during the write.
             terminal = true
             if (out !is LoopbackReply) writeDownstream { out.flush() }
+            delivery.markCompleted()
         }
     }
 }

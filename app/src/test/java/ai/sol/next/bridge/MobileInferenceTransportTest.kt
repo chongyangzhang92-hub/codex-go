@@ -54,6 +54,28 @@ class MobileInferenceTransportTest {
         assertTrue("Expected an IO failure, got $failure", failure is IOException)
     }
 
+    @Test fun http10WithoutExplicitKeepAliveGetsANewSocketBeforeSendingTheNextPost() {
+        server.enqueue(MockResponse().setStatus("HTTP/1.0 500 Error").setBody("unsupported"))
+        server.enqueue(MockResponse().setBody("first"))
+        server.enqueue(MockResponse().setBody("second"))
+        val transport = MobileInferenceTransport(client().build())
+        transport.execute(request()) { true }.use { assertEquals("unsupported", it.body!!.string()) }
+        for (msg in listOf("first", "second")) {
+            transport.execute(request("/v1/chat/completions")) { true }.use { assertEquals(msg, it.body!!.string()) }
+        }
+        assertEquals(3, server.requestCount)
+        repeat(3) { assertEquals(0,server.takeRequest().sequenceNumber) }
+    }
+
+    @Test fun explicitlyPersistentHttp10KeepsTheWarmSocket() {
+        server.enqueue(MockResponse().setStatus("HTTP/1.0 200 OK").setHeader("Connection","keep-alive").setBody("a"))
+        server.enqueue(MockResponse().setBody("b"))
+        val transport = MobileInferenceTransport(client().build())
+        for (msg in listOf("a","b")) transport.execute(request()) { true }.use { assertEquals(msg,it.body!!.string()) }
+        assertEquals(0,server.takeRequest().sequenceNumber)
+        assertEquals(1,server.takeRequest().sequenceNumber)
+    }
+
     @Test fun failureBeforeHeadersGetsOneFreshConnectionWithoutEvictingOtherCalls() {
         repeat(3) { server.enqueue(MockResponse().setBody("ok")) }
         val base = client().build()

@@ -185,6 +185,9 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
 
         enum class State { MORE, END, INVALID }
 
+        var completed = false
+            private set
+
         fun inspect(frame: Buffer): State {
             // Deltas (by far the common case) stay on the byte path.
             if (markers.none { frame.indexOf(it) >= 0 }) return State.MORE
@@ -227,6 +230,7 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
                     (event["error"] ?: JsonNull) != JsonNull || (response["error"] ?: JsonNull) != JsonNull ||
                     (event["incomplete_details"] ?: JsonNull) != JsonNull ||
                     (response["incomplete_details"] ?: JsonNull) != JsonNull)) return State.INVALID
+            completed = type == "response.completed"
             return State.END
         }
 
@@ -261,7 +265,10 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
     /** Flush the first event immediately, then drain each read before waiting for more.
      * Namespace-only forwarding can bypass oversized events. Guarded streams
      * retain at most one bounded frame until its blank line or clean EOF. */
-    fun forward(source: BufferedSource, out: OutputStream, requireTerminal: Boolean = false) {
+    fun forward(
+        source: BufferedSource, out: OutputStream, requireTerminal: Boolean = false,
+        onCompleted: (() -> Unit)? = null,
+    ) {
         val terminal = if (requireTerminal) Terminal(out) else null
         val chunk = Buffer()
         val frame = Buffer()
@@ -317,7 +324,11 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
                 val last = state == Terminal.State.END
                 if (last && afterCr) frame.writeByte(10)
                 if (terminal == null) frame.writeTo(out)
-                else if (!terminal.write(frame, last) || last) return
+                else if (!terminal.write(frame, last)) return
+                else if (last) {
+                    if (terminal.completed) onCompleted?.invoke()
+                    return
+                }
                 if (end) bypass = false
                 if (first) {
                     if (terminal?.stopIfCancelled() == true) return
@@ -339,7 +350,9 @@ internal class NativeScreenResponse private constructor(private val aliases: Map
                 frame.clear()
                 frame.write(mapped)
             }
-            if (terminal != null) terminal.write(frame.writeUtf8("\n\n"), true)
+            if (terminal != null) {
+                if (terminal.write(frame.writeUtf8("\n\n"), true) && terminal.completed) onCompleted?.invoke()
+            }
             else {
                 frame.writeTo(out)
                 out.flush()

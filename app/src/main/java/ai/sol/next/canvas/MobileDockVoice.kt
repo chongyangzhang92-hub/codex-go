@@ -69,7 +69,8 @@ internal class DockVoiceRoute private constructor(
 
         fun from(profile: ProviderProfile?): DockVoiceRoute? {
             val p = profile ?: return null
-            if (p.protocol.lowercase() !in setOf("auto", "openai", "openai_responses", "newapi", "sub2api")) return null
+            if (p.protocol.lowercase() !in ai.sol.next.core.net.SolProviderGateway.automaticModes &&
+                p.protocol.lowercase() !in setOf("openai", "openai_responses")) return null
             val model = p.voiceModel.trim()
             val name = model.lowercase()
             val voice = when {

@@ -364,12 +364,6 @@ class SolNextApp : Application() {
     /** Built-in free trial quota is disabled globally; users configure their own API key or local model. */
     fun hasBuiltInCharityQuotaAvailable(): Boolean = false
 
-    private fun resolveBuiltInDeepSeekWireModel(customModel: String): String =
-        ai.sol.next.core.net.SolProviderGateway.enforceDeepSeekV41Flash(
-            customModel.trim().ifBlank { SolMeshClient.DEFAULT_MODEL },
-            BuildConfig.SOL_DEEPSEEK_URL,
-        )
-
     /**
      * Resolves ONE atomic, immutable [SolMeshClient.PrimaryRouteSnapshot] per request so switching
      * providers can never combine provider A's URL with provider B's API key, explicit built-in/user

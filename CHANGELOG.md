@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1124) — 2026-12-31
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1124)
+
+- 【新增】填写服务地址和所需密钥后，可自动选择合适的模型，无需手动选择接口类型。
+- 【优化】保留原有配置和模型选择，记住已验证可用的连接方式，让连续对话和工具调用更顺畅。
+- 【修复】解决部分中转在主聊天中无法回复、个别工具未按指定方式调用的问题。
+
+- [Added] Enter your service address and any required key to get a suggested model. Codex Go selects the connection type automatically.
+- [Improved] Keep existing settings and model choices. Codex Go remembers working connections for smoother conversations and tool use.
+- [Fixed] Resolved missing replies from some relays in main chat and cases where tools ignored the requested selection or order.
+
 ## v0.3.9 (Build 1123) — 2026-12-31
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123)

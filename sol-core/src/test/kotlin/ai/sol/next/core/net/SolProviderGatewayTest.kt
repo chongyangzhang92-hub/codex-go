@@ -418,9 +418,24 @@ class SolProviderGatewayTest {
         val vision = parsed.first { it.id == "vision-fallback" }
         assertEquals(listOf("text"), vision.inputModalities)
         assertEquals("off", vision.matchEffort("none"))
-        assertEquals("xhigh", vision.matchEffort("max"))
+        assertEquals(null, vision.matchEffort("max"))
         assertEquals("persistent", vision.matchEffort("persistent"))
     }
+    @Test fun priorityNeedsAnExplicitOfferNotAnAliasOrDefault() {
+        val rows = SolProviderGateway.parseModelMetadataResponse("""{"models":[
+            {"slug":"demo","service_tiers":[{"id":"priority","name":"Fast"}]},
+            {"id":"chat","supported_service_tiers":["priority"]},
+            {"id":"legacy","additional_speed_tiers":["fast"]},
+            {"id":"off","supports_tools":true,"service_tiers":[{"id":"priority","available":false}]},
+            {"id":"fast","default_service_tier":"priority","supported_parameters":["service_tier"]},
+            {"id":"vendor","supportedReasoningEfforts":[{"reasoningEffort":"max"}]}
+        ]}""").associateBy { it.id }
+        for (id in listOf("demo","chat","legacy")) assertTrue(rows.getValue(id).supportsPriority)
+        assertFalse(rows.getValue("off").supportsPriority)
+        assertFalse(rows["fast"]?.supportsPriority == true)
+        assertEquals(listOf("max"), rows.getValue("vendor").supportedLevels)
+    }
+
     @Test fun officialCatalogUsesOnlyTheSelectedWireAuthentication() {
         fun headers(base: String) = SolProviderGateway.catalogRequest(
             ("https://" + base + "/models").toHttpUrl(), "fixture", "auto",

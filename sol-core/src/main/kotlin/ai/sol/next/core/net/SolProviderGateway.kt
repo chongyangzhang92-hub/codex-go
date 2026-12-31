@@ -199,6 +199,8 @@ object SolProviderGateway {
         val supportsTools: Boolean? = null,
         /** Only a declared operation. Never an endpoint URL, provider label or model-name guess. */
         val advertisedWire: String? = null,
+        /** An explicit priority tier on this exact provider model, never a user preference. */
+        val supportsPriority: Boolean = false,
     ) {
         val advertisedProtocol: String? get() = when (advertisedWire) {
             PROTO_OPENAI_RESPONSES, PROTO_OPENAI -> advertisedWire
@@ -220,7 +222,6 @@ object SolProviderGateway {
                 "low", "fast", "lowest" -> listOf("low", "fast", "lowest")
                 "medium", "balanced", "med" -> listOf("medium", "balanced", "med")
                 "high", "deep" -> listOf("high", "deep")
-                "max", "ultra", "persistent" -> listOf("xhigh")
                 else -> emptyList()
             }
             return aliases.firstOrNull { it in levels }
@@ -584,6 +585,17 @@ object SolProviderGateway {
     }
 
     fun isAstraReasoningModel(modelId: String): Boolean = canonicalAstraModelId(modelId) != null
+
+    /** Persistent is an execution mode on Responses, never a Chat Completions effort. */
+    fun routeEfforts(model: String, metadata: ModelMetadata?, responses: Boolean): List<String> {
+        if (metadata?.supportsReasoning == false) return emptyList()
+        val astra = canonicalAstraModelId(model) == "gpt-6.3-astra"
+        val reported = metadata?.supportedLevels.orEmpty()
+        val levels = if (reported.isNotEmpty()) reported else if (astra) {
+            listOf("low", "medium", "high", "xhigh", "max", "persistent")
+        } else emptyList()
+        return levels.filter { it != "persistent" || responses && astra }
+    }
 
     private val CHAT_ONLY_CODEX_HOSTS = setOf(
         "api.groq.com",
@@ -1365,7 +1377,7 @@ object SolProviderGateway {
     private fun catalogEntryId(entry: JsonElement, baseUrl: String): String? {
         fun id(field: JsonElement?) = (field as? JsonPrimitive)?.contentOrNull
             ?.let { catalogId(it, baseUrl) }?.takeIf(String::isNotBlank)
-        return if (entry is JsonObject) id(entry["id"]) ?: id(entry["name"]) else id(entry)
+        return if (entry is JsonObject) id(entry["id"]) ?: id(entry["slug"]) ?: id(entry["name"]) else id(entry)
     }
 
     /** Parses OpenAI / New API / Sub2API / Anthropic / Ollama `/models` JSON payloads cleanly. */
@@ -1561,9 +1573,12 @@ object SolProviderGateway {
                     ?: true.takeIf { "tools" in params || "tool_choice" in params }
                 val levelsRaw = (item["supported_reasoning_levels"] as? JsonArray)
                     ?: (item["reasoning_efforts"] as? JsonArray)
+                    ?: (item["supported_reasoning_efforts"] as? JsonArray)
+                    ?: (item["supportedReasoningEfforts"] as? JsonArray)
                 val levels = levelsRaw?.mapNotNull { entry ->
                     val value = if (entry is JsonObject) {
-                        (entry["effort"] as? JsonPrimitive)?.contentOrNull
+                        ((entry["effort"] ?: entry["reasoningEffort"] ?: entry["reasoning_effort"]) as? JsonPrimitive)
+                            ?.takeIf { it.isString }?.content
                     } else (entry as? JsonPrimitive)?.contentOrNull
                     value?.let(::validEffort)
                 }?.distinct().orEmpty()
@@ -1579,12 +1594,18 @@ object SolProviderGateway {
                 val generateContent = if (studio) (item["supportedGenerationMethods"] as? JsonArray)?.any {
                     (it as? JsonPrimitive)?.contentOrNull.equals("generateContent", ignoreCase = true)
                 } else null
+                // A fast-looking model name, default or generic parameter is not a tier offer.
+                val tiers = (item["service_tiers"] ?: item["serviceTiers"] ?: item["supported_service_tiers"]) as? JsonArray
+                val priority = if (tiers != null) tiers.any { tier ->
+                    tier == JsonPrimitive("priority") || tier is JsonObject && tier["id"] == JsonPrimitive("priority") &&
+                        tier["available"] != JsonPrimitive(false) && tier["enabled"] != JsonPrimitive(false)
+                } else (item["additional_speed_tiers"] as? JsonArray)?.contains(JsonPrimitive("fast")) == true
                 val wire = advertisedWire(item)
-                if (context == null && maxOutput == null && input.isEmpty() && reasoning == null && levels.isEmpty() &&
+                if (!priority && context == null && maxOutput == null && input.isEmpty() && reasoning == null && levels.isEmpty() &&
                     generateContent == null && output.isEmpty() && tools == null && wire == null) null
                 else ModelMetadata(id, context, maxOutput, input, reasoning, if (reasoning == false) emptyList() else levels,
                     outputModalities = output, supportsGenerateContent = generateContent, supportsTools = tools,
-                    advertisedWire = wire)
+                    advertisedWire = wire, supportsPriority = priority)
             }.distinctBy(ModelMetadata::id)
         }.getOrDefault(emptyList())
     }

@@ -99,6 +99,25 @@ internal fun rememberModelServiceCard(
                 if (lifecycle.currentState == Lifecycle.State.RESUMED) panel.reconnected(scope)
             }
         }
+        var portalView by remember { mutableStateOf<Pair<ModelPortalPage, String>?>(null) }
+        fun openInside(page: ModelPortalPage) {
+            val status = panel.status ?: return
+            panel.act(scope, ModelNotice.RETRY_PORTAL) {
+                client.openPortal(page, status) { link ->
+                    if (lifecycle.currentState != Lifecycle.State.RESUMED || !client.current())
+                        throw ModelServiceUnavailable()
+                    portalView = page to link
+                    recovery.afterPortal()
+                }
+            }
+        }
+        portalView?.let { (page, link) ->
+            key(link) {
+                ManagedDashboard(palette, link,
+                    onDismiss = { portalView = null; panel.refresh(scope) },
+                    onRenew = { portalView = null; openInside(page) })
+            }
+        }
         val render: @Composable () -> Unit = {
             val status = panel.status
             if (client.current() && panel.visible) {
@@ -201,12 +220,31 @@ internal fun rememberModelServiceCard(
                         }
 
                         if (status != null) {
+                            if (status.linked && status.allows(ModelPortalPage.DASHBOARD)) {
+                                Surface(
+                                    onClick = { openInside(ModelPortalPage.DASHBOARD) }, enabled = enabled,
+                                    color = palette.blueContainer, shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("managed-dashboard"),
+                                ) {
+                                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        OrbitIcon(OrbitIconKind.HISTORY, palette.onBlueContainer, 20.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(solTr("Sub2 服务看板", "Sub2 dashboard"), color = palette.onBlueContainer,
+                                                fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                            Text(solTr("用量趋势 · API 密钥 · 充值 · 邀请", "Usage · API keys · Top up · Invite"),
+                                                color = palette.onBlueContainer, fontSize = 12.sp, lineHeight = 18.sp)
+                                        }
+                                        Text("›", color = palette.onBlueContainer, fontSize = 22.sp)
+                                    }
+                                }
+                            }
                             ManagedModelPicker(palette, status.models, preview, selected, enabled) { id ->
                                 panel.draftId = id.takeUnless { it == selected?.model }
                                 if (panel.notice == ModelNotice.CHANGED) panel.notice = null
                             }
                             if (!status.linked) {
-                                Text(solTr("无需填写 API 密钥。开通后可自行选择是否用于对话。", "No API key needed. Choose whether to use it for chat after activation."),
+                                Text(solTr("无需 API 密钥。一次确认对话和未指定用途的模型与价格。", "Review chat and unassigned features together. No API key needed."),
                                     color = palette.ink2, fontSize = 13.sp, lineHeight = 19.sp)
                             }
                             if (preview?.canChoose == true && (!status.linked || (status.selectable && selected?.model != preview.id))) {
@@ -264,6 +302,15 @@ internal fun rememberModelServiceCard(
                                             text = solTr("实际扣费和可用额度以 Sub2 为准。", "See Sub2 for final charges and credit."),
                                             color = palette.ink2, fontSize = 12.sp, lineHeight = 17.sp,
                                         )
+                                        val noBrowser = solTr("无法打开 X，请搜索 @sqr5u4", "Could not open X. Search for @sqr5u4.")
+                                        TextButton(onClick = {
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://x.com/sqr5u4"))) }
+                                                .onFailure { Toast.makeText(context, noBrowser, Toast.LENGTH_LONG).show() }
+                                        }) {
+                                            Text(solTr("境外用户可用支付宝，先在 X 私信 @sqr5u4 确认金额和方式。请勿发送密码、密钥或验证码。",
+                                                "Alipay outside China · Message @sqr5u4 on X first. Never share passwords, keys or verification codes."),
+                                                fontSize = 13.sp, lineHeight = 19.sp)
+                                        }
                                         pages.chunked(2).forEach { row ->
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -291,7 +338,8 @@ internal fun rememberModelServiceCard(
                                                         ),
                                                         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 9.dp),
                                                         onClick = {
-                                                            panel.act(scope, ModelNotice.RETRY_PORTAL) {
+                                                            if (page != ModelPortalPage.DASHBOARD) openInside(page)
+                                                            else panel.act(scope, ModelNotice.RETRY_PORTAL) {
                                                                 client.openPortal(page, status) { link ->
                                                                     if (lifecycle.currentState != Lifecycle.State.RESUMED || !client.current())
                                                                         throw ModelServiceUnavailable()
@@ -311,7 +359,7 @@ internal fun rememberModelServiceCard(
                                                         ) {
                                                             Text(
                                                                 text = when (page) {
-                                                                    ModelPortalPage.DASHBOARD -> solTr("额度与优惠", "Credit & offers")
+                                                                    ModelPortalPage.DASHBOARD -> solTr("浏览器打开", "Web fallback")
                                                                     ModelPortalPage.PURCHASE -> solTr("充值", "Top up")
                                                                     ModelPortalPage.ORDERS -> solTr("订单", "Orders")
                                                                     ModelPortalPage.USAGE -> solTr("用量", "Usage")
@@ -493,26 +541,32 @@ internal fun rememberModelServiceCard(
 
                 val action = panel.confirm
                 if (action != null && enabled && status != null) {
-                    val model = action.model
+                    val linking = !status.linked
+                    val model = action.model ?: preview?.takeIf { linking && it.canChoose }
+                    val media = rememberChatMedia(app, status)
+                    var includeMedia by remember(action) { mutableStateOf(true) }
+                    val proposal = media.forChat(includeMedia && model != null)
                     AlertDialog(
                         onDismissRequest = { panel.confirm = null },
                         shape = RoundedCornerShape(22.dp),
                         containerColor = palette.sheetBg,
                         title = {
-                            Text(if (model == null) solTr("开通 codex go 模型服务", "Activate codex go model service")
-                                else solTr("切换对话模型", "Switch chat model"),
+                            Text(if (linking) solTr("开通 codex go 模型服务", "Activate codex go model service")
+                                else solTr("确认模型与价格", "Review models and rates"),
                                 color = palette.ink, fontWeight = FontWeight.SemiBold)
                         },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (model == null) {
+                                if (linking) {
                                     Text(solTr(
-                                        "将为当前登录账号创建并绑定 Sub2 账号，由 Sub2 管理额度并按用量结算。开通后需另行确认才能切换对话模型。",
-                                        "A new Sub2 account will be linked to this login for credit and usage billing. Switching chat models requires a separate confirmation.",
+                                        "开通后，当前账号将使用同一余额结算所选服务。",
+                                        "Selected services share this account's balance after activation.",
                                     ), color = palette.ink2, lineHeight = 21.sp)
-                                } else {
+                                }
+                                if (model != null) {
                                     ManagedModelInfo(palette, model)
                                     HorizontalDivider(color = palette.hairline)
+                                    ChatMediaConsent(palette, media, includeMedia, enabled) { includeMedia = it }
                                     BuiltInBillingNotice(palette)
                                 }
                             }
@@ -526,20 +580,24 @@ internal fun rememberModelServiceCard(
                                 ),
                                 onClick = {
                                     panel.confirm = null
-                                    if (!action.route.current() || !client.current() || status.linked != (model != null)) {
+                                    if (!action.route.current() || !client.current() || status.linked != (action.model != null)) {
                                         panel.notice = ModelNotice.CHANGED
                                     } else if (model == null) {
                                         panel.act(scope, ModelNotice.VERIFY_ACTIVATION) { this.status = client.activate() }
                                     } else {
-                                        panel.act(scope, ModelNotice.REFRESH) {
-                                            val verified = client.status()
+                                        panel.act(scope, if (linking) ModelNotice.VERIFY_ACTIVATION else ModelNotice.REFRESH) {
+                                            val verified = if (linking) client.activate() else client.status()
                                             this.status = verified
                                             when {
                                                 !verified.linked || !verified.models.stillOffers(model) ||
                                                     !action.route.current() || !client.current() ||
                                                     lifecycle.currentState != Lifecycle.State.RESUMED -> notice = ModelNotice.CHANGED
                                                 !verified.selectable -> notice = ModelNotice.BALANCE
-                                                !select(client.selection(verified, model.id)) -> notice = ModelNotice.CHANGED
+                                                !applyChatSelection(app, verified, proposal,
+                                                    current = { action.route.current() && client.current() &&
+                                                        lifecycle.currentState == Lifecycle.State.RESUMED },
+                                                    select = { select(client.selection(verified, model.id)) },
+                                                ) -> notice = ModelNotice.CHANGED
                                                 else -> draftId = null
                                             }
                                         }
@@ -547,7 +605,12 @@ internal fun rememberModelServiceCard(
                                 },
                                 modifier = Modifier.testTag("managed-confirm"),
                             ) {
-                                Text(if (model == null) solTr("确认开通", "Activate") else solTr("同意并使用", "Agree and use"))
+                                Text(when {
+                                    model == null -> solTr("确认开通", "Activate")
+                                    linking -> solTr("同意开通并启用", "Agree, activate and use")
+                                    proposal != null -> solTr("同意并自动配置", "Agree and set up")
+                                    else -> solTr("同意并使用", "Agree and use")
+                                })
                             }
                         },
                         dismissButton = {

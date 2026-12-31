@@ -15,6 +15,31 @@ class ManagedMediaPreviewTest {
     private val tts = media("speech", "character")
     private val offers = listOf(tts, asr, video, image).associateBy { it.capability }
 
+    @Test fun oneChatConfirmationFillsOnlyUnassignedCapabilities() {
+        val manual = setOf("video", "speech")
+        val shown = ManagedMediaPreview(offers, manual, emptyMap())
+        assertNull(shown.forChat(false))
+        val proposal = requireNotNull(shown.forChat(true))
+        val verified = ManagedMediaPreview(offers, manual, emptyMap(), offers.values.reversed())
+        val accepted = mapOf("image" to image, "transcription" to asr)
+        assertEquals(accepted, proposal.revalidatedForChat(verified))
+        assertNull(ManagedMediaPreview(offers, manual, accepted).forChat(true))
+        assertNull(ManagedMediaPreview(offers, offers.keys, emptyMap()).forChat(true))
+        assertNull(ManagedMediaPreview(emptyMap(), emptySet(), emptyMap()).forChat(true))
+    }
+
+    @Test fun chatConfirmationDoesNotSilentlyChangePricesOrReplaceAnotherChoice() {
+        val shown = ManagedMediaPreview(offers, emptySet(), emptyMap())
+        val proposal = requireNotNull(shown.forChat(true))
+        fun fresh(models: Map<String, ManagedMediaModel> = offers, manual: Set<String> = emptySet(),
+                  saved: Map<String, ManagedMediaModel> = emptyMap()) = ManagedMediaPreview(models, manual, saved)
+        assertNull(proposal.revalidatedForChat(fresh(offers + ("image" to image.copy(priceUsd = "0.5")))))
+        assertNull(proposal.revalidatedForChat(fresh(offers + ("speech" to tts.copy(id = "go-another")))))
+        assertNull(proposal.revalidatedForChat(fresh(offers - "video")))
+        assertNull(proposal.revalidatedForChat(fresh(manual = setOf("transcription"))))
+        assertNull(proposal.revalidatedForChat(fresh(saved = mapOf("speech" to tts))))
+    }
+
     @Test fun listsAvailableMediaOnlyAndManualOverridesAreNeverAuthorized() {
         val preview = ManagedMediaPreview(offers + ("video" to video.copy(available = false)),
             setOf("transcription", "image"), emptyMap())

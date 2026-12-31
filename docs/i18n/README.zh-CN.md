@@ -44,17 +44,17 @@
 
 <a name="release"></a>
 
-## 下载 · v0.3.9 · ARM64 Build 1128
+## 下载 · v0.3.9 · ARM64 Build 1129
 
 虚拟屏任务仅支持 Android 10–17。已有正式版可直接覆盖安装，保留原有数据。
 
-- 【新增】内置模型服务新增对话、生图和视频模型，可在模型设置中查看价格。
-- 【优化】自动选择适合当前模型的连接方式，减少重复配置。
-- 【修复】修复部分模型连接失败、回复中断和测试结果不准确的问题。
+- 【新增】应用内可查看模型用量、管理密钥和邀请好友。悬浮窗支持实时语音、静音和接管。
+- 【优化】模型按能力分类，单价清楚展示，常用功能更容易找到。
+- 【修复】修复看板首次加载偶发失败、部分语言单价栏显示不准确的问题。
 
-[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1128)
+[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1129)
 
-- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1128-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1128/Sol-Next-v0.3.9-build.1128-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
+- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1129-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1129/Sol-Next-v0.3.9-build.1129-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
 - [旧版通用安装包](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)支持 ARM64 与 x86_64，停留在 Build 1059，仅手动更新。
 - [iOS 与鸿蒙安装指南](../../README.zh-CN.md#platforms) · [全部下载方式](../../README.zh-CN.md#release)
 

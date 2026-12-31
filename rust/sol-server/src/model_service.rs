@@ -201,6 +201,18 @@ struct Identity {
     expires: i64,
     bound: Option<i64>,
 }
+// Inference credentials carry no phone session and cannot activate accounts.
+struct BillingAccount {
+    subject: String,
+    user: i64,
+}
+#[derive(serde::Serialize)]
+struct PublicModel<'a> {
+    id: &'a str,
+    display_name: &'a str,
+    capability: &'a str,
+    recommended: bool,
+}
 enum Access<'a> {
     Public,
     User(&'a str),
@@ -322,10 +334,10 @@ impl Service {
         mac.update(subject.as_bytes());
         Zeroizing::new(hex::encode(mac.finalize().into_bytes()))
     }
-    fn email(&self, id: &Identity) -> String {
+    fn email(&self, subject: &str) -> String {
         format!(
             "go-{}@members.solnext.invalid",
-            &self.derive("email", &id.subject)[..36]
+            &self.derive("email", subject)[..36]
         )
     }
     fn key(&self, id: &Identity) -> Zeroizing<String> {
@@ -355,21 +367,30 @@ impl Service {
         }
         Ok(v["data"].clone())
     }
-    async fn login(&self, id: &Identity) -> ApiResult<(Zeroizing<String>, Value)> {
-        let email = self.email(id);
+    async fn login(
+        &self,
+        subject: &str,
+        bound: Option<i64>,
+    ) -> ApiResult<(Zeroizing<String>, Value)> {
+        let email = self.email(subject);
         let result = self
             .native(
                 "/api/v1/auth/login",
                 Access::Public,
                 Some(json!({
-                    "email":email,"password":self.derive("login",&id.subject).as_str()
+                    "email":email,"password":self.derive("login",subject).as_str()
                 })),
             )
             .await?;
-        self.verified(id, result)
+        self.verified(subject, bound, result)
     }
-    fn verified(&self, id: &Identity, result: Value) -> ApiResult<(Zeroizing<String>, Value)> {
-        let email = self.email(id);
+    fn verified(
+        &self,
+        subject: &str,
+        bound: Option<i64>,
+        result: Value,
+    ) -> ApiResult<(Zeroizing<String>, Value)> {
+        let email = self.email(subject);
         let user = &result["user"];
         let uid = user["id"]
             .as_i64()
@@ -377,7 +398,7 @@ impl Service {
             .ok_or_else(internal)?;
         if user["role"] != "user"
             || user["email"] != email
-            || id.bound.is_some_and(|expected| expected != uid)
+            || bound.is_some_and(|expected| expected != uid)
         {
             return Err(denied());
         }
@@ -390,8 +411,7 @@ impl Service {
     async fn provision(&self, id: &Identity) -> ApiResult<i64> {
         // Sub2's signup promotion is redeemed inside its native registration flow.
         // Nothing in this process can create an admin session or edit a balance.
-        let mut account =
-            json!({"email":self.email(id),"password":self.derive("login",&id.subject).as_str()});
+        let mut account = json!({"email":self.email(&id.subject),"password":self.derive("login",&id.subject).as_str()});
         if id.eligible {
             account["promo_code"] = json!(self.promo.as_str())
         }
@@ -401,8 +421,8 @@ impl Service {
         // If a prior signup completed but the response was lost, recover only
         // by authenticating the same deterministic, private account.
         let (jwt, user) = match registration {
-            Ok(auth) => self.verified(id, auth)?,
-            Err(_) => self.login(id).await?,
+            Ok(auth) => self.verified(&id.subject, id.bound, auth)?,
+            Err(_) => self.login(&id.subject, id.bound).await?,
         };
         let key = self.key(id);
         let check = |v: &Value| {
@@ -561,11 +581,10 @@ pub(super) fn routes() -> Router<AppState> {
             get(external_keys::app).post(external_keys::app),
         )
         .route("/external/models", get(external_keys::models))
-        .route(
-            "/external/models/deepseek-v4.1-flash",
-            get(external_keys::models),
-        )
+        .route("/external/models/{model}", get(external_keys::model))
         .route("/external/chat/completions", post(external_keys::chat))
+        .route("/external/responses", post(external_keys::chat))
+        .route("/external/messages", post(external_keys::chat))
         .route("/activate", post(activate))
         .route("/portal", post(portal))
         .route("/redeem", post(redeem))
@@ -761,6 +780,11 @@ async fn chat(
         .ok_or_else(auth_error)?;
     let (id, _) = resolve(&s, &token, false).await?;
     throttle(&s, &id.uid, "model_run", 12., 2.)?;
+    let (request, backend) = prepare_chat(&cfg, body)?;
+    let key = cfg.key(&id);
+    inference_with_model(request, &key, backend).await
+}
+fn prepare_chat(cfg: &Service, body: Value) -> ApiResult<(proxy::Prepared, &str)> {
     let (alias, backend) = cfg
         .catalog
         .resolve(body["model"].as_str().ok_or_else(invalid)?)
@@ -771,11 +795,7 @@ async fn chat(
         proxy::prepare_catalog(body, alias, cfg.limit)
     }
     .map_err(|e| error(e.status, e.code))?;
-    let key = cfg.key(&id);
-    inference_with_model(request, &key, backend).await
-}
-async fn inference(request: proxy::Prepared, key: &str) -> ApiResult<Response> {
-    inference_with_model(request, key, INTERNAL_MODEL).await
+    Ok((request, backend))
 }
 async fn inference_with_model(
     request: proxy::Prepared,
@@ -860,7 +880,8 @@ async fn redeem(
     }
     let cfg = enabled(&s)?;
     let (id, page) = resolve(&s, &body.code, true).await?;
-    let (login, credit) = tokio::join!(cfg.login(&id), cfg.credit_state(id.bound));
+    let (login, credit) =
+        tokio::join!(cfg.login(&id.subject, id.bound), cfg.credit_state(id.bound));
     let (jwt, user) = login?;
     let now = db::now_ms();
     let expires = (now + WEB_MS).min(id.expires);

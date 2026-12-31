@@ -1006,7 +1006,9 @@ internal fun OrbitAddCustomModelDialog(
     }?.modelMetadata.orEmpty()
     val catalogId = SolProviderGateway.catalogId(modelId, baseUrl)
     val selectedModelMetadata = discoveredModelMetadata.firstOrNull { it.id == catalogId }
-    val reportedEfforts = selectedModelMetadata?.supportedLevels.orEmpty()
+    val reportedEfforts = SolProviderGateway.routeEfforts(catalogId, selectedModelMetadata,
+        SolProviderGateway.resolveCodexWireProtocol(baseUrl, protocol, catalogId, selectedModelMetadata) ==
+            SolProviderGateway.PROTO_OPENAI_RESPONSES)
     val availableEfforts = when {
         reportedEfforts.isNotEmpty() -> reportedEfforts
         selectedModelMetadata?.supportsReasoning == false -> listOf("none")
@@ -1019,7 +1021,7 @@ internal fun OrbitAddCustomModelDialog(
     var effort by remember(editingProfile?.id) { mutableStateOf(editingProfile?.effort ?: ai.sol.next.settings.defaultChatEffort) }
     val effectiveEffort = selectedModelMetadata?.preferredEffort(effort) ?: effort
     var customThinkingLevel by remember(editingProfile?.id) {
-        mutableStateOf(editingProfile?.effort?.takeUnless { it in commonEfforts }.orEmpty())
+        mutableStateOf(editingProfile?.effort?.takeUnless { it in availableEfforts }.orEmpty())
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -1899,15 +1901,7 @@ internal fun OrbitAddCustomModelDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         availableEfforts.forEach { level ->
-                            val label = when (level) {
-                                "none" -> solTr("关闭", "None")
-                                "minimal" -> solTr("极轻", "Minimal")
-                                "low" -> solTr("快速", "Fast")
-                                "medium" -> solTr("均衡", "Balanced")
-                                "high" -> solTr("深度", "High")
-                                "xhigh" -> "XHigh"
-                                else -> level
-                            }
+                            val label = modelEffortLabel(level)
                             FilterChip(
                                 selected = customThinkingLevel.isBlank() && effectiveEffort == level,
                                 onClick = { effort = level; customThinkingLevel = ""; effortChosen = true },
@@ -2502,4 +2496,19 @@ private fun sanitizeSecretFromMessage(raw: String, secret: String): String {
     out = out.replace(Regex("""(?i)bearer\s+[A-Za-z0-9._\-]+"""), "Bearer ***")
     out = out.replace(Regex("""sk-[A-Za-z0-9_\-]{6,}"""), "sk-***")
     return out
+}
+
+@Composable
+internal fun modelEffortLabel(level: String) = when (level) {
+    "auto" -> solTr("智能", "Auto")
+    "none" -> solTr("关闭", "None")
+    "minimal" -> solTr("极低", "Minimal")
+    "low" -> solTr("低", "Low")
+    "medium" -> solTr("中", "Medium")
+    "high" -> solTr("高", "High")
+    "xhigh" -> solTr("极高", "Extra high")
+    "max" -> "Max"
+    "ultra" -> "Ultra"
+    "persistent" -> solTr("持续工作", "Persistent")
+    else -> level
 }

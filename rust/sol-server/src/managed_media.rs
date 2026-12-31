@@ -32,7 +32,7 @@ impl Directory {
         }
         Self::parse(&std::fs::read(path).ok()?)
     }
-    fn parse(data: &[u8]) -> Option<Self> {
+    pub(super) fn parse(data: &[u8]) -> Option<Self> {
         let dir: Self = serde_json::from_slice(data).ok()?;
         if dir.group <= 0 || dir.models.len() > 64 {
             return None;
@@ -72,6 +72,17 @@ impl Directory {
             status["media_models"] = json!(&self.models)
         }
     }
+    pub(super) fn available(&self) -> impl Iterator<Item = PublicModel<'_>> {
+        self.models
+            .iter()
+            .filter(|m| m.available)
+            .map(|m| PublicModel {
+                id: &m.id,
+                display_name: &m.display_name,
+                capability: &m.capability,
+                recommended: m.recommended,
+            })
+    }
     fn select(&self, id: &str, cap: &str) -> ApiResult<&str> {
         self.models
             .iter()
@@ -82,55 +93,107 @@ impl Directory {
 }
 
 pub(super) fn routes() -> Router<AppState> {
+    let endpoints = Router::new()
+        .route("/images/generations", post(generate))
+        .route("/videos", post(generate))
+        .route("/videos/{job}", get(video_status))
+        .route("/videos/{job}/content", get(video_content))
+        .route("/audio/speech", post(generate))
+        .route("/audio/transcriptions", post(transcribe))
+        .layer(DefaultBodyLimit::max(5 * 1024 * 1024));
     Router::new()
-        .route("/v1/images/generations", post(generate))
-        .route("/v1/videos", post(generate))
-        .route("/v1/videos/{job}", get(video_status))
-        .route("/v1/videos/{job}/content", get(video_content))
-        .route("/v1/audio/speech", post(generate))
-        .route("/v1/audio/transcriptions", post(transcribe))
-        .layer(DefaultBodyLimit::max(5 * 1024 * 1024))
+        .nest(
+            "/v1",
+            endpoints.clone().layer(axum::Extension(Credential::Ticket)),
+        )
+        .nest(
+            "/external",
+            endpoints.layer(axum::Extension(Credential::External)),
+        )
 }
-async fn session(s: &AppState, h: &HeaderMap, poll: bool) -> ApiResult<(Arc<Service>, Identity)> {
-    let cfg = enabled(s)?;
-    let token = auth::extract_bearer_token(h)
-        .filter(|v| v.len() == 70 && v.starts_with("go_mt_"))
-        .ok_or_else(auth_error)?;
-    let (id, _) = resolve(s, &token, false).await?;
-    if cfg.media.group <= 0 {
-        return Err(denied());
-    }
-    if poll {
-        throttle(s, &id.uid, "media_poll", 16., 3.)?
-    } else {
-        throttle(s, &id.uid, "media_run", 6., 1.)?
-    }
-    Ok((cfg, id))
+
+// Route configuration selects the credential type. Never fall back to a
+// different credential, even when a caller supplies a valid phone session.
+#[derive(Clone, Copy)]
+enum Credential {
+    Ticket,
+    External,
 }
-fn media_key(cfg: &Service, id: &Identity) -> Zeroizing<String> {
+struct Session(Arc<Service>, BillingAccount);
+impl axum::extract::FromRequestParts<AppState> for Session {
+    type Rejection = ApiError;
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        s: &AppState,
+    ) -> ApiResult<Self> {
+        let cfg = enabled(s)?;
+        let account = match parts
+            .extensions
+            .get::<Credential>()
+            .copied()
+            .ok_or_else(denied)?
+        {
+            Credential::External => {
+                if parts.uri.query().is_some() {
+                    return Err(invalid());
+                }
+                external_keys::authenticate(s, &parts.headers).await?
+            }
+            Credential::Ticket => {
+                let token = auth::extract_bearer_token(&parts.headers)
+                    .filter(|v| v.len() == 70 && v.starts_with("go_mt_"))
+                    .ok_or_else(auth_error)?;
+                let (id, _) = resolve(s, &token, false).await?;
+                if parts.method == Method::POST {
+                    throttle(s, &id.uid, "media_run", 6., 1.)?
+                } else {
+                    throttle(s, &id.uid, "media_poll", 16., 3.)?
+                }
+                BillingAccount {
+                    subject: id.subject,
+                    user: id.bound.ok_or_else(denied)?,
+                }
+            }
+        };
+        if cfg.media.group <= 0 {
+            return Err(denied());
+        }
+        Ok(Self(cfg, account))
+    }
+}
+fn media_key(cfg: &Service, id: &BillingAccount) -> Zeroizing<String> {
     Zeroizing::new(format!("go_{}", cfg.derive("media", &id.subject).as_str()))
 }
-async fn provision_key(cfg: &Service, id: &Identity) -> ApiResult<Zeroizing<String>> {
-    let key = media_key(cfg, id);
-    let _guard = cfg.creation[id.subject.as_bytes()[0] as usize % cfg.creation.len()]
-        .lock()
-        .await;
+async fn key_exists(cfg: &Service, key: &str) -> ApiResult<bool> {
     let check = cfg
         .client
         .get(format!("{}/v1/usage", cfg.origin))
-        .bearer_auth(key.as_str())
+        .bearer_auth(key)
         .timeout(Duration::from_secs(4))
         .send()
         .await
         .map_err(|_| internal())?;
-    if check.status() == StatusCode::OK {
+    match check.status() {
+        StatusCode::OK => Ok(true),
+        StatusCode::UNAUTHORIZED => Ok(false),
+        _ => Err(denied()),
+    }
+}
+async fn provision_key(cfg: &Service, id: &BillingAccount) -> ApiResult<Zeroizing<String>> {
+    let key = media_key(cfg, id);
+    if key_exists(cfg, &key).await? {
         return Ok(key);
     }
-    if check.status() != StatusCode::UNAUTHORIZED {
-        return Err(denied());
+    // Restrict the lock to first-use provisioning. Existing credentials never
+    // queue behind another generation or a slow account lookup.
+    let _guard = cfg.creation[id.subject.as_bytes()[0] as usize % cfg.creation.len()]
+        .lock()
+        .await;
+    if key_exists(cfg, &key).await? {
+        return Ok(key);
     }
     // Only a missing key may result in provisioning. Never retry a generation.
-    let (jwt, _) = cfg.login(id).await?;
+    let (jwt, _) = cfg.login(&id.subject, Some(id.user)).await?;
     let group = cfg.media.group;
     let obj=cfg.native("/api/v1/keys",Access::User(&jwt),Some(json!({
         "name":"codex go media","custom_key":key.as_str(),"group_id":group,"ip_whitelist":["127.0.0.1"]
@@ -190,7 +253,7 @@ fn prepare(dir: &Directory, cap: &str, body: &Value) -> ApiResult<Value> {
     let model = dir.select(text(body, "model", 96)?, cap)?;
     match cap {
         "image" => {
-            if body["n"] != 1 {
+            if body.get("n").is_some_and(|n| *n != 1) {
                 return Err(invalid());
             }
             let ratio = match body["size"].as_str().unwrap_or("1024x1024") {
@@ -224,12 +287,10 @@ fn prepare(dir: &Directory, cap: &str, body: &Value) -> ApiResult<Value> {
 }
 
 async fn generate(
-    State(s): State<AppState>,
-    h: HeaderMap,
+    Session(cfg, id): Session,
     OriginalUri(uri): OriginalUri,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
-    let (cfg, id) = session(&s, &h, false).await?;
     let (cap, path) = if uri.path().ends_with("/images/generations") {
         ("image", "images/generations")
     } else if uri.path().ends_with("/audio/speech") {
@@ -286,7 +347,7 @@ fn valid_job(job: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
 }
-fn ticket(cfg: &Service, id: &Identity, job: &str) -> String {
+fn ticket(cfg: &Service, id: &BillingAccount, job: &str) -> String {
     format!(
         "{}_{}",
         job,
@@ -294,7 +355,7 @@ fn ticket(cfg: &Service, id: &Identity, job: &str) -> String {
             .as_str()
     )
 }
-fn open_job<'a>(cfg: &Service, id: &Identity, value: &'a str) -> ApiResult<&'a str> {
+fn open_job<'a>(cfg: &Service, id: &BillingAccount, value: &'a str) -> ApiResult<&'a str> {
     let (job, _) = value.rsplit_once('_').ok_or_else(denied)?;
     if !valid_job(job) || !bool::from(ticket(cfg, id, job).as_bytes().ct_eq(value.as_bytes())) {
         return Err(denied());
@@ -302,11 +363,9 @@ fn open_job<'a>(cfg: &Service, id: &Identity, value: &'a str) -> ApiResult<&'a s
     Ok(job)
 }
 async fn video_status(
-    State(s): State<AppState>,
-    h: HeaderMap,
+    Session(cfg, id): Session,
     Path(value): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let (cfg, id) = session(&s, &h, true).await?;
     let job = open_job(&cfg, &id, &value)?;
     let res = checked(
         request(
@@ -333,11 +392,9 @@ async fn video_status(
     ))
 }
 async fn video_content(
-    State(s): State<AppState>,
-    h: HeaderMap,
+    Session(cfg, id): Session,
     Path(value): Path<String>,
 ) -> ApiResult<Response> {
-    let (cfg, id) = session(&s, &h, true).await?;
     let job = open_job(&cfg, &id, &value)?;
     let res = checked(
         request(
@@ -369,23 +426,31 @@ async fn video_content(
         .into_response())
 }
 
-async fn transcribe(
-    State(s): State<AppState>,
-    h: HeaderMap,
-    data: Bytes,
-) -> ApiResult<Json<Value>> {
-    let (cfg, id) = session(&s, &h, false).await?;
-    let content_type = h
-        .get("content-type")
-        .and_then(|x| x.to_str().ok())
+fn transcription<'a>(content_type: &str, data: &'a [u8]) -> ApiResult<(&'a str, &'a [u8])> {
+    let (kind, parameter) = content_type.split_once(';').ok_or_else(invalid)?;
+    if !kind.trim().eq_ignore_ascii_case("multipart/form-data") {
+        return Err(invalid());
+    }
+    let raw = parameter
+        .trim()
+        .strip_prefix("boundary=")
         .ok_or_else(invalid)?;
-    let boundary = content_type
-        .strip_prefix("multipart/form-data; boundary=")
-        .filter(|b| valid_job(b))
-        .ok_or_else(invalid)?;
-    // The Android recorder always sends model first. Do not allow arbitrary
-    // alternate routes, repeated models, or additional uploaded files.
+    let boundary = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
+    if !valid_job(boundary) {
+        return Err(invalid());
+    }
+    // Accept common SDKs' file-first order as well as Android's model-first
+    // order. A single model and a single WAV are rebuilt into a fresh form.
     let marker = format!("--{boundary}\r\n");
+    let closing = format!("--{boundary}--");
+    let data = data
+        .strip_suffix(b"\r\n")
+        .unwrap_or(data)
+        .strip_suffix(closing.as_bytes())
+        .ok_or_else(invalid)?;
     let parts: Vec<_> = data
         .windows(marker.len())
         .enumerate()
@@ -398,37 +463,70 @@ async fn transcribe(
     }
     let mut model = None;
     let mut wav = None;
+    let mut language = false;
     for (i, &pos) in parts.iter().enumerate() {
         let blob = &data[pos + marker.len()..parts.get(i + 1).copied().unwrap_or(data.len())];
         let n = blob
             .windows(4)
             .position(|s| s == b"\r\n\r\n")
             .ok_or_else(invalid)?;
-        let header = std::str::from_utf8(&blob[..n]).map_err(|_| invalid())?;
-        let content = &blob[n + 4..];
-        if header.contains("name=\"model\"") && model.is_none() {
-            model = Some(std::str::from_utf8(content).map_err(|_| invalid())?.trim());
-        } else if header.contains("name=\"file\"") && wav.is_none() {
-            let end = format!("\r\n--{boundary}--\r\n");
-            let audio = content.strip_suffix(end.as_bytes()).ok_or_else(invalid)?;
-            if audio.len() < 44 || !audio.starts_with(b"RIFF") || &audio[8..12] != b"WAVE" {
-                return Err(invalid());
-            }
-            wav = Some(audio);
-        } else if !header.contains("name=\"language\"") {
+        let headers = std::str::from_utf8(&blob[..n]).map_err(|_| invalid())?;
+        let disposition = headers
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-disposition"))
+            .map(|(_, d)| d)
+            .ok_or_else(invalid)?;
+        let mut fields = disposition.split(';').map(str::trim);
+        if fields.next() != Some("form-data") {
             return Err(invalid());
         }
+        let mut names = fields.filter_map(|v| v.strip_prefix("name="));
+        let name = names.next().ok_or_else(invalid)?;
+        if names.next().is_some() {
+            return Err(invalid());
+        }
+        let content = blob[n + 4..].strip_suffix(b"\r\n").ok_or_else(invalid)?;
+        match name {
+            "\"model\"" if model.is_none() => {
+                model = Some(std::str::from_utf8(content).map_err(|_| invalid())?.trim());
+            }
+            "\"file\"" if wav.is_none() => {
+                if content.len() < 44 || !content.starts_with(b"RIFF") || &content[8..12] != b"WAVE"
+                {
+                    return Err(invalid());
+                }
+                wav = Some(content);
+            }
+            "\"language\"" if !language => language = true,
+            _ => return Err(invalid()),
+        }
     }
-    let route = cfg
-        .media
-        .select(model.ok_or_else(invalid)?, "transcription")?;
+    Ok((model.ok_or_else(invalid)?, wav.ok_or_else(invalid)?))
+}
+async fn transcribe(
+    Session(cfg, id): Session,
+    h: HeaderMap,
+    data: Bytes,
+) -> ApiResult<Json<Value>> {
+    let content_type = h
+        .get("content-type")
+        .and_then(|x| x.to_str().ok())
+        .ok_or_else(invalid)?;
+    let (model, wav) = transcription(content_type, &data)?;
+    let route = cfg.media.select(model, "transcription")?;
+    let boundary = uuid::Uuid::new_v4().simple().to_string();
+    let marker = format!("--{boundary}\r\n");
     let mut form=format!("{marker}Content-Disposition: form-data; name=\"model\"\r\n\r\n{route}\r\n{marker}Content-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n").into_bytes();
-    form.extend_from_slice(wav.ok_or_else(invalid)?);
+    form.extend_from_slice(wav);
     form.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let key = provision_key(&cfg, &id).await?;
     let res = checked(
         request(&cfg, Method::POST, "stt", &key)
-            .header("content-type", content_type)
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
             .body(form)
             .send()
             .await
@@ -499,13 +597,9 @@ mod tests {
             2,
         )
         .unwrap();
-        let owner = |s: &str| Identity {
-            uid: s.into(),
+        let owner = |s: &str| BillingAccount {
             subject: s.into(),
-            session: "test".into(),
-            eligible: false,
-            expires: 1,
-            bound: Some(1),
+            user: 1,
         };
         let a = owner("a");
         let b = owner("b");
@@ -515,6 +609,6 @@ mod tests {
         assert!(open_job(&service, &a, &t.replace("job_1", "job_2")).is_err());
         assert!(open_job(&service, &a, &ticket(&service, &a, "../../etc")).is_err());
         assert!(media_key(&service, &a) != media_key(&service, &b));
-        assert!(media_key(&service, &a) != service.key(&a));
+        assert!(media_key(&service, &a) != service.inference_key(&a.subject));
     }
 }

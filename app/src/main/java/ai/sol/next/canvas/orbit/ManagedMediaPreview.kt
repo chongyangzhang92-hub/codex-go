@@ -30,6 +30,12 @@ internal class ManagedMediaPreview(
     val activeCount = automatic.count { (slot, model) -> configured[slot]?.copy(recommended = model.recommended) == model }
     val needsConsent = activeCount < automatic.size
 
+    // Keep already-authorized choices (and running jobs) unchanged when switching chat.
+    fun forChat(included: Boolean): ManagedMediaPreview? = takeIf { included && needsConsent }
+
+    fun revalidatedForChat(fresh: ManagedMediaPreview): Map<String, ManagedMediaModel>? =
+        automatic.takeIf { needsConsent && sameSelectionAs(fresh) }
+
     fun sameSelectionAs(other: ManagedMediaPreview): Boolean =
         automatic.isNotEmpty() && automatic == other.automatic && configured == other.configured
 }

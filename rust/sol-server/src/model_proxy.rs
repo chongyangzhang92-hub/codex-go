@@ -442,10 +442,17 @@ pub fn prepare(mut body: Value, public_alias: &str, max_output_tokens: u64) -> R
         }
     }
     if let Some(effort) = body.get("reasoning_effort") {
-        require(matches!(
-            effort.as_str(),
-            Some("none" | "minimal" | "low" | "medium" | "high" | "xhigh")
-        ))?;
+        match (public_alias, effort.as_str()) {
+            // Automatic selection is a client setting, not a provider effort.
+            ("go-gpt-6.3-astra", Some("auto")) => {
+                body.as_object_mut()
+                    .ok_or(INVALID)?
+                    .remove("reasoning_effort");
+            }
+            ("go-gpt-6.3-astra", Some("max")) => (),
+            (_, Some("none" | "minimal" | "low" | "medium" | "high" | "xhigh")) => (),
+            _ => return Err(INVALID),
+        }
     }
     if let Some(stop) = body.get("stop") {
         require(
@@ -1900,6 +1907,35 @@ mod tests {
             "tool_choice":"auto",
             "reasoning_effort":"high"
         })
+    }
+
+    #[test]
+    fn astra_reasoning_effort_is_preserved_or_omitted_on_the_wire() {
+        const ASTRA: &str = "go-gpt-6.3-astra";
+        for stream in [false, true] {
+            let mut input = request(stream);
+            input["model"] = json!(ASTRA);
+            for effort in ["low", "medium", "high", "xhigh", "max", "auto"] {
+                input["reasoning_effort"] = json!(effort);
+                let mut req = prepare_catalog(input.clone(), ASTRA, 120).unwrap();
+                let wire: Value =
+                    serde_json::from_slice(&upstream_body(&mut req, ASTRA).unwrap()).unwrap();
+                if effort == "auto" {
+                    assert!(wire.get("reasoning_effort").is_none());
+                } else {
+                    assert_eq!(wire["reasoning_effort"], effort);
+                }
+            }
+            for invalid in [json!("ultra"), json!("persistent"), json!("fast"), json!(1)] {
+                input["reasoning_effort"] = invalid;
+                assert!(prepare_catalog(input.clone(), ASTRA, 120).is_err());
+            }
+            for effort in ["auto", "max"] {
+                let mut other = request(stream);
+                other["reasoning_effort"] = json!(effort);
+                assert!(prepare_catalog(other, PUBLIC, 120).is_err());
+            }
+        }
     }
 
     #[test]

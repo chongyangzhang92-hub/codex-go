@@ -1,7 +1,7 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 //! Advertise only operator-enabled, priced routes. Never take a backend name
 //! or a destination from the phone. The billing gateway owns all debits.
-use super::{ALIAS, INTERNAL_MODEL};
+use super::{ALIAS, INTERNAL_MODEL, PublicModel};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf};
 
@@ -90,6 +90,14 @@ impl Catalog {
         if !self.0.is_empty() {
             status["models"] = serde_json::json!(self);
         }
+    }
+    pub(super) fn available(&self) -> impl Iterator<Item = PublicModel<'_>> {
+        self.0.iter().filter(|m| m.available).map(|m| PublicModel {
+            id: &m.id,
+            display_name: &m.display_name,
+            recommended: m.recommended,
+            capability: "chat",
+        })
     }
     pub(super) fn resolve(&self, name: &str) -> Option<(&str, &str)> {
         if name == ALIAS {

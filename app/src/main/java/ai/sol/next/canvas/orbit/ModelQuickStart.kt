@@ -153,9 +153,13 @@ internal fun ModelQuickStart(
     val preview = offer?.models?.previewModel(draftId, selected?.model)
     val linking = offer?.linked == false
     val noCredit = offer?.linked == true && !offer.creditAvailable
-    val keeping = currentOnly || (selected != null && draftId == null &&
-        (offer == null || (offer.selectable && preview?.canChoose == true)))
-    val canStart = !keeping && preview?.canChoose == true && (linking || offer?.selectable == true)
+    val media = rememberChatMedia(app, offer)
+    var includeMedia by remember(client) { mutableStateOf(true) }
+    val canChoose = !currentOnly && preview?.canChoose == true && (linking || offer?.selectable == true)
+    val proposal = media.forChat(includeMedia && canChoose)
+    val sameChat = selected != null && draftId == null && offer?.selectable == true && preview?.canChoose == true
+    val keeping = currentOnly || (selected != null && draftId == null && offer == null) || (sameChat && proposal == null)
+    val canStart = !keeping && canChoose
     val busy = reading || applying
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -195,11 +199,12 @@ internal fun ModelQuickStart(
                         failed = false
                         changed = false
                     }
-                    if (canStart) {
-                        if (linking) Text(solTr("开通将为当前登录账号创建并绑定 Sub2 账号。",
-                            "Activation creates and links a Sub2 account to this login."),
+                    if (canChoose) {
+                        if (linking) Text(solTr("开通后，当前账号将使用同一余额结算所选服务。",
+                            "Selected services share this account's balance after activation."),
                             style = SolType.Caption.copy(lineHeight = 18.sp), color = palette.ink2)
-                        BuiltInBillingNotice(palette)
+                        ChatMediaConsent(palette, media, includeMedia, !busy) { includeMedia = it }
+                        if (canStart) BuiltInBillingNotice(palette)
                     } else if (noCredit) {
                         Text(solTr("可在模型设置中查看 Sub2 余额和充值方式，或使用自己的模型。",
                             "Check credit and top-up options in model settings, or connect your own model."),
@@ -226,6 +231,7 @@ internal fun ModelQuickStart(
             noCredit -> solTr("查看余额与充值方式", "View credit and top-ups")
             !canStart -> solTr("重新检查", "Check again")
             linking -> solTr("同意开通并启用", "Agree, activate and use")
+            proposal != null -> solTr("同意并自动配置", "Agree and set up")
             selected != null -> solTr("同意并切换模型", "Agree and switch")
             setup -> solTr("同意并开始聊天", "Agree and start chatting")
             else -> solTr("同意并启用", "Agree and use")
@@ -248,8 +254,11 @@ internal fun ModelQuickStart(
                         !client.current() || !route.current() || !verified.linked ||
                             lifecycle.currentState != Lifecycle.State.RESUMED || !verified.models.stillOffers(preview) -> changed = true
                         !verified.selectable -> Unit // Show the Sub2 credit action without starting chat.
-                        app.selectManagedModel(client.selection(verified, preview.id)) -> onReady(readyMessage)
-                        else -> failed = true
+                        applyChatSelection(app, verified, proposal,
+                            current = { route.current() && client.current() && lifecycle.currentState == Lifecycle.State.RESUMED },
+                            select = { sameChat || app.selectManagedModel(client.selection(verified, preview.id)) },
+                        ) -> onReady(readyMessage)
+                        else -> changed = true
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {

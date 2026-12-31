@@ -594,7 +594,7 @@ export function useMobileModelPicker(React, scope, host, thread, queued, setting
       const matching = () => [...registry].filter(r => r.current?.path === path);
       const entries = matching();
       if (entries.length !== 1 || typeof slug !== "string" || !slug.trim() ||
-          !["none","minimal","low","medium","high","xhigh"].includes(effort)) return false;
+          !["none","minimal","low","medium","high","xhigh","max"].includes(effort)) return false;
       const item = entries[0];
       const {owner, draft, settings: {profile}} = item.current;
       const request = {slug, effort, owner, profile};

@@ -441,14 +441,18 @@ internal class SolModelServiceClient(
         }
     }
 
-    private suspend fun keyRequest(action: ExternalKeyAction, argument: String = ""): JsonObject {
+    private suspend fun keyRequest(action: ExternalKeyAction, argument: String = "", offset: Int = 0): JsonObject {
         requireCurrent()
-        val req = SolExternalKeys.request(action, argument)
+        val req = SolExternalKeys.request(action, argument, offset)
         return exchange(req, ::current, { account.sessionToken }, action, parse = ::readJson)
     }
 
-    suspend fun externalKeys(): ExternalKeyList =
-        SolExternalKeys.listing(keyRequest(ExternalKeyAction.LIST))
+    suspend fun externalKeys(offset: Int = 0): ExternalKeyList {
+        val reply = keyRequest(ExternalKeyAction.LIST, offset = offset)
+        val page = withContext(Dispatchers.Default) { SolExternalKeys.listing(reply, offset) }
+        requireCurrent()
+        return page
+    }
 
     suspend fun createExternalKey(name: String): IssuedExternalKey {
         val reply = keyRequest(ExternalKeyAction.CREATE, name)

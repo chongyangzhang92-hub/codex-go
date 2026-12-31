@@ -5,6 +5,8 @@ import ai.sol.next.auth.ModelServiceModel
 import ai.sol.next.auth.ModelServiceSelection
 import ai.sol.next.i18n.solTr
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -45,18 +47,25 @@ internal fun ManagedModelPicker(
     var browsing by remember(models, enabled) { mutableStateOf(false) }
     val showList = models.size > 1 || (models.isNotEmpty() && preview == null)
     val shape = RoundedCornerShape(16.dp)
-    val browse = if (models.size == 1) solTr("查看可选模型", "View available model")
-        else solTr("查看全部 ${models.size} 款模型", "Browse ${models.size} models")
+    val available = remember(models) { models.count { it.canChoose } }
+    val browse = if (available == 0) solTr("查看模型目录", "Browse catalog")
+        else solTr("切换模型 · $available 款可用", "Browse models · $available available")
     Surface(
-        color = palette.surfaceHigh,
+        color = palette.surface,
         shape = shape,
-        border = BorderStroke(0.8.dp, palette.hairline),
+        border = BorderStroke(1.dp, palette.blue.copy(alpha = if (palette.isDark) .34f else .19f)),
         modifier = Modifier.fillMaxWidth().clip(shape).then(
             if (showList) Modifier.clickable(enabled, onClickLabel = browse, role = Role.Button) { browsing = true }
             else Modifier,
         ).testTag("managed-model-preview"),
     ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(
+            Modifier.background(Brush.linearGradient(listOf(
+                palette.blue.copy(alpha = if (palette.isDark) .15f else .075f),
+                palette.surface, palette.green.copy(alpha = .045f),
+            ))).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (preview != null) {
                 ManagedModelInfo(palette, preview, active = active?.model == preview.id)
             } else {
@@ -106,11 +115,11 @@ internal fun ManagedModelInfo(
                 ManagedFamily.GROK -> "xai"
                 else -> inferProviderBrandId(model.displayName, modelId = model.id)
             },
-            size = 35.dp, isDark = palette.isDark,
+            size = if (compact) 34.dp else 40.dp, isDark = palette.isDark,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(model.displayName, color = if (model.canChoose) palette.ink else palette.ink2,
-                fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+                fontSize = if (compact) 16.sp else 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
             if (active || model.recommended || !model.canChoose) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (active) {
@@ -124,7 +133,7 @@ internal fun ManagedModelInfo(
                             color = palette.amber, fontSize = 12.sp, lineHeight = 18.sp)
                     } else if (model.recommended) {
                         Surface(shape = CircleShape, color = palette.blueContainer) {
-                            Text(solTr("官方推荐", "Recommended"), color = palette.onBlueContainer,
+                            Text(solTr("精选推荐", "Featured"), color = palette.onBlueContainer,
                                 fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                         }
@@ -134,15 +143,30 @@ internal fun ManagedModelInfo(
         }
         if (checked) OrbitIcon(OrbitIconKind.CHECK, palette.blue, 19.dp)
     }
+    if (model.canChoose && model.capabilityTier != ManagedCapabilityTier.UNKNOWN) {
+        val features = model.managedCapabilities()
+        val tier = when (model.capabilityTier) {
+            ManagedCapabilityTier.FLAGSHIP -> solTr("旗舰", "Flagship")
+            ManagedCapabilityTier.ADVANCED -> solTr("进阶", "Advanced")
+            ManagedCapabilityTier.STANDARD -> solTr("通用", "General")
+            ManagedCapabilityTier.SPECIALIST -> solTr("专项", "Specialist")
+            ManagedCapabilityTier.LIGHT -> solTr("轻量", "Light")
+            ManagedCapabilityTier.UNKNOWN -> ""
+        }
+        Text(listOfNotNull(tier, solTr("文本对话", "Text"),
+            if (ManagedModality.IMAGE in features.inputs) solTr("看图", "Image input") else null,
+            if (features.toolsVerified) solTr("工具调用", "Tools") else null).joinToString("  ·  "),
+            color = palette.ink2, fontSize = 12.sp, lineHeight = 18.sp)
+    }
     if (model.canChoose && model.hasRates) {
         val comparison = remember(model) { model.rateComparison() }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (comparison != null) {
                 ModelComparisonLabel(palette, comparison)
             }
             RateRow(palette, solTr("美元 / 百万 Token", "USD / 1M tokens"),
-                solTr("输入", "Input"), solTr("输出", "Output"))
-            RateRow(palette, solTr("中转单价", "Service"), "$${model.inputUsdPerMillion}",
+                solTr("输入单价", "Input"), solTr("输出单价", "Output"))
+            RateRow(palette, solTr("内置单价", "Built-in"), "$${model.inputUsdPerMillion}",
                 "$${model.outputUsdPerMillion}", primary = true)
             if (comparison != null) {
                 RateRow(palette, solTr("官方标准价", "Official API"), "$${model.officialInputUsdPerMillion}",
@@ -154,14 +178,6 @@ internal fun ManagedModelInfo(
             }
         }
         if (!compact) {
-            model.exampleUsd()?.let { cost ->
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(solTr("1 万输入 + 2 千输出（无缓存）", "10k uncached input + 2k output"),
-                        color = palette.ink2, fontSize = 12.sp, lineHeight = 18.sp)
-                    Text("≈ $$cost", color = palette.blue, fontSize = 13.sp, lineHeight = 18.sp,
-                        fontWeight = FontWeight.SemiBold, style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
-                }
-            }
             RelayTerms(palette, comparison != null)
         }
     } else if (model.canChoose) {
@@ -231,15 +247,19 @@ private fun ManagedModelList(
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var family by remember { mutableStateOf<ManagedFamily?>(null) }
-    var order by remember { mutableStateOf(ManagedModelOrder.RECOMMENDED) }
+    var onlyAvailable by remember { mutableStateOf(models.any { it.canChoose }) }
+    var order by remember { mutableStateOf(ManagedModelOrder.CAPABILITY) }
     val families = remember(models) { models.map { it.family }.distinct().sorted() }
     val hasComparison = remember(models) { models.any { it.canChoose && it.rateComparison() != null } }
-    val results = remember(models, query, order, family) { models.modelResults(query, order, family) }
+    val results = remember(models, query, order, family, onlyAvailable) {
+        val source = if (onlyAvailable) models.filter { it.canChoose } else models
+        source.modelResults(query, order, family)
+    }
     val list = rememberLazyListState()
     val close = solTr("关闭", "Close")
     val search = solTr("搜索模型名称或 ID", "Search name or ID")
     val showFamilies = models.size > 5 && families.size > 1
-    LaunchedEffect(query, order, family, searching) { list.scrollToItem(0) }
+    LaunchedEffect(query, order, family, searching, onlyAvailable) { list.scrollToItem(0) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = RoundedCornerShape(24.dp), color = palette.sheetBg,
@@ -291,6 +311,7 @@ private fun ManagedModelList(
                                 ManagedModelOrder.entries.forEach { option ->
                                     val selected = option == order
                                     Text(when (option) {
+                                        ManagedModelOrder.CAPABILITY -> solTr("综合能力", "Capability")
                                         ManagedModelOrder.RECOMMENDED -> solTr("精选排序", "Featured")
                                         ManagedModelOrder.INPUT -> solTr("输入价 ↑", "Input ↑")
                                         ManagedModelOrder.OUTPUT -> solTr("输出价 ↑", "Output ↑")
@@ -302,11 +323,26 @@ private fun ManagedModelList(
                             }
                         }
                     }
+                    if (order == ManagedModelOrder.CAPABILITY) item {
+                        Text(solTr("按产品定位分组，能力标记以接入测试为准。", "Grouped by product tier. Labels reflect tested features."),
+                            color = palette.ink2, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    if (models.any { !it.canChoose }) {
+                        item {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(solTr("仅看可用 · ${results.size} 项", "Available only · ${results.size} results"),
+                                    fontSize = 13.sp, color = palette.ink2, modifier = Modifier.weight(1f))
+                                val toggle = solTr("仅看可用", "Available only")
+                                Switch(checked = onlyAvailable, onCheckedChange = { onlyAvailable = it },
+                                    modifier = Modifier.testTag("managed-only-available").semantics { contentDescription = toggle })
+                            }
+                        }
+                    }
                     item { RelayTerms(palette, hasComparison) }
                     if (results.isEmpty()) {
                         item {
                             Text(solTr("没有匹配的模型", "No matching models"), color = palette.ink2, fontSize = 14.sp)
-                            TextButton(onClick = { query = ""; family = null }) { Text(solTr("清除筛选", "Clear filters"), color = palette.blue) }
+                            TextButton(onClick = { query = ""; family = null; onlyAvailable = false }) { Text(solTr("清除筛选", "Clear filters"), color = palette.blue) }
                         }
                     }
                     items(results, key = { it.id }) { model ->

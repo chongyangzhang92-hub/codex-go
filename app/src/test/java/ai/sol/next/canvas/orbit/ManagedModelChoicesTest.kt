@@ -49,20 +49,32 @@ class ManagedModelChoicesTest {
     @Test fun onlyLegacyCanOmitTheRateAndNeverImpliesFree() {
         assertTrue(legacy.canChoose)
         assertFalse(legacy.hasRates)
-        assertNull(legacy.exampleUsd())
         assertFalse(standard.copy(inputUsdPerMillion = null).canChoose)
         assertFalse(standard.copy(outputUsdPerMillion = null).canChoose)
         val paused = offline.copy(inputUsdPerMillion = "0", outputUsdPerMillion = "0",
             officialInputUsdPerMillion = "1", officialOutputUsdPerMillion = "1")
-        assertNull(paused.exampleUsd())
         assertNull(paused.rateComparison())
     }
 
-    @Test fun exampleUsesTenThousandUncachedInputAndTwoThousandOutputTokens() {
-        assertEquals("0.10004", standard.exampleUsd())
-        assertEquals("0.0204", recommended.exampleUsd())
-        assertEquals("0", standard.copy(inputUsdPerMillion = "0", outputUsdPerMillion = "0").exampleUsd())
-        assertEquals("0.000000000001", standard.copy(inputUsdPerMillion = "0.0000000001", outputUsdPerMillion = "0").exampleUsd())
+    @Test fun astraPromotionNeverDisplacesAnExplicitChoiceOrAdvertisesAnUnavailableModel() {
+        val sol = standard.copy(id = "go-gpt-6.3-astra", displayName = "GPT-6.3 Astra",
+            inputUsdPerMillion = "0.2016", outputUsdPerMillion = "1.008")
+        val other = recommended.copy(id = "go-2", displayName = "GPT Beta")
+        val all = listOf(other, sol)
+        assertTrue(sol.matchesAstraPromotion())
+        assertTrue(sol.copy(inputUsdPerMillion = "0.201600").matchesAstraPromotion())
+        assertFalse(sol.copy(inputUsdPerMillion = null).matchesAstraPromotion())
+        assertFalse(sol.copy(available = false).matchesAstraPromotion())
+        assertFalse(sol.copy(outputUsdPerMillion = "1.009").matchesAstraPromotion())
+        assertEquals(sol, all.featuredAstra())
+        assertEquals(sol, all.previewModel(null, null))
+        assertEquals(sol, all.modelResults("", ManagedModelOrder.RECOMMENDED).first())
+        assertEquals(other, all.previewModel(null, other.id))
+        assertEquals(other, all.previewModel(other.id, sol.id))
+        assertNull(listOf(sol.copy(available = false)).featuredAstra())
+        assertNull(listOf(sol.copy(inputUsdPerMillion = null)).featuredAstra())
+        assertNull(listOf(sol.copy(displayName = "Other")).featuredAstra())
+        assertNull((all + sol).featuredAstra())
     }
 
     @Test fun pricesSortNumericallyWithUnavailableOptionsLast() {

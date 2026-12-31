@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1129) — 2027-01-01
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1129)
+
+- 【新增】应用内可查看模型用量、管理密钥和邀请好友。悬浮窗支持实时语音、静音和接管。
+- 【优化】模型按能力分类，单价清楚展示，常用功能更容易找到。
+- 【修复】修复看板首次加载偶发失败、部分语言单价栏显示不准确的问题。
+
+- [Added] Check usage, manage keys and invite friends in the app. Use live voice, mute or take over from the floating window.
+- [Improved] Compare model capabilities and unit rates at a glance.
+- [Fixed] Fixed an intermittent dashboard loading issue and incorrect price column labels in some languages.
+
 ## v0.3.9 (Build 1128) — 2026-12-31
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1128)

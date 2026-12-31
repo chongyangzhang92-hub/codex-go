@@ -7136,6 +7136,7 @@ class SolEmbeddedAgentRuntime(
                     throw RejectedChatRequest("当前接口无法调用指定工具。")
                 }
                 if (!managed) {
+                    if (SolWebModelCatalog.priorityRequested(responsesReq, modelMetadata)) put("service_tier", "priority")
                     chatResponseFormat(responsesReq)?.let { put("response_format", it) }
                     for (field in listOf("temperature", "top_p")) {
                         (responsesReq[field] as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.let { put(field, it) }

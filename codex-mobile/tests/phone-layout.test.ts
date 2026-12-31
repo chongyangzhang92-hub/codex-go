@@ -786,8 +786,15 @@ test("a verified offer shares only model settings navigation across home and sid
   f.state({modelOffer:"plans"});
   const [first]=f.heroRows();
   expect(first.previousElementSibling).toBe(anchor);
-  expect(first.dataset.offerLabel).toBe("DeepSeek V4.1 Flash · 查看额度与优惠");
+  expect(first.dataset.offerLabel).toBe("GPT-6.3 Astra · 查看价格");
   expect(promo()).toHaveLength(1);
+  for(const row of [first,promo()[0]]){
+    const [open,close]=row.children;
+    expect(open.getAttribute("aria-label")).toBe("内置推荐 · GPT-6.3 Astra · 单价低约 97% · 对比官方标准 API 短文本价（未缓存） · 查看价格");
+    expect(open.children[0].children.map((n:any)=>n.textContent)).toEqual(["单价低约 97%","GPT-6.3 Astra","查看价格","对比官方标准 API 短文本价（未缓存）"]);
+    expect(close.getAttribute("aria-label")).toBe("不再显示模型服务推荐");
+    expect(close.type).toBe("button");
+  }
   f.state({modelOffer:"plans"});
   f.window.emit("pageshow");f.flush();
   expect(f.heroRows()).toEqual([first]);
@@ -822,7 +829,8 @@ test("offers follow actual home anchors and hide on tasks, previews, browser pan
   f.state({modelOffer:"plans"});
   expect(f.heroRows()).toHaveLength(0);
   f.home("en-US");
-  expect(f.heroRows()[0].dataset.offerLabel).toBe("DeepSeek V4.1 Flash · Credit & offers");
+  expect(f.heroRows()[0].dataset.offerLabel).toBe("GPT-6.3 Astra · View pricing");
+  expect(f.heroRows()[0].children[0].getAttribute("aria-label")).toContain("~97% lower rates");
   const anchor=f.home();
   expect(f.heroRows()).toHaveLength(1);
   expect(f.heroRows()[0].previousElementSibling).toBe(anchor);
@@ -1136,7 +1144,7 @@ test("reconnecting clears offers and refuses late frames from the previous port"
   next.onmessage({data:JSON.stringify({type:"state",modelOffer:"plans"})});
   f.flush();
   expect(f.heroRows()).toHaveLength(1);
-  expect(f.heroRows()[0].dataset.offerLabel).toBe("DeepSeek V4.1 Flash · 查看额度与优惠");
+  expect(f.heroRows()[0].dataset.offerLabel).toBe("GPT-6.3 Astra · 查看价格");
   old.children[0].emit("click",{isTrusted:true,preventDefault(){},stopPropagation(){}});
   old.children[1].emit("click",{isTrusted:true,preventDefault(){},stopPropagation(){}});
   expect(posted.filter(message=>["open","dismiss-model-offer"].includes(message.type))).toHaveLength(0);

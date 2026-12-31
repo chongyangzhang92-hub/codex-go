@@ -38,13 +38,14 @@ internal enum class MobileVoiceBackend {
     SYSTEM_SPEECH,
 }
 
-/** Bounded for dock/task sessions. The visible, user-started chat is instead
- * tied to the foreground voice bar, current chat and a valid microphone grant. */
+/** User-started continuous chat and floating Skydive remain bound to their
+ * controls, login, target and microphone grant. Other voice tools have a deadline. */
 internal class MobileVoiceTimeout(private val started: Long) {
     private var lastHeard = started
     fun activity(now: Long) { lastHeard = now }
-    fun expired(now: Long, awaitingReply: Boolean = false, foregroundChat: Boolean = false): Boolean {
-        if (foregroundChat) return false
+    fun expired(now: Long, awaitingReply: Boolean = false, foregroundChat: Boolean = false,
+                dockSkydive: Boolean = false): Boolean {
+        if (foregroundChat || dockSkydive) return false
         if (awaitingReply) activity(now)
         return now - lastHeard >= 60_000L || now - started >= 600_000L
     }
@@ -151,6 +152,7 @@ internal class MobileLiveTalk(
     private val continuousChat: Boolean = false,
     private val onPartial: ((String) -> Unit)? = null,
     private val awaitingReply: () -> Boolean = { false },
+    private val dockTask: Boolean = false,
 ) {
     companion object {
         private var active:MobileLiveTalk? = null
@@ -239,7 +241,10 @@ internal class MobileLiveTalk(
 
     fun start() {
         if (closed) return
-        if (active!=null || activeMic!=null) return finish("麦克风正在使用，请先结束另一段语音")
+        if (active!=null || activeMic!=null || (!dockTask && DockSkydiveVoice.reserved()) ||
+            ai.sol.next.skydive.SolOfficialSkydiveService.state.value.canStop ||
+            ai.sol.next.skydive.SolUniversalSkydiveService.state.value.active)
+            return finish("麦克风正在使用，请先结束另一段语音")
         active=this
         if (!usable()) return finish("当前屏幕、语音配置或权限已变化")
         timeout = MobileVoiceTimeout(now())
@@ -255,7 +260,7 @@ internal class MobileLiveTalk(
             while (isActive) {
                 delay(250)
                 if (!usable()) return@launch finish("已结束语音")
-                if (timeout.expired(now(), playing || awaitingReply(), foregroundChat = chat != null))
+                if (timeout.expired(now(), playing || awaitingReply(), foregroundChat = chat != null, dockSkydive = dockTask))
                     return@launch finish("本次语音已结束，任务保留")
             }
         }

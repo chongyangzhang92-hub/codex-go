@@ -5,7 +5,7 @@ import ai.sol.next.auth.ModelServiceModel
 import ai.sol.next.auth.SolModelServiceProtocol
 import java.math.RoundingMode
 
-internal enum class ManagedModelOrder { RECOMMENDED, INPUT, OUTPUT }
+internal enum class ManagedModelOrder { CAPABILITY, RECOMMENDED, INPUT, OUTPUT }
 
 internal enum class ManagedFamily(val label: String) {
     GPT("GPT"), CLAUDE("Claude"), GROK("Grok"), DEEPSEEK("DeepSeek"), GLM("GLM"),
@@ -26,10 +26,21 @@ internal val ModelServiceModel.hasRates: Boolean
 internal val ModelServiceModel.canChoose: Boolean
     get() = available && (hasRates || id == SolModelServiceProtocol.MODEL)
 
+// A promotion can only preview a quoted, enabled model in the current account's catalog.
+internal fun List<ModelServiceModel>.featuredAstra() = singleOrNull { it.id == "go-gpt-6.3-astra" }
+    ?.takeIf { it.canChoose && it.hasRates && it.displayName.equals("GPT-6.3 Astra", ignoreCase = true) }
+
+// The static sidebar copy quotes this exact pair. A price update hides the offer.
+internal fun ModelServiceModel.matchesAstraPromotion() =
+    id == "go-gpt-6.3-astra" && available &&
+        inputUsdPerMillion?.toBigDecimalOrNull()?.compareTo("0.2016".toBigDecimal()) == 0 &&
+        outputUsdPerMillion?.toBigDecimalOrNull()?.compareTo("1.008".toBigDecimal()) == 0
+
 /** A missing explicit or current choice needs another user action, never a substitute. */
 internal fun List<ModelServiceModel>.previewModel(draftId: String?, activeId: String?): ModelServiceModel? {
     val requested = draftId ?: activeId
     if (requested != null) return singleOrNull { it.id == requested }
+    featuredAstra()?.let { return it }
     // The first family in the featured order wins. Don't sort an entire catalog on recomposition.
     var result: ModelServiceModel? = null
     var bestFamily = ManagedFamily.OTHER
@@ -64,10 +75,11 @@ internal fun List<ModelServiceModel>.modelResults(
         (family == null || model.family == family) &&
             words.all { model.displayName.contains(it, ignoreCase = true) || model.id.contains(it, ignoreCase = true) }
     }
+    if (order == ManagedModelOrder.CAPABILITY) return matches.rankedByCapability()
     // Preserve service order for ties and keep unquoted items below quoted ones when sorting by price.
     val usableFirst = compareByDescending<ModelServiceModel> { it.canChoose }
     if (order == ManagedModelOrder.RECOMMENDED) {
-        val ranked = matches.sortedWith(usableFirst.thenBy { it.family }.thenByDescending { it.recommended })
+        val ranked = matches.sortedWith(usableFirst.thenByDescending { it.id == "go-gpt-6.3-astra" }.thenBy { it.family }.thenByDescending { it.recommended })
         val leaders = featured.mapNotNull { group -> ranked.firstOrNull { it.canChoose && it.family == group } }
         return leaders + ranked.filterNot { it in leaders }
     }
@@ -97,13 +109,4 @@ internal fun ModelServiceModel.rateComparison(): ManagedRateComparison? {
     val input = rateDelta(inputUsdPerMillion, officialInputUsdPerMillion) ?: return null
     val output = rateDelta(outputUsdPerMillion, officialOutputUsdPerMillion) ?: return null
     return ManagedRateComparison(input, output)
-}
-
-/** 10k uncached input tokens and 2k output tokens. Keep the published precision even for low rates. */
-internal fun ModelServiceModel.exampleUsd(): String? {
-    if (!available) return null
-    val input = inputUsdPerMillion?.toBigDecimalOrNull() ?: return null
-    val output = outputUsdPerMillion?.toBigDecimalOrNull() ?: return null
-    return (input.movePointLeft(2) + output.movePointLeft(3) * 2.toBigDecimal())
-        .stripTrailingZeros().toPlainString()
 }

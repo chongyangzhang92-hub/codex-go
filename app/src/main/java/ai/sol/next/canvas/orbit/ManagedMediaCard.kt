@@ -24,7 +24,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class MediaProblem { CHANGED, VERIFY, SAVE }
 
@@ -33,7 +36,76 @@ private fun mediaPreview(app: SolNextApp, status: ModelServiceStatus?, draft: Ma
     status?.mediaModels.orEmpty(), draft,
 )
 
-/** Media consent is separate from chat. Only the local opt-out action is available offline. */
+@Composable
+internal fun rememberChatMedia(app: SolNextApp, status: ModelServiceStatus?): ManagedMediaPreview {
+    val state by app.ccSwitch.state.collectAsState()
+    val voice by app.realtimeVoicePrefs.configVersion.collectAsState()
+    val owner by app.auth.account.collectAsState()
+    return remember(app, owner, state, voice, status) { mediaPreview(app, status, emptyMap()) }
+}
+
+@Composable
+internal fun ChatMediaConsent(
+    palette: OrbitPalette, preview: ManagedMediaPreview, included: Boolean,
+    enabled: Boolean, onChange: (Boolean) -> Unit,
+) {
+    if (!preview.needsConsent) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(solTr("自动配置未指定的用途", "Set up unassigned tasks"),
+                modifier = Modifier.weight(1f), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Switch(checked = included, onCheckedChange = onChange, enabled = enabled,
+                modifier = Modifier.testTag("managed-chat-auto-media"))
+        }
+        if (included) {
+            preview.automatic.forEach { (slot, model) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(mediaLabel(slot) + " · " + model.displayName, Modifier.weight(1f),
+                        color = palette.ink2, fontSize = 12.sp, lineHeight = 17.sp)
+                    Text(mediaRate(model), color = palette.blue, fontSize = 12.sp)
+                }
+            }
+            Text(solTr("手动设置优先。确认后按上列单价计费，仅在使用时扣费。",
+                "Manual settings take priority. You pay the listed rates only when used."),
+                color = palette.ink2, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
+}
+
+/** Commit only the prices and slots shown at the click. Do not replace a later user edit. */
+internal suspend fun applyChatSelection(
+    app: SolNextApp,
+    verified: ModelServiceStatus,
+    proposal: ManagedMediaPreview?,
+    current: () -> Boolean,
+    select: () -> Boolean,
+): Boolean {
+    if (!current()) return false
+    if (proposal == null) return select()
+    val before = app.ccSwitch.state.value
+    val owner = ManagedMedia.owner(app.auth.account.value) ?: return false
+    val fresh = mediaPreview(app, verified, emptyMap())
+    val confirmed = proposal.revalidatedForChat(fresh) ?: return false
+    val grant = ManagedMedia.authorize(owner, fresh.manual, verified, confirmed) ?: return false
+    var applied = false
+    var saved = false
+    try {
+        withContext(Dispatchers.IO) {
+            saved = app.ccSwitch.setManagedMedia(before, grant)
+        }
+        if (!saved || !current() || app.ccSwitch.state.value.managedMedia != grant ||
+            ManagedMedia.manualSlots(app) != fresh.manual) return false
+        applied = select()
+        return applied
+    } finally {
+        if (saved && !applied) withContext(NonCancellable + Dispatchers.IO) {
+            val now = app.ccSwitch.state.value
+            if (now.managedMedia == grant) app.ccSwitch.setManagedMedia(now, before.managedMedia)
+        }
+    }
+}
+
+/** Standalone review, manual selection and opt-out remain available after setup. */
 @Composable
 internal fun ManagedMediaCard(
     app: SolNextApp,

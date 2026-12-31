@@ -254,6 +254,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         val logs: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList(),
     ) {
         val chatFrames = VirtualScreenFeed()
+        var dockVoice: Any? = null
         val conversation = MobileScreenLease {
             chatFrames.clear()
             _conversationRevision.value++
@@ -728,7 +729,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
 
     private fun currentScreenAccount() = app.auth.account.value?.let { "${it.uid}@${it.loggedInAtMs}" }
 
-    private fun LiveSlot.busyForLease() = job?.isCompleted == false || (humanTakeover && computerEpoch == controlEpoch) ||
+    private fun LiveSlot.busyForLease() = dockVoice != null || job?.isCompleted == false || (humanTakeover && computerEpoch == controlEpoch) ||
         chatFrames.active(android.os.SystemClock.uptimeMillis())
 
     private fun LiveSlot.screenOwner() = conversation.current(android.os.SystemClock.elapsedRealtime(),
@@ -749,8 +750,39 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
 
     private fun LiveSlot.claimDirect(owner: MobileScreenOwner?): Pair<String, SolVirtualDisplay>? {
         val display = vd ?: return null
+        if (dockVoice != null) return null
         if (!ownsSkydiveDisplay(id, display) || job?.isCompleted == false || !bindOwner(owner)) return null
         return id to display
+    }
+
+    /** Pin the exact idle display for the microphone session. A worker is always
+     * steered through its own capability, never through a second executor. */
+    internal fun reserveDockVoice(selected: SlotView?, owner: MobileScreenOwner, ticket: Any): SlotView? {
+        val id = selected?.id ?: ensureSkydiveSlot(screenOwner = owner)?.first ?: return null
+        return synchronized(lock) {
+            val slot = slots[id] ?: return null
+            val now = slot.toView()
+            if (!now.canReceiveTask(selected ?: now) || slot.busyForLease() ||
+                slot.claimDirect(owner) == null) return null
+            slot.dockVoice = ticket
+            now
+        }
+    }
+
+    internal fun ownsDockVoice(expected: SlotView, owner: MobileScreenOwner, ticket: Any): Boolean = synchronized(lock) {
+        val slot = slots[expected.id] ?: return false
+        slot.dockVoice === ticket && slot.screenOwner() == owner && slot.vd?.aliveCached == true &&
+            slot.vd?.isSecureProtected == false && !slot.humanTakeover && slot.job?.isCompleted != false &&
+            slot.controlEpoch == expected.controlEpoch && slot.previewEpoch == expected.previewEpoch &&
+            slot.vd?.displayId == expected.displayId && slot.pendingQuestions == 0
+    }
+
+    internal fun releaseDockVoice(owner: MobileScreenOwner, ticket: Any, temporary: Boolean) = synchronized(lock) {
+        slots.values.firstOrNull { it.dockVoice === ticket }?.let {
+            it.dockVoice = null
+            if (temporary && it.screenOwner() == owner) it.conversation.clear()
+            else it.conversation.finish(owner, android.os.SystemClock.elapsedRealtime(), currentScreenAccount())
+        }
     }
 
     /** Acquires an existing live virtual display slot (or creates one) for Skydive direct execution. */

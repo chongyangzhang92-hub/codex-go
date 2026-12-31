@@ -1256,6 +1256,10 @@ class SolEmbeddedAgentRuntime(
         } else turn.responses
         val activeSupportsReasoning = activeChoice?.let { turn.supportsReasoningBySlug[it.catalogSlug] } ?: turn.supportsWebReasoning
         val owner = screenOwner ?: turn.browserOwner?.takeIf { it == workbench.browserOwner() }
+        // A feed token can change on model switch. Screen affinity follows
+        // the signed-in conversation and is never taken from tool arguments.
+        val conversationScreen = if (owner != null && !threadId.isNullOrBlank())
+            ai.sol.next.bg.MobileScreenOwner(owner, threadId) else null
         val official = OfficialCodex.webMode(activeSelected) != null
         val knownRoute = activeChoice != null || requestedModel == route.model || official ||
             (requestedModel == null && turn.configuredRoutes.size <= 1)
@@ -1401,12 +1405,14 @@ class SolEmbeddedAgentRuntime(
                         val snapshot = screens.snapshotStates()
                         val id = mobileScreenId(snapshot, screen)
                         val slot = snapshot.singleOrNull { it.id == id } ?: return@runBlocking null
+                        if (!screens.availableToConversation(id, conversationScreen)) return@runBlocking null
                         fun current(): Boolean = actionContext[Job]?.isCancelled != true && activeTurn.get() === turn && ownsAccount() &&
                             (if (activeChoice != null && !activeChoice.isPrimary) {
                                 workbench.resolveConfiguredChatRoute(activeChoice.routeKey)?.routeSnapshot == route
                             } else {
                                 workbench.resolveDesktopRoute() == turn.selected
                             }) &&
+                            screens.availableToConversation(id, conversationScreen) &&
                             screens.snapshotStates().singleOrNull { it.id == id }?.let {
                                 it.canReceiveTask(slot) && it.contentReady && it.appPkg == slot.appPkg
                             } == true
@@ -1453,7 +1459,7 @@ class SolEmbeddedAgentRuntime(
                             )
                             if (pinned != null) input = JsonObject(input + ("screen" to JsonPrimitive(pinned)))
                         }
-                        followScreen(app.skydiveCore.execute(input, allowImage = allowFrames, feedOwner = feedOwner,
+                        followScreen(app.skydiveCore.execute(input, allowImage = allowFrames, feedOwner = feedOwner, screenOwner = conversationScreen,
                             orderTurn = drivingTurn.takeIf { cliRead }) { title, detail ->
                             app.session.requestConfirmation(title = title, detail = detail)
                         }.also { if (!it.ok) recordMobile("screen_error") }, report = reporting)
@@ -1487,7 +1493,7 @@ class SolEmbeddedAgentRuntime(
                         val screenArg = args["screen"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                         runBlocking(Dispatchers.IO + turn.usageContext + actionContext) {
                             val result = app.skydiveCore.startGoalFast(boundChoice ?: proposal, screenArg, allowImage = allowFrames,
-                                feedOwner = feedOwner, userOrder = order.takeIf { single }, orderTurn = drivingTurn.takeIf { cliRead }) { title, detail ->
+                                feedOwner = feedOwner, screenOwner = conversationScreen, userOrder = order.takeIf { single }, orderTurn = drivingTurn.takeIf { cliRead }) { title, detail ->
                                 app.session.requestConfirmation(title = title, detail = detail)
                             }
                             // A declined phone operation has no shell fallback. Close only this exact

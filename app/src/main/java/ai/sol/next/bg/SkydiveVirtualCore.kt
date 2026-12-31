@@ -32,8 +32,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -182,15 +180,15 @@ class SkydiveVirtualCore(
         val visible: Boolean,
     )
 
-    private val execMutex = Mutex()
+    private val commands = MobileScreenLanes()
     private val readDelta = SkydiveReadDelta()
     private val screenGuard = SkydiveScreenGuard()
     private data class SequenceOffer(
         val ticket: Long, val args: JsonObject, val goal: String, val turn: String, val continuation: Boolean = false,
     )
-    // Access only under execMutex. A suggestion is not an input grant.
-    private val offers = java.util.WeakHashMap<VirtualScreenFeed, SequenceOffer>()
-    // Under execMutex. Read tickets expire independently of a user's one-shot order.
+    // Guard each feed with its conversation lane. Synchronize the weak index separately.
+    private val offers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<VirtualScreenFeed, SequenceOffer>())
+    // Read tickets expire independently of a user's one-shot order.
     // The bridge owns the runtime token in (runtime, thread, model). A model change,
     // replacement display or observation must not reissue a consumed order.
     internal class SingleOrderGuard {
@@ -199,19 +197,19 @@ class SkydiveVirtualCore(
         private fun runtime(owner: Any): Any = (owner as? Triple<*, *, *>)?.first ?: owner
         private fun thread(owner: Any): String? = (owner as? Triple<*, *, *>)?.second as? String
 
-        fun claim(owner: Any, turn: String?): Boolean {
+        @Synchronized fun claim(owner: Any, turn: String?): Boolean {
             if (turn.isNullOrBlank()) return false
             return used.getOrPut(runtime(owner)) { hashSetOf() }.add(thread(owner) to turn)
         }
 
-        fun blocked(owner: Any, turn: String?, op: String): Boolean {
+        @Synchronized fun blocked(owner: Any, turn: String?, op: String): Boolean {
             if (turn.isNullOrBlank() || op in readOnly) return false
             return used[runtime(owner)]?.contains(thread(owner) to turn) == true
         }
 
         // A new batch must explicitly name the new receipt. Supplying identical
         // target labels alone cannot distinguish a retry from a continuation.
-        fun sequenceAllowed(owner: Any, turn: String?, continuation: Boolean, expected: String?, requested: String): Boolean {
+        @Synchronized fun sequenceAllowed(owner: Any, turn: String?, continuation: Boolean, expected: String?, requested: String): Boolean {
             val used = blocked(owner, turn, "run_sequence")
             return if (continuation) used && requested.isNotBlank() && requested == expected else !used
         }
@@ -272,16 +270,17 @@ class SkydiveVirtualCore(
      * in <1ms, launches the target app (or reuses it immediately if already foreground), and
      * returns the fresh Skydive `[id]` UI tree (+ Set-of-Mark JPEG on sparse/game/WebView screens).
      */
-    suspend fun startGoalFast(
+    internal suspend fun startGoalFast(
         goal: String,
         screen: String = "",
         allowImage: Boolean = true,
         feedOwner: Any = Any(),
         userOrder: String? = null,
         orderTurn: String? = null,
+        screenOwner: MobileScreenOwner? = null,
         confirmSensitive: (suspend (title: String, detail: String) -> Boolean)? = null,
     ): ToolResult = withContext(Dispatchers.IO) {
-        execMutex.withLock {
+        commands.withLock(screenOwner) {
             val dispatch = currentCoroutineContext()
             dispatch.ensureActive()
             if (singleOrders.blocked(feedOwner, orderTurn, "open_app")) return@withLock repeatedOrder()
@@ -291,7 +290,7 @@ class SkydiveVirtualCore(
                     text = "虚拟屏助手未连接。请先打开「权限与设备 → 独立虚拟屏」完成无线调试连接后再操作手机应用（虚拟屏离线期间可改用内置 WebView 浏览器 sol_os_action(op='open_url') 或 sol_web_search / sol_web_fetch）。",
                 )
             }
-            val bound = app.vscreenPool.ensureSkydiveSlot(screen)
+            val bound = app.vscreenPool.ensureSkydiveSlot(screen, screenOwner)
                 ?: return@withLock ToolResult(false, "无法获取或创建独立虚拟屏，请检查无线调试助手连接状态。")
             val (slotId, vd) = bound
             if (app.vscreenPool.isSlotHumanTakeover(slotId)) {
@@ -300,8 +299,8 @@ class SkydiveVirtualCore(
             if (vd.isSecureProtected) {
                 return@withLock ToolResult(false, "虚拟屏 #${vd.displayId} 当前显示受安全保护窗口（如验证码/支付页），请提醒用户在主屏自行处理。")
             }
-            val feed = app.vscreenPool.chatFeed(slotId, vd) ?: return@withLock expiredScreen()
-            val ticket = feed.open(feedOwner, SystemClock.uptimeMillis(), vd.frameEpoch, operation = true)
+            val (feed, ticket) = app.vscreenPool.openChatFeed(slotId, vd, screenOwner, feedOwner, operation = true)
+                ?: return@withLock expiredScreen()
             try {
                 app.vscreenPool.ensureSlotVisibleForSkydive(slotId)
                 // An explicit launch must not inherit any handles or image from the
@@ -456,21 +455,22 @@ class SkydiveVirtualCore(
             sourceEpoch = target.previewEpoch, sourcePackage = target.appPkg)
     }
 
-    suspend fun execute(
+    internal suspend fun execute(
         args: JsonObject,
         allowImage: Boolean = true,
         feedOwner: Any = Any(),
         orderTurn: String? = null,
+        screenOwner: MobileScreenOwner? = null,
         confirmSensitive: (suspend (title: String, detail: String) -> Boolean)? = null,
     ): ToolResult = withContext(Dispatchers.IO) {
         // Read-only change subscriptions must not hold the input mutex while
         // another screen or the user is working. Revalidate before delivering.
         val watchMs = (args.intOrNull("watch_ms") ?: 0).coerceIn(0, 5000)
         if (args.str("op") == "read_screen" && watchMs > 0) {
-            val (id, vd) = app.vscreenPool.observationSlot(args.str("screen"))
+            val (id, vd) = app.vscreenPool.observationSlot(args.str("screen"), screenOwner)
                 ?: return@withContext expiredScreen()
-            val feed = app.vscreenPool.chatFeed(id, vd) ?: return@withContext expiredScreen()
-            val ticket = feed.open(feedOwner, SystemClock.uptimeMillis(), vd.frameEpoch)
+            val (feed, ticket) = app.vscreenPool.openChatFeed(id, vd, screenOwner, feedOwner)
+                ?: return@withContext expiredScreen()
             val initial = vd.captureLumaBaseline().second
             vd.boostPreview(watchMs + 350L)
             withTimeoutOrNull(watchMs.toLong()) {
@@ -479,15 +479,15 @@ class SkydiveVirtualCore(
                         SkydiveFrameGrid.gridDiff(initial, vd.captureLumaBaseline().second) >= SkydiveFrameGrid.MIN_CHANGED_CELLS
                 }
             }
-            return@withContext execMutex.withLock {
+            return@withContext commands.withLock(screenOwner) {
                 if (app.vscreenPool.chatFeed(id, vd) !== feed || !feed.valid(ticket, SystemClock.uptimeMillis())) return@withLock expiredScreen()
                 val result = executeSingleOp(id, vd, "read_screen", args, allowImage, confirmSensitive, true, feed, ticket)
                 liveReply(id, vd, feed, ticket, result)
             }
         }
-        execMutex.withLock {
+        commands.withLock(screenOwner) {
             currentCoroutineContext().ensureActive()
-            executeLocked(args, allowImage, feedOwner, orderTurn, confirmSensitive)
+            executeLocked(args, allowImage, feedOwner, orderTurn, screenOwner, confirmSensitive)
         }
     }
 
@@ -496,6 +496,7 @@ class SkydiveVirtualCore(
         allowImage: Boolean,
         feedOwner: Any,
         orderTurn: String?,
+        screenOwner: MobileScreenOwner?,
         confirmSensitive: (suspend (title: String, detail: String) -> Boolean)?,
     ): ToolResult {
         val op = args.str("op").lowercase(Locale.ROOT)
@@ -517,8 +518,8 @@ class SkydiveVirtualCore(
         val screenParam = args.str("screen")
         val bound = if (op in setOf("open_app", "open_url") || op == "do_steps" &&
             ((args["steps"] as? JsonArray)?.firstOrNull() as? JsonObject)?.str("op") in setOf("open_app", "open_url")) {
-            app.vscreenPool.ensureSkydiveSlot(screenParam)
-        } else app.vscreenPool.observationSlot(screenParam)
+            app.vscreenPool.ensureSkydiveSlot(screenParam, screenOwner)
+        } else app.vscreenPool.observationSlot(screenParam, screenOwner)
         if (bound == null) return ToolResult(false,
             "没有可确认的目标虚拟屏。请核对原屏幕编号或让用户选择当前要看的虚拟屏。未切换到其他屏幕。")
         val (slotId, vd) = bound
@@ -528,10 +529,10 @@ class SkydiveVirtualCore(
         if (vd.isSecureProtected) {
             return ToolResult(false, "虚拟屏 #${vd.displayId} 当前显示受安全保护窗口（如验证码/支付页），请提醒用户在主屏自行处理。")
         }
-        val feed = app.vscreenPool.chatFeed(slotId, vd) ?: return expiredScreen()
         val operation = op == "run_sequence" || op == "moba_training" || op == "do_steps" || op == "collect" || op == "open_app" || op == "open_url" ||
             op in SkydiveScreenGuard.guardedOps
-        val ticket = feed.open(feedOwner, SystemClock.uptimeMillis(), vd.frameEpoch, operation)
+        val (feed, ticket) = app.vscreenPool.openChatFeed(slotId, vd, screenOwner, feedOwner, operation)
+            ?: return expiredScreen()
         try {
             val images = allowImage && args.boolOrNull("include_image") != false
             if (operation && op != "run_sequence") offers.remove(feed)
@@ -1598,7 +1599,7 @@ class SkydiveVirtualCore(
                 if (targetItem?.focused != true && focusX != null && focusY != null) {
                     val focusResult = performVerifiedTap(vd, focusX, focusY, label = "聚焦输入框",
                         boundTarget = targetItem, focusOnly = true, zoom = zoomMapping, canAct = ::canAct)
-                    if (!focusResult.changed && focusResult.mode != "no_ui_change") {
+                    if (!focusResult.changed && focusResult.mode != "no_ui_change" && focusResult.mode != "already_focused") {
                         return ToolResult(false, "type_text: "+ focusResult.mode)
                     }
                 }
@@ -1732,7 +1733,8 @@ class SkydiveVirtualCore(
                 app.vscreenPool.updateSkydiveSlotProgress(slotId, if (typedOk) "已输入文字" else "未能确认输入内容", status = "idle")
                 val typedReply = buildActionReply(
                     vd = vd,
-                    header = "Typed ${text.length} chars via $method (submit=$submit${if (submitNote.isNotEmpty()) "/$submitNote" else ""}, ok=$typedOk${if (!typedOk) ", no_ui_change" else ""}, ${settle.elapsedMs}ms)",
+                    header = if (typedOk) "Typed ${text.length} chars via $method (submit=$submit${if (submitNote.isNotEmpty()) "/$submitNote" else ""}, ok=true, ${settle.elapsedMs}ms)"
+                        else "Input unverified ($method). No submit. Read the editor before continuing. Do not repeat the write.",
                     changed = typedOk,
                     attachPostScreen = attachPostScreen,
                     forceVisualOnNoChange = !typedOk,
@@ -2302,7 +2304,7 @@ class SkydiveVirtualCore(
         val window = quickWindowSig(id)
         val pinnedItems = composer ?: lastItemsByDisplay[id].orEmpty()
         val initial = readScreenTree(vd, recordState = false,
-            refreshNodes = boundTarget?.let(SkydiveFeedback::sendControl) == true || SkydiveFeedback.sendLabel(label))
+            refreshNodes = focusOnly || boundTarget?.let(SkydiveFeedback::sendControl) == true || SkydiveFeedback.sendLabel(label))
         // Refresh only the observation, never the action or requested point.
         // Do not wait on a stable replacement button or retarget another editor.
         val before = if (boundTarget != null && SkydiveFeedback.sendControl(boundTarget) &&
@@ -2381,6 +2383,12 @@ class SkydiveVirtualCore(
             }
         if (!canAct() || (window.isNotBlank() && quickWindowSig(id) != window)) return SkydiveActionOutcome(false, "stale_screen")
         fun targetCurrent() = zoom == null || currentZoomTarget(vd, zoom, nx, ny, canAct)
+        // A coordinate-only type request often follows an explicit focus tap. Never tap
+        // the same live editor again (this can move the caret or dismiss the IME).
+        // The caller still has to resolve it again and verify the exact text under lock.
+        if (focusOnly && zoom == null && before.pkg.isNotBlank() && !before.translatedRoot &&
+            before.pkg == vd.topPackage().trim() && SkydiveFeedback.focusedHit(before.items, hits, boundTarget, nx, ny)
+        ) return SkydiveActionOutcome(false, "already_focused")
         val sending = SkydiveFeedback.sendLabel(label) || boundTarget?.let(SkydiveFeedback::sendControl) == true ||
             hits.any(SkydiveFeedback::sendControl)
         if (sending) {
@@ -2505,7 +2513,9 @@ class SkydiveVirtualCore(
             },
             names = listOf(if (ambiguous) "verified_leaf" else "precision", "a11y_leaf", "shell_tap"),
             tap = true,
-            focusTarget = boundTarget?.takeIf { focusOnly && it.editable && !it.isPassword && it.resId.isNotBlank() },
+            focusTarget = if (!focusOnly) null else hits.singleOrNull {
+                it.editable && !it.isPassword && it.resId.isNotBlank()
+            },
             receipt = if (expectation != null && (textTap != null || boundTarget?.clickable == true) &&
                 !confirmed && sensitive.isEmpty() && visual == null && zoom == null &&
                 hits.any { it.clickable && it.enabled } &&
@@ -2570,26 +2580,14 @@ class SkydiveVirtualCore(
         allowNudge: Boolean,
     ): UiItem? {
         val displayId = vd.displayId
-        fun findMatched(): Pair<UiItem?, UiItem?> {
-            val tree = readScreenTree(vd, recordState = false)
-            val fields = tree.items.filter { it.editable }
-            val focused = fields.singleOrNull { it.focused } ?: fields.singleOrNull()
-            if (focused != null && !focused.isPassword &&
-                SkydiveActionPolicy.matchesTargetEditor(focused, targetItem, focusX, focusY)
-            ) {
-                return focused to focused
-            }
-            val direct = fields.filter {
-                !it.isPassword && SkydiveActionPolicy.matchesTargetEditor(it, targetItem, focusX, focusY)
-            }.singleOrNull()
-            // Never accept an unfocused direct match if a *different* editable field currently holds focus.
-            val otherFocused = fields.any { it.focused && it != direct }
-            return null to if (otherFocused) null else direct
+        fun findMatched(allowDirect: Boolean = false): UiItem? {
+            val tree = readScreenTree(vd, recordState = false, refreshNodes = true, needStructure = false)
+            return SkydiveFeedback.resolveEditor(tree.items, targetItem, focusX, focusY, allowDirect)
         }
 
         val signals = SkydiveReadback.frames(vd.frameSequence)
         fun verifiedField(): UiItem? = if (canAct() && vd.aliveCached && !vd.isSecureProtected)
-            findMatched().first else null
+            findMatched() else null
         verifiedField()?.let { return it }
         for (waitMs in longArrayOf(65L, 110L)) {
             if (!canAct()) return null
@@ -2621,8 +2619,7 @@ class SkydiveVirtualCore(
         // while Display 0 holds window focus, even though the target editable node is unambiguously
         // identified and accepts direct `ACTION_SET_TEXT` / `ACTION_PASTE`.
         if (!canAct() || !vd.aliveCached || vd.isSecureProtected) return null
-        val (focused, uniqueDirect) = findMatched()
-        return focused ?: uniqueDirect
+        return findMatched(allowDirect = true)
     }
 
     internal suspend fun performVerifiedText(
@@ -2643,7 +2640,8 @@ class SkydiveVirtualCore(
         val window = quickWindowSig(id)
         val access = SolOsAccessibilityService.instance
         val hasExplicitTarget = !targetEditorQuery.isNullOrBlank() || (targetPxX != null && targetPxY != null)
-        val before = readScreenTree(vd, recordState = false)
+        val epoch = vd.frameEpoch
+        val before = readScreenTree(vd, recordState = false, needStructure = false)
         if (before.items.any { it.isPassword && (it.focused || before.items.none { e -> e.editable && e.focused }) }) {
             return SkydiveActionOutcome(false, "protected_password_field")
         }
@@ -2654,12 +2652,12 @@ class SkydiveVirtualCore(
         ) return SkydiveActionOutcome(false, "protected_editor")
         fun shellFocusedMatchesExplicitTarget(): Boolean {
             if (!hasExplicitTarget) return true
-            val tree = readScreenTree(vd, recordState = false)
+            val tree = readScreenTree(vd, recordState = false, needStructure = false)
             val fields = tree.items.filter { it.editable }
             val focused = fields.singleOrNull { it.focused } ?: return false
-            if (focused.isPassword) return false
+            if (focused.isPassword || !focused.enabled) return false
             if (focusX != null && focusY != null) {
-                return SkydiveActionPolicy.matchesTargetEditor(focused, targetItem, focusX, focusY)
+                return SkydiveFeedback.resolveEditor(fields, targetItem, focusX, focusY) === focused
             }
             val cleanRes = targetEditorQuery?.trim()?.substringAfterLast('/').orEmpty()
             return cleanRes.isNotEmpty() && focused.resId.substringAfterLast('/') == cleanRes
@@ -2676,7 +2674,9 @@ class SkydiveVirtualCore(
             }
             return cleanRes.isNotEmpty() && nodeRes == cleanRes
         }
+        var unresolvedNode = false
         fun read(): String? {
+            unresolvedNode = false
             if (!canAct() || !vd.aliveCached || vd.isSecureProtected ||
                 !SkydiveActionPolicy.sameScreen(pkg, window, vd.topPackage().trim(), quickWindowSig(id))
             ) return null
@@ -2691,13 +2691,32 @@ class SkydiveVirtualCore(
                 )
                 if (live.isPassword) return null
                 if (live.available) return live.text.takeIf { live.isEditable }
-                if (hasExplicitTarget) return null
+                if (hasExplicitTarget) {
+                    unresolvedNode = true
+                    return null
+                }
             }
             if (hasExplicitTarget && !shellFocusedMatchesExplicitTarget()) return null
             return vd.readFocusedInputText()
         }
+        // The accessibility tree can briefly omit the just-edited node during relayout.
+        // Resolve this only on a short, pinned edit and only by observing, never writing.
+        suspend fun recoverBoundRead(expected: String): String? {
+            if (!unresolvedNode || window.isBlank() || pkg != before.pkg || access == null) return null
+            val receipt = SkydiveReceipt.edit(before, targetItem, text, clear) ?: return null
+            fun current() = canAct() && vd.aliveCached && !vd.isSecureProtected &&
+                vd.frameEpoch == epoch && SolOsAccessibilityService.instance === access &&
+                pkg == vd.topPackage().trim() && window == quickWindowSig(id)
+            if (!current()) return null
+            awaitControlFrame(vd, 32L)
+            if (!current()) return null
+            val fresh = readScreenTree(vd, recordState = false, refreshNodes = true, sequenceRead = true)
+            if (!current() || !receipt.observed(fresh)) return null
+            return read()?.takeIf { it == expected && current() }
+        }
         return vd.withSkydiveInputFocus {
-            SkydiveActionPolicy.verifyText(text, clear, ::read, SkydiveReadback.frames(vd.frameSequence)) { method, original, expected ->
+            SkydiveActionPolicy.verifyText(text, clear, ::read, SkydiveReadback.frames(vd.frameSequence),
+                recoverBoundRead = ::recoverBoundRead) { method, original, expected ->
                 when (method) {
                     SkydiveActionPolicy.Write.SET_TEXT ->
                         (access?.performTypeTextOnDisplay(
@@ -4174,8 +4193,11 @@ class SkydiveVirtualCore(
         if (alreadyTop && vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE) {
             val (_, curGrid) = vd.captureLumaBaseline()
             vd.boostPreview(2_400L)
+            if (foregroundOnly) {
+                vd.requestImmediateFrame()
+                return foregroundReceipt(reused = true)
+            }
             vd.requestImmediateFrameAndAwait(60L)
-            if (foregroundOnly) return foregroundReceipt(reused = true)
             verifyLaunch()?.let { return it }
             app.vscreenPool.updateSkydiveSlotProgress(slotId, "已就绪：$appLabel", pkg, "idle")
             return buildActionReply(
@@ -4189,6 +4211,10 @@ class SkydiveVirtualCore(
                 expectSpec = expectSpec,
             )
         }
+        // Android can migrate an existing single-task activity to the requested display.
+        // Check and reserve under the pool lock before issuing the launch.
+        if (!app.vscreenPool.claimSkydiveLaunch(slotId, vd, pkg))
+            return ToolResult(false, "该应用已在另一个虚拟屏中使用或本屏已变化，未移动应用。")
         app.vscreenPool.updateSkydiveSlotProgress(slotId, "Skydive 启动 $appLabel…", pkg, "running", "启动 $appLabel ($pkg)")
         val (beforeHash, beforeGrid) = vd.captureLumaBaseline()
         val beforeWin = quickWindowSig(displayId)
@@ -4205,13 +4231,14 @@ class SkydiveVirtualCore(
         val deadline = SystemClock.uptimeMillis() + 6_000L
         while (SystemClock.uptimeMillis() < deadline && vd.aliveCached) {
             if (!canAct()) return expiredScreen()
+            // A frame can arrive while the foreground Binder query is in flight.
+            val seq = vd.frameSequence.value
             val fg = vd.topPackage().ifBlank { SolOsAccessibilityService.foregroundPackageForDisplay(displayId) }
             if (fg.equals(pkg, ignoreCase = true) &&
                 vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE
             ) {
                 break
             }
-            val seq = vd.frameSequence.value
             vd.requestImmediateFrame()
             withTimeoutOrNull(140L) { vd.frameSequence.first { it != seq } }
         }
@@ -4229,7 +4256,11 @@ class SkydiveVirtualCore(
             windowSigProvider = { quickWindowSig(displayId) },
         )
         restoreDisplay0FocusAfterSkydiveOp(displayId)
-        vd.requestImmediateFrameAndAwait(160L)
+        // Only wait for an additional image if launch did not already publish
+        // a live frame. The geometry and foreground receipts below are still mandatory.
+        if (settle.changed && vd.frameEpoch > launchEpoch &&
+            vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE) vd.requestImmediateFrame()
+        else vd.requestImmediateFrameAndAwait(160L)
         // The preview can be settled before WindowManager stops transforming
         // accessibility coordinates. Never reuse a cached sample as confirmation.
         val geometry = LaunchGeometry(displayId, pkg, initiallySettled = settle.settled)

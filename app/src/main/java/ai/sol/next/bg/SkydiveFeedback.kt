@@ -122,6 +122,32 @@ internal object SkydiveFeedback {
         return SkydiveActionPolicy.matchesTargetEditor(editor, bound, nx, ny)
     }
 
+    /** A focused row sharing a resource ID with the requested row is not a relocated editor. */
+    fun resolveEditor(
+        items: List<UiItem>, bound: UiItem?, nx: Int, ny: Int, allowDirect: Boolean = false,
+    ): UiItem? {
+        val fields = items.filter { it.editable }
+        val focused = fields.filter { it.focused }
+        if (focused.size > 1) return null
+        val candidates = fields.filter { nx in it.nl..it.nr && ny in it.nt..it.nb }
+        val field = when {
+            candidates.isNotEmpty() -> candidates.singleOrNull() ?: return null
+            else -> {
+                val id = bound?.takeIf { it.editable }?.resId?.takeIf { it.isNotBlank() } ?: return null
+                fields.singleOrNull { it.resId == id }?.takeIf { it.focused } ?: return null
+            }
+        }
+        if (!SkydiveActionPolicy.matchesTargetEditor(field, bound, nx, ny)) return null
+        if (focused.isNotEmpty()) return field.takeIf { it.focused }
+        return field.takeIf { allowDirect || fields.size == 1 }
+    }
+
+    fun focusedHit(items: List<UiItem>, hits: List<UiItem>, bound: UiItem?, nx: Int, ny: Int): Boolean {
+        if (!canFocus(hits, bound, nx, ny)) return false
+        val field = resolveEditor(items, bound, nx, ny) ?: return false
+        return field.focused && hits.any { it === field }
+    }
+
     /** Only absence of a supported action permits choosing a different route. */
     inline fun ime(supported: Boolean, dispatch: () -> Boolean): CliSingleInput =
         if (supported) CliSingleInput.send({ true }, dispatch) else CliSingleInput.UNSUPPORTED

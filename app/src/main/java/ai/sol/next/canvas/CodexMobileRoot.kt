@@ -11,6 +11,7 @@ import ai.sol.next.i18n.SolZeroBlindspotLocalizer
 import ai.sol.next.i18n.solTr
 import ai.sol.next.auth.SolAccountAuthManager
 import ai.sol.next.auth.SolModelServiceClient
+import ai.sol.next.bg.MobileScreenOwner
 import ai.sol.next.settings.SolSettingsStore
 import ai.sol.next.bridge.CodexMobileHost
 import ai.sol.next.bridge.MobileCodexBrowser
@@ -380,7 +381,8 @@ internal fun CodexMobileRoot(
     val universalSkydiveSlotId by remember {
         ai.sol.next.skydive.SolUniversalSkydiveService.state.map { it.activeSlotId }.distinctUntilChanged()
     }.collectAsState(initial = ai.sol.next.skydive.SolUniversalSkydiveService.state.value.activeSlotId)
-    val activeSkydiveSlotId = officialSkydiveSlotId ?: universalSkydiveSlotId
+    val activeSkydiveSlotId = officialSkydiveSlotId?.takeIf { officialSkydiveActive }
+        ?: universalSkydiveSlotId?.takeIf { universalSkydiveActive }
     val skydiveRevealEvent by app.vscreenPool.skydiveRevealEvent.collectAsState()
     val quotes by CodexVoiceHandoffs.pending.collectAsState()
     var desktopLayout by remember(owner) { mutableStateOf(false) }
@@ -463,21 +465,30 @@ internal fun CodexMobileRoot(
     val cardBounds = remember { taskCardBounds(bounds) }
     var tasks by remember { mutableStateOf(false) }
     val screens = rememberMobileScreens(app)
-    var preferredSlot by rememberSaveable { mutableStateOf<String?>(null) }
+    var preferredSlot by rememberSaveable(owner, chatPath) { mutableStateOf<String?>(null) }
     val sharingScreen by app.computerUseShare.state.collectAsState()
-    val livePreview = voiceActive || sharingScreen != null
-    val preview = showChatPreview(screens, chatPath, tasks, livePreview)
-    var expanded by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(voiceActive, activeSkydiveSlotId, skydiveRevealEvent) {
-        val targetSlot = skydiveRevealEvent?.second
-            ?: activeSkydiveSlotId
-            ?: if (voiceActive) app.vscreenPool.snapshot.value.slots.firstOrNull { it.backendMode == "shell_vd" }?.id else null
-        if (targetSlot != null) {
-            preferredSlot = targetSlot
-            if (voiceActive) {
-                expanded = true
-            }
+    val conversationRevision by app.vscreenPool.conversationRevision.collectAsState()
+    val conversation = remember(owner, chatPath) {
+        val thread = mobileShareThread(chatPath)
+        if (owner != null && thread != null) MobileScreenOwner(owner, thread) else null
+    }
+    val sharedSlot = sharingScreen?.takeIf {
+        owner != null && it.belongsTo(owner, mobileShareThread(chatPath))
+    }?.slot?.id
+    val chatPreview = remember(app, screens, conversation, conversationRevision, preferredSlot,
+        activeSkydiveSlotId, sharedSlot, skydiveRevealEvent) {
+        val snapshot = app.vscreenPool.snapshot.value
+        conversationPreview(screens, conversation?.let(app.vscreenPool::preferredConversationSlot),
+            preferredSlot, activeSkydiveSlotId, sharedSlot, skydiveRevealEvent,
+            slotForDisplay = { id -> snapshot.slots.firstOrNull { it.displayId == id }?.id }) {
+            app.vscreenPool.availableToConversation(it, conversation)
         }
+    }
+    val livePreview = voiceActive || sharedSlot != null
+    val preview = showChatPreview(chatPreview.screens, chatPath, tasks, livePreview)
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(voiceActive, activeSkydiveSlotId) {
+        if (voiceActive) expanded = true
     }
     var action by remember { mutableStateOf("运行") }
     var targetToken by remember { mutableStateOf("") }
@@ -1044,7 +1055,7 @@ internal fun CodexMobileRoot(
     fun update() {
         channel?.post(JSONObject().put("type","state").put("task",tasks).put("running",running)
             .put("reconnectRequired", applyRoute || leftClient)
-            .put("preview",showChatPreview(screens, chatPath, tasks, livePreview)).put("modelOffer",modelOffer)
+            .put("preview",showChatPreview(chatPreview.screens, chatPath, tasks, livePreview)).put("modelOffer",modelOffer)
             .put("chatVoiceId",speech.conversationId)
             .put("chatVoice",speech.active && speech.phase != CodexConversationVoice.Phase.DESKTOP).put("chatPhase",speech.phase.name)
             .put("replyAnimation",replyAnimation).put("voiceActive",voiceActive)
@@ -1776,11 +1787,13 @@ internal fun CodexMobileRoot(
             }
         }
         if (preview) {
-            ChatPreviewAtComposer(app, screens, preferredSlot, bounds,
-                visible = visible && interactive && endpoint != null && failure == null && !applyRoute,
-                owner = owner, chatPath = chatPath,
-                cliBusy = mobileServiceState.busy, voiceActive = voiceActive,
-                revealEvent = skydiveRevealEvent)
+            key(owner, chatPath) {
+                ChatPreviewAtComposer(app, chatPreview.screens, chatPreview.preferred, bounds,
+                    visible = visible && interactive && endpoint != null && failure == null && !applyRoute,
+                    owner = owner, chatPath = chatPath,
+                    cliBusy = mobileServiceState.busy, voiceActive = voiceActive,
+                    revealEvent = chatPreview.reveal)
+            }
         }
         if (speech.active && allowSpeech) {
             DismissUnfocusedVoiceIme(web, speech)
@@ -1795,9 +1808,9 @@ internal fun CodexMobileRoot(
                 red = palette.red,
                 dark = webDark,
                 onRevealScreen = {
-                    val activeSlot = activeSkydiveSlotId
-                        ?: app.vscreenPool.snapshot.value.slots.firstOrNull { it.backendMode == "shell_vd" }?.id
-                    if (activeSlot != null) {
+                    val activeSlot = activeSkydiveSlotId ?: chatPreview.preferred
+                        ?: chatPreview.screens.firstNotNullOfOrNull { it.slotId }
+                    if (activeSlot != null && app.vscreenPool.availableToConversation(activeSlot, conversation)) {
                         preferredSlot = activeSlot
                         app.vscreenPool.ensureSlotVisibleForSkydive(activeSlot)
                         expanded = true

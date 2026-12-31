@@ -1,21 +1,21 @@
 > **Enjoying `codex go`?** Built independently — free, BYOK, no root. Tap **[☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** to support the author, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4))!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1122</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1123</sub></p>
 
 <p align="center"><strong>Codex CLI chạy trực tiếp trên điện thoại Android của bạn</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1122**
+> **Android Build 1123**
 >
-> - [Mới] Cho biết trong cuộc trò chuyện cần chọn bao nhiêu tệp và theo thứ tự nào, kể cả khi các tệp nằm trên nhiều trang.
-> - [Cải thiện] Mở ứng dụng, chuyển trang và đọc nội dung trên màn hình nhanh hơn.
-> - [Đã sửa] Các tệp vẫn được chọn khi bạn cuộn trang. Khi ứng dụng đã mở, bạn sẽ không còn thấy thông báo cho biết chưa thể xác nhận việc mở ứng dụng.
+> - [Mới] Mỗi cuộc trò chuyện được tự động cấp một màn hình ảo riêng để hạn chế ảnh hưởng lẫn nhau. Tự động tiếp tục nhập khi ô trò chuyện được làm mới.
+> - [Cải thiện] Kiểm tra nội dung nhập nhanh hơn và giảm số lần chạm lặp lại trên màn hình ảo.
+> - [Đã sửa] Khắc phục lỗi chạm trong chat không phản hồi, bàn phím bất ngờ đóng khi đang chạy tác vụ và chọn nhầm các ô nhập tương tự.
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1122-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1123-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1122 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1123 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -148,15 +148,15 @@
 
 <p>Đặt câu hỏi, giao việc và điều chỉnh yêu cầu ngay khi công việc đang diễn ra trong cùng một cuộc trò chuyện. Nhập /assist để mở 17 công cụ hoặc /circle để chọn và kiểm tra một vùng ảnh trước khi tìm kiếm. Khi ứng dụng đề xuất chia việc, bạn có thể chọn dùng một màn hình hoặc nhiều màn hình ảo.</p>
 
-## Tải xuống · v0.3.9 · ARM64 Build 1122
+## Tải xuống · v0.3.9 · ARM64 Build 1123
 
-[ARM64 · 1122](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1122/Sol-Next-v0.3.9-build.1122-arm64.apk) · [Universal · ARM64 + x86_64 · Bản cũ 1059 · 779.7 MiB · chỉ cập nhật thủ công](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1123](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1123/Sol-Next-v0.3.9-build.1123-arm64.apk) · [Universal · ARM64 + x86_64 · Bản cũ 1059 · 779.7 MiB · chỉ cập nhật thủ công](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>Cài bản cập nhật đè lên phiên bản hiện có mà không gỡ ứng dụng. Một số tính năng cần được cấp quyền hoặc cần cấu hình mô hình AI.</p>
 
-Android 10+ · ARM64 APK 1122 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1123 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[Ghi chú phát hành](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122) · [Kết quả kiểm thử và giới hạn](../guides/v036-verification.md) · [Cộng đồng](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[Ghi chú phát hành](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123) · [Kết quả kiểm thử và giới hạn](../guides/v036-verification.md) · [Cộng đồng](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>Kho video giới thiệu các phiên bản trước</summary>

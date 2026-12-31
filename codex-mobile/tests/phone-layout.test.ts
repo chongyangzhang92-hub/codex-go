@@ -2094,6 +2094,68 @@ test("the first touch binds the chat editor before asking Android for its IME, e
   expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(1);
 });
 
+test("while a task runs, a touch on empty composer padding binds the field before opening the IME",()=>{
+  const f=fixture({setTimeout,clearTimeout,now:()=>4});
+  f.state({running:true});
+  f.document.activeElement=f.document.body;
+  const target={closest:(s:string)=>s===composerSelector?f.composer:null};
+  const touch={target,isTrusted:true,pointerType:"touch",isPrimary:true,button:0};
+  const focus=f.editor.focus;
+  f.editor.focus=()=>{
+    expect(f.messages.some(m=>m.type==="composer-focus")).toBe(false);
+    focus();
+  };
+  f.document.emit("pointerdown",touch);
+  expect(f.document.activeElement).toBe(f.editor);
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(1);
+  f.editor.closest=(s:string)=>s.includes("contenteditable")?f.editor:null;
+  for (const isTrusted of [false,true,true])f.document.emit("input",{target:f.editor,isTrusted});
+  expect(f.messages.filter(m=>m.type==="composer-typing")).toHaveLength(1);
+  expect(f.messages.some(m=>m.type==="send")).toBe(false);
+});
+
+test("a tapped composer gets one focus repair for a replaced editor but never steals another gesture",()=>{
+  for(const scenario of ["replace","route","gesture","other","hidden","dialog"]){
+    const f=fixture();
+    f.state({running:true});
+    f.editor.closest=(s:string)=>s===composerSelector?f.composer:s.includes("contenteditable")?f.editor:null;
+    f.editor.matches=(s:string)=>s.includes("data-codex-composer]");
+    const touch={target:f.editor,isTrusted:true,pointerType:"touch",isPrimary:true,button:0,detail:1};
+    f.document.emit("pointerdown",touch);
+    f.document.emit("click",touch);
+    const replacement=f.document.createElement();
+    let focused=0;
+    replacement.focus=()=>{focused++;f.document.activeElement=replacement};
+    f.editor.isConnected=false;
+    f.document.activeElement=f.document.body;
+    f.composer.querySelector=(s:string)=>s.includes("contenteditable")?replacement:null;
+    if(scenario==="route")f.location.pathname="/thread/b";
+    if(scenario==="gesture")f.document.emit("pointerdown",{...touch,target:f.document.body});
+    if(scenario==="other")f.document.activeElement=f.document.createElement();
+    if(scenario==="hidden")f.document.hidden=true;
+    if(scenario==="dialog")f.dialogInTurn(f.document.body,true);
+    f.flush();
+    expect(focused).toBe(scenario==="replace"?1:0);
+    expect(f.messages.some(m=>m.type==="send")).toBe(false);
+  }
+});
+
+test("a delayed task acknowledgement cannot blur the active field or steal focus from a new input",()=>{
+  for(const other of [false,true]){
+    const f=fixture();
+    f.state({task:true,running:true});
+    f.editor.innerText=f.editor.innerHTML="记录这条";
+    keyEnter(f);
+    const sent=f.messages.find(m=>m.type==="send");
+    f.editor.blur=()=>{throw Error("must not dismiss an active keyboard")};
+    if(other)f.document.activeElement={closest:(s:string)=>s.includes("textarea")?{}:null};
+    const current=f.document.activeElement;
+    f.receive({type:"resolved",id:sent.id,accepted:true});
+    expect(f.document.activeElement).toBe(current);
+    expect(f.deleted).toEqual(other?[]:["delete"]);
+  }
+});
+
 test("physical and IME Enter go through the editor once, Shift inserts a line, candidates never submit",()=>{
   const f=fixture();
   f.editor.innerText="中文";
@@ -2128,7 +2190,7 @@ test("physical and IME Enter go through the editor once, Shift inserts a line, c
   expect(commands).toEqual(["Enter"]);
   expect(fire("keydown",220,{shiftKey:true})).toEqual([true,true]);
   fire("beforeinput",221,{inputType:"insertLineBreak"});
-  fire("keydown",250,{repeat:true});
+  expect(fire("keydown",250,{repeat:true})).toEqual([true,true]);
   expect(commands).toEqual(["Enter","newline"]);
   f.document.emit("compositionstart",{target:f.editor});
   expect(fire("keydown",400,{keyCode:229})).toEqual([true,false]);

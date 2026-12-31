@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1123) — 2026-12-31
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1123)
+
+- 【新增】不同对话自动分配独立的虚拟屏，减少相互干扰。聊天输入框刷新后可自动接续编辑。
+- 【优化】加快虚拟屏输入后的核对和响应，减少重复点击。
+- 【修复】解决任务进行中输入框偶尔点不动、键盘意外收起和相似输入框可能选错的问题。
+
+- [Added] Conversations now get separate virtual screens automatically to reduce interference. Resume typing automatically when the chat input refreshes.
+- [Improved] Faster input checks and fewer repeated taps on the virtual screen.
+- [Fixed] Resolved missed taps in chat, unexpected keyboard dismissal during tasks, and possible mix-ups between similar input fields.
+
 ## v0.3.9 (Build 1122) — 2026-12-30
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1122)

@@ -1454,8 +1454,11 @@
       (snapshot.text==null || plainText(node).trim()===snapshot.text);
     if(!unchanged() || document.hidden || overlay(blockers))return;
     const selection=getSelection();
-    const keepFocus=snapshot.text!=null && document.activeElement===node;
+    const keepFocus=document.activeElement===node;
     if(document.activeElement!==node){
+      // A delayed receipt must not steal focus from another composer, search
+      // box or inline prompt the user has started editing in the meantime.
+      if(document.activeElement?.closest?.(editableInputSelector))return;
       node.focus({preventScroll:true});
       if(document.activeElement!==node || !unchanged())return;
     }
@@ -2837,7 +2840,7 @@
     }
     if(event.isTrusted)composerEnter=event;
     if(event.shiftKey)return;
-    if(commitEcho(event)){
+    if(commitEcho(event) || (event.isTrusted && event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey)){
       event.preventDefault();event.stopImmediatePropagation();return;
     }
     if(reconnectRequired && current?.contains(event.target) && !overlay())return requestReconnect(event);
@@ -3133,7 +3136,7 @@
   document.addEventListener("visibilitychange",measureSoon);
   const editableInputSelector='[contenteditable="true"],textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]):not([type="hidden"])';
   let lastComposerFocusAt=-Infinity;
-  let lastComposerTypingAt=0;
+  let lastComposerTypingAt=-Infinity;
   function notifyComposerFocus(){
     if(!port || chatVoice)return;
     const t=now();
@@ -3147,6 +3150,24 @@
     if(t-lastComposerTypingAt<1200)return;
     lastComposerTypingAt=t;
     post({type:"composer-typing"});
+  }
+  // A turn can replace its editor in the frame between a tap and Android
+  // establishing the input connection. Repair only that completed tap, once.
+  let focusGesture=0;
+  function checkTappedComposer(owner,edit){
+    const gesture=focusGesture,path=location.pathname;
+    requestAnimationFrame(()=>{
+      if(gesture!==focusGesture || document.hidden || location.pathname!==path ||
+         !owner.isConnected || composingEditor || chatVoice || !port ||
+         document.activeElement!==document.body || overlay())return;
+      const next=owner.querySelector(editorSelector);
+      if(!next || !visible(next) || next.getAttribute("inputmode")==="none" ||
+         next.getAttribute("aria-disabled")==="true" ||
+         (next!==edit && edit.isConnected))return;
+      lastComposerFocusAt=-Infinity;
+      next.focus({preventScroll:true});
+      if(document.activeElement===next)notifyComposerFocus();
+    });
   }
   // The desktop todo pill uses a lazy interactive Radix tooltip. Its pointer
   // handler ignores touch and its click handler closes the tooltip. Adapt a
@@ -3168,6 +3189,7 @@
   },true);
   document.addEventListener("pointerdown",event=>{
     if(!event.isTrusted)return;
+    focusGesture++;
     const target=event.target;
     if(!target || typeof target.closest!=="function")return;
     planTap=null;
@@ -3194,9 +3216,17 @@
       return;
     }
     const owner=target.closest(composerSelector);
-    if(owner && owner.querySelector(editorSelector)){
+    const field=owner?.querySelector(editorSelector);
+    if(field && visible(field)){
       if(spokenTurn)spokenTurn.manualFocus=true;
       if(event.isPrimary!==false)protectEditorScale(owner);
+      // Empty padding is part of the composer hit area. Bind the text editor
+      // before asking Android to show the keyboard, as for a direct text tap.
+      if(event.isPrimary!==false && event.pointerType==="touch" && event.button===0 &&
+         field===editor() && document.activeElement!==field && !composingEditor &&
+         !target.closest('[contenteditable="false"],[data-composer-attachments],[tabindex]') &&
+         field.getAttribute("aria-disabled")!=="true" && field.getAttribute("inputmode")!=="none")
+        field.focus({preventScroll:true});
       notifyComposerFocus();
     }
   },{capture:true,passive:true});
@@ -3229,6 +3259,11 @@
         edit.focus({preventScroll:true});
       }
       notifyComposerFocus();
+      if(event.detail>0 && event.button===0 && event.pointerType==="touch" &&
+         edit.matches(editorSelector) && !chatVoice){
+        const owner=edit.closest(composerSelector);
+        if(owner)checkTappedComposer(owner,edit);
+      }
     }
   },{capture:true,passive:true});
   // Desktop can restore focus on a later frame or on a replacement editor
@@ -3269,7 +3304,7 @@
   });
   document.addEventListener("input",event=>{
     const target=event.target;
-    if(target && typeof target.closest==="function" && target.closest(editableInputSelector)){
+    if(event.isTrusted && target && typeof target.closest==="function" && target.closest(editableInputSelector)){
       if(!releaseEditorScale && window.visualViewport?.scale>=4.9)protectEditorScale(target);
       notifyComposerTyping();
     }

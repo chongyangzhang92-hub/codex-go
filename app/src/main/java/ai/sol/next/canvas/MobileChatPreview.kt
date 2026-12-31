@@ -525,12 +525,13 @@ internal fun MobileChatPreview(
         val resolved = resolveRevealScreen(screens, revealEvent, lastRevealSeq) ?: return@LaunchedEffect
         lastRevealSeq = resolved.first
         if (!holdChatReveal(resolved.first, entrySeq, resolved.second.busy, voiceActive)) return@LaunchedEffect
-        pinned = resolved.second.key
+        if (pinned != null && pinned != resolved.second.key && !voiceActive) return@LaunchedEffect
+        if (voiceActive) pinned = null
         activeKey = resolved.second.key
         hidden = false
     }
     val foreground by app.session.appInForeground.collectAsState()
-    val target = chooseChatScreen(screens, pinned, preferred) ?: return
+    val target = conversationPreviewTarget(screens, pinned, preferred) ?: return
     // The IME and a replacement composer can temporarily leave too little
     // space for the surface. Retain only its snapped corner, never the old
     // frame, pixel offset, gesture, sharing grant or display callbacks.
@@ -557,6 +558,11 @@ internal fun MobileChatPreview(
     if (!visible || !foreground) return
     val sharedState by app.computerUseShare.state.collectAsState()
     val thread = mobileShareThread(chatPath)
+    val conversation = remember(shareOwner, thread) {
+        if (shareOwner != null && thread != null) ai.sol.next.bg.MobileScreenOwner(shareOwner, thread) else null
+    }
+    fun available(screen: MobileScreen) = screen.slotId == null ||
+        app.vscreenPool.availableToConversation(screen.slotId, conversation)
     val active = sharedState?.takeIf {
         shareOwner != null && it.belongsTo(shareOwner, thread) &&
             it.slot.id == target.slotId && it.slot.displayId == target.displayId
@@ -589,6 +595,7 @@ internal fun MobileChatPreview(
     if (!hidden && thread != null && shareOwner != null && shown != null &&
         shown.displayId > 0 && shown.contentReady && !shown.isSecureProtected) {
         DisposableEffect(app, shareOwner, thread, shown.id, shown.displayId, shown.previewEpoch, shown.appPkg) {
+            if (!available(target)) return@DisposableEffect onDispose {}
             val binding = app.computerUseShare.mountPreview(MobileComputerUseShare.Preview(
                 shareOwner, thread, shown.id, shown.displayId, shown.previewEpoch, shown.appPkg))
             onDispose { binding.close() }
@@ -597,6 +604,7 @@ internal fun MobileChatPreview(
     val position = screens.indexOf(target)
     fun select(next: MobileScreen) {
         picker = false
+        if (!available(next)) return
         if (next.slotId != null && next.chatSlot(app.vscreenPool.snapshot.value) == null) return
         if (next.key != target.key && active != null) app.computerUseShare.stop(active)
         reopenedKey = next.key
@@ -632,7 +640,7 @@ internal fun MobileChatPreview(
                 when {
                     active != null -> { app.computerUseShare.stop(active) }
                     thread == null -> Toast.makeText(app, startChatHint, Toast.LENGTH_LONG).show()
-                    current == null || !current.idleForNewTask() || !current.contentReady || current.appPkg.isBlank() ->
+                    current == null || !available(target) || !current.idleForNewTask() || !current.contentReady || current.appPkg.isBlank() ->
                         Toast.makeText(app, idleHint, Toast.LENGTH_LONG).show()
                     else -> if (!app.computerUseShare.startPreferred(shareOwner, thread, current))
                         Toast.makeText(app, failedHint, Toast.LENGTH_LONG).show()

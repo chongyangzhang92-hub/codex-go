@@ -137,6 +137,8 @@ class ModelSetupFlowTest {
                     }, draft)
                 assertNull(result.issue)
                 assertEquals(models, calls)
+                assertEquals(if (verified) Gateway.PROTO_OPENAI else Gateway.PROTO_OPENAI_RESPONSES,
+                    result.verifiedProtocol)
             }
         }
     }
@@ -171,6 +173,7 @@ class ModelSetupFlowTest {
 
     @Test fun diagnosisReportsProbeFailuresWithoutRetryOrCredentialDetails() = runBlocking {
         val expected = mapOf(
+            ModelSetupProbe.Failure.ACCESS to Setup.Issue.ACCESS,
             ModelSetupProbe.Failure.AUTH to Setup.Issue.CREDENTIAL, ModelSetupProbe.Failure.QUOTA to Setup.Issue.QUOTA,
             ModelSetupProbe.Failure.MODEL to Setup.Issue.NO_MATCH, ModelSetupProbe.Failure.NETWORK to Setup.Issue.NETWORK,
             ModelSetupProbe.Failure.INVALID to Setup.Issue.CHAT,
@@ -279,5 +282,29 @@ class ModelSetupFlowTest {
             }, { model, _, protocol -> model == "demo-vision-v2" && protocol == Gateway.PROTO_AUTO_CHAT }, draft)
         assertNull(result.issue)
         assertEquals(1, tested)
+    }
+
+    @Test fun explicitPrivateModelMayBeHiddenFromTheCatalogButMustAnswerBeforeSave() = runBlocking {
+        val model = "team/deepseek-private"
+        val draft = CustomSetup.Draft("https://relay.test/v1", "newapi", "test-only-key", model, "balanced")
+        for (catalog in listOf(Gateway.ModelsFetchResult(false, message = "HTTP 403"),
+            Gateway.ModelsFetchResult(true, listOf("different-model")))) {
+            for (success in listOf(true, false)) {
+                var saves = 0
+                val checked = Setup.run(null, draft.key, draft.preference, { true }, {}, { catalog },
+                    { options ->
+                        assertEquals(listOf(model), options)
+                        if (success) ModelSetupProbe.Result(model, protocol = Gateway.PROTO_OPENAI)
+                        else ModelSetupProbe.Result(failure = ModelSetupProbe.Failure.AUTH)
+                    }, { selected, _, protocol ->
+                        assertEquals(model, selected)
+                        assertEquals("newapi", protocol)
+                        saves++
+                        true
+                    }, custom = draft)
+                assertEquals(if (success) 1 else 0, saves)
+                assertEquals(if (success) Gateway.PROTO_OPENAI else null, checked.verifiedProtocol)
+            }
+        }
     }
 }

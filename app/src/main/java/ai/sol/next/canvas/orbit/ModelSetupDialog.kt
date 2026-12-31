@@ -12,6 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import ai.sol.next.superapp.ModelSetupAdvisor.Provider
 import ai.sol.next.superapp.ModelSetupFlow as Flow
 import ai.sol.next.superapp.ModelSetupProbe
+import ai.sol.next.superapp.ModelSetupWire
 import ai.sol.next.ui.theme.SolType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -64,6 +65,7 @@ internal fun ModelSetupEntry(palette: OrbitPalette, onClick: () -> Unit) {
 @Composable
 internal fun issueText(issue: Flow.Issue, free: Boolean): String = when (issue) {
     Flow.Issue.CREDENTIAL -> solTr("服务商未接受密钥。请检查密钥和访问权限。", "Check the key and its access to this provider.")
+    Flow.Issue.ACCESS -> solTr("服务商拒绝了请求（HTTP 403）。请检查模型与接口的访问权限。", "The provider declined the request (HTTP 403). Check model and endpoint access.")
     Flow.Issue.QUOTA -> solTr("服务商限流或额度不足。请稍后重试。", "Rate or quota limit reached. Try again later.")
     Flow.Issue.NETWORK -> solTr("试聊没有收到回复，请检查网络。", "No reply. Check your connection.")
     Flow.Issue.CATALOG -> solTr("无法获取模型列表，请检查网络和服务商。", "Couldn't retrieve models. Check the network and provider.")
@@ -167,6 +169,7 @@ internal fun ModelSetupDialog(
                 val label = vendor?.label ?: base.toHttpUrlOrNull()?.host ?: return
                 focus.clearFocus(force = true)
                 val guard = ModelSetupGuard(app)
+                val probeOwner = app.auth.account.value
                 val previous = guard.managed
                 val prior = guard.local
                 val before = state.profiles
@@ -225,6 +228,10 @@ internal fun ModelSetupDialog(
                             })
                         result = answer
                         if (answer.issue == null) {
+                            answer.verifiedProtocol?.let { verified ->
+                                ModelSetupWire(base, credential, answer.model, verified)
+                                    .save(app, probeOwner, store.state.value.activeChatProfileId, ccSwitch = true)
+                            }
                             val after = ModelSetupGuard(app)
                             if (!setup && after.local?.chatModel == answer.model && after.local.apiKey == credential &&
                                 after.local.baseUrl.trimEnd('/') == base.trimEnd('/') &&
@@ -232,7 +239,7 @@ internal fun ModelSetupDialog(
                                 undo = {
                                     when {
                                         !after.current() -> false
-                                        previous != null -> app.selectManagedModel(previous)
+                                        previous != null -> app.selectManagedModel(previous.renewed())
                                         prior != null && prior in store.state.value.profiles ->
                                             store.activateProfile(prior.id, "chat") != null &&
                                                 store.lastPersistError.value.isNullOrBlank() && ModelSetupGuard(app).local == prior

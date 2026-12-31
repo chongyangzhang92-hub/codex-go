@@ -230,6 +230,9 @@ async fn fixture(since: i64) -> Fixture {
 }
 const FIXTURE_SESSION_TTL_MS: i64 = 2 * 60 * 60 * 1000;
 async fn with_mode(since: i64, manual: bool) -> Fixture {
+    with_catalog(since, manual, Default::default()).await
+}
+async fn with_catalog(since: i64, manual: bool, catalog: super::catalog::Catalog) -> Fixture {
     let native = Shared::default();
     let peer = Router::new()
         .route("/api/v1/auth/register", post(create_user))
@@ -272,6 +275,7 @@ async fn with_mode(since: i64, manual: bool) -> Fixture {
         db: pool,
         models: Some(Arc::new({
             let mut service = Service::fixture(origin, since);
+            service.catalog = catalog;
             service.credit_state_dir = Some(markers.clone());
             if manual {
                 service.manual = Some(Manual {
@@ -1269,7 +1273,12 @@ mod external_keys {
         peer.calls.lock().unwrap().push(stream);
         if headers.contains_key("x-fixture-user")
             || headers.contains_key(header::COOKIE)
-            || body["model"] != INTERNAL_MODEL
+            || body["model"]
+                != if prompt == "catalog" {
+                    "go-gpt-example"
+                } else {
+                    INTERNAL_MODEL
+                }
             || (stream && body["stream_options"]["include_usage"] != true)
         {
             return Err(StatusCode::BAD_REQUEST);
@@ -1292,7 +1301,8 @@ mod external_keys {
             }
             u.balance -= 0.125;
         }
-        let usage = json!({"prompt_tokens":9,"completion_tokens":5,"total_tokens":14,"provider":PRIVATE_HOST});
+        let n = if prompt == "catalog" { 5073 } else { 9 };
+        let usage = json!({"prompt_tokens":n,"completion_tokens":5,"total_tokens":n+5,"provider":PRIVATE_HOST});
         let mut response = if stream {
             let (mut tx, rx) = tokio::io::duplex(1024);
             let (prefix, suffix) = if prompt == "private" {
@@ -1412,7 +1422,9 @@ mod external_keys {
             .unwrap();
         guard.set_nonblocking(true).unwrap();
         let local = tokio::net::TcpListener::from_std(guard.try_clone().unwrap()).unwrap();
-        let f = with_mode(1, true).await;
+        let entries=json!([ALIAS,"go-gpt-example"].map(|id|json!({"id":id,"display_name":"Example","recommended":false,"available":true,"input_usd_per_million":"0.1","output_usd_per_million":"0.4"})));
+        let offers = super::super::catalog::Catalog::parse(entries.to_string().as_bytes()).unwrap();
+        let f = with_catalog(1, true, offers).await;
         let peer = InferencePeer {
             native: f.native.clone(),
             calls: Default::default(),
@@ -1631,6 +1643,34 @@ mod external_keys {
         }
         assert_eq!(peer.calls.lock().unwrap().len(), 9);
         assert_eq!(f.native.lock().unwrap().keys, 1);
+        // External keys and app tickets draw on the same 12-request bucket.
+        // Refill the three requests used for the additional catalog cases.
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        let mobile = |name: &str, stream| {
+            http.post(format!("{base}/v1/chat/completions"))
+                .bearer_auth(ticket["ticket"].as_str().unwrap())
+                .json(&synthetic_chat(name, "catalog", stream))
+        };
+        let denied = mobile("go-unknown", false).send().await.unwrap();
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+        let new_chat = wire(
+            mobile("go-gpt-example", false),
+            StatusCode::OK,
+            &derived,
+            None,
+        )
+        .await;
+        assert_eq!(parse(&new_chat)["model"], "go-gpt-example");
+        assert_eq!(parse(&new_chat)["usage"]["prompt_tokens"], 5073);
+        let streamed = wire(
+            mobile("go-gpt-example", true),
+            StatusCode::OK,
+            &derived,
+            Some(&peer.release),
+        )
+        .await;
+        assert!(streamed.contains("go-gpt-example") && streamed.ends_with("data: [DONE]\n\n"));
+        assert_eq!(peer.calls.lock().unwrap().len(), 11);
         app_task.abort();
         native_task.abort();
         drop(guard);

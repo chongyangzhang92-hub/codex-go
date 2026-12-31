@@ -7,6 +7,8 @@ package ai.sol.next.skydive
 
 import ai.sol.next.R
 import ai.sol.next.SolNextApp
+import ai.sol.next.superapp.managedVoice
+import ai.sol.next.superapp.transcribeAudio
 import ai.sol.next.canvas.MobileVoicePreRoll
 import ai.sol.next.bg.SkydiveActionPolicy
 import ai.sol.next.bg.SolShellUiTree
@@ -2248,7 +2250,7 @@ class SolUniversalSkydiveService : Service() {
         // SolMeshClient throttles this probe and sends no provider credential.
         app.appScope.launch(Dispatchers.IO) {
             runCatching { app.mesh.warmConnections() }
-            if (app.realtimeVoicePrefs.state.value.useBuiltInFreeCloudVoice) {
+            if (app.realtimeVoicePrefs.state.value.useBuiltInFreeCloudVoice && app.managedVoice("transcription") == null) {
                 runCatching { SolFreeCloudVoice.warmConnection() }
             }
         }
@@ -2302,6 +2304,25 @@ class SolUniversalSkydiveService : Service() {
                             (out?.result as? SolAsrResult.Text)?.text?.trim().orEmpty()
                         }
                         cloudText.ifBlank { transcribeWithInstalledSenseVoice(pcm) }
+                    },
+                )
+                return@launch
+            }
+
+            val managed = app.managedVoice("transcription")
+            if (managed != null) {
+                val idle = "实时语音监听中（${managed.model.displayName}）· 请直接开口"
+                val grant = app.ccSwitch.state.value.managedMedia
+                val account = app.auth.account.value
+                _state.update { it.copy(statusText = idle, lastError = null) }
+                runPcmCaptureLoop(
+                    idleStatus = idle,
+                    shouldExit = { app.ccSwitch.state.value.managedMedia != grant || app.auth.account.value != account },
+                    transcribe = { pcm ->
+                        val capture = captureGeneration
+                        check(!closed && !muted && managed.isCurrent(app))
+                        val text = managed.transcribeAudio(app, encodePcm16ToWav(pcm))
+                        text.takeIf { !closed && !muted && capture == captureGeneration && managed.isCurrent(app) }.orEmpty()
                     },
                 )
                 return@launch

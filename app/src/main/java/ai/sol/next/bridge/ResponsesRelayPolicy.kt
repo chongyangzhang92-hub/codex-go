@@ -74,6 +74,7 @@ internal object ResponsesRelayPolicy {
     enum class Refusal(val diagnostic: String) {
         QUOTA("chat_quota"), LIMIT("chat_rate_limit"), AUTH("chat_auth"),
         MODEL("chat_model"), SIZE("chat_size"),
+        REGION("chat_region"), POLICY("chat_policy"), CHANNEL("chat_channel"),
     }
 
     fun refusal(response: Response): Refusal? {
@@ -88,22 +89,49 @@ internal object ResponsesRelayPolicy {
                 (json == "json" || json?.endsWith("+json") == true))) return null
         val raw = boundedErrorText(response) ?: return null
         val root = runCatching { ChatCompletionValidation.requireArguments(raw) }.getOrNull() ?: return null
-        val error = if ("error" in root) root["error"] as? JsonObject ?: return null else root
-        fun classify(name: String): Refusal? {
-            val key = (error[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.lowercase()
-            return when (key) {
-                "insufficient_quota", "insufficient_balance", "insufficient_credit", "insufficient_credits",
-                "billing_hard_limit_reached", "quota_exceeded" -> Refusal.QUOTA
-                "rate_limit_error", "rate_limit_exceeded", "too_many_requests" -> Refusal.LIMIT
-                "invalid_api_key", "authentication_error", "token_expired" -> Refusal.AUTH
-                "model_not_found", "model_not_allowed", "model_access_denied" -> Refusal.MODEL
-                "context_length_exceeded", "input_too_long", "request_too_large" -> Refusal.SIZE
-                else -> null
-            }
+        // Diagnostic evidence only. Do not feed these categories into negotiation or failover.
+        fun JsonObject.text(field: String): String? =
+            (this[field] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase()
+        fun classify(key: String?): Refusal? = when (key) {
+            "insufficient_quota", "insufficient_balance", "insufficient_credit", "insufficient_credits",
+            "billing_hard_limit_reached", "quota_exceeded", "quota_exhausted", "credits_exhausted",
+            "insufficient_user_quota", "insufficient_token_quota", "credit_balance_too_low" -> Refusal.QUOTA
+            "rate_limit_error", "rate_limit_exceeded", "too_many_requests", "rate_limited",
+            "concurrency_limit_exceeded", "requests_per_minute_exceeded", "tokens_per_minute_exceeded" -> Refusal.LIMIT
+            "invalid_api_key", "authentication_error", "token_expired", "api_key_invalid", "api_key_expired",
+            "api_key_revoked", "missing_api_key", "invalid_token", "invalid_access_token", "unauthenticated" -> Refusal.AUTH
+            "model_not_found", "model_not_allowed", "model_access_denied", "model_permission_denied",
+            "model_not_enabled", "unsupported_model", "model_not_supported" -> Refusal.MODEL
+            "context_length_exceeded", "input_too_long", "request_too_large" -> Refusal.SIZE
+            "unsupported_country_region_territory", "country_not_supported", "unsupported_country",
+            "unsupported_region", "region_not_supported", "region_restricted", "geo_blocked" -> Refusal.REGION
+            "content_policy_violation", "content_filter", "content_filter_error", "policy_violation",
+            "policy_denied", "safety_blocked", "ip_not_allowed", "ip_restricted" -> Refusal.POLICY
+            "no_available_channel", "no_available_channels", "channel_not_found", "channel_disabled",
+            "channel_unavailable", "no_available_upstream", "no_available_provider" -> Refusal.CHANNEL
+            else -> null
         }
-        val byCode = classify("code")
-        val byType = classify("type")
-        return if (byCode != null && byType != null && byCode != byType) null else byCode ?: byType
+        val matches = mutableSetOf<Refusal>()
+        // Inspect only standard error envelopes, never arbitrary nested prompts, metadata or raw text.
+        fun collect(row: JsonObject, depth: Int): Boolean {
+            if (depth > 3) return false
+            for (key in listOf("code", "type", "status", "reason")) classify(row.text(key))?.let(matches::add)
+            // Sub2's billing middleware uses this exact pair instead of a machine-readable code.
+            if (row.text("type") == "billing_error" && row.text("message") == "insufficient balance") {
+                matches.add(Refusal.QUOTA)
+            }
+            for (detail in (row["details"] as? JsonArray).orEmpty()) {
+                if (detail is JsonObject && detail.text("@type") == "type.googleapis.com/google.rpc.errorinfo") {
+                    classify(detail.text("reason"))?.let(matches::add)
+                }
+            }
+            for (field in listOf("error", "innererror", "inner_error")) {
+                val child = row[field] ?: continue
+                if (child !is JsonObject || !collect(child, depth + 1)) return false
+            }
+            return matches.size <= 1
+        }
+        return if (collect(root, 0)) matches.singleOrNull() else null
     }
 
     /** Recovery and endpoint selection inspect the same response. Cache even an
@@ -117,7 +145,11 @@ internal object ResponsesRelayPolicy {
 
     fun probeOnce(response: Response): Response {
         val body = response.body ?: return response
-        if (body is ProbedBody || body.contentLength() !in 1..MAX_CHAT_ERROR_BYTES) return response
+        if (body is ProbedBody) return response
+        val size = body.contentLength()
+        val subtype = body.contentType()?.subtype
+        if (size !in 1..MAX_CHAT_ERROR_BYTES && !(size == -1L && response.code in setOf(403, 429) &&
+                (subtype == "json" || subtype?.endsWith("+json") == true))) return response
         return response.newBuilder().body(ProbedBody(body, boundedErrorText(response))).build()
     }
 
@@ -162,7 +194,7 @@ internal object ResponsesRelayPolicy {
     // Both protocols are exposed under the same base URL. A redirect, a generic
     // access denial or a server that has already started work is never a probe.
     fun protocolRefusal(response: Response, chat: Boolean): Boolean {
-        if (response.code != 403 || !canNegotiate(response) || !MobileModelRecovery.hasRefusalEnvelope(response) ||
+        if (response.code != 403 || !canNegotiate(response) || !MobileModelRecovery.hasRefusalEnvelope(response, allowProblemJson = true) ||
             !response.request.url.encodedPath.endsWith(if (chat) "/chat/completions" else "/responses")) return false
         val raw = boundedErrorText(response) ?: return false
         val body = runCatching { ChatCompletionValidation.requireArguments(raw) }.getOrNull() ?: return false
@@ -174,12 +206,16 @@ internal object ResponsesRelayPolicy {
         val path = if (chat) "chat/completions" else "responses"
         val other = if (chat) "responses" else "chat/completions"
         val api = if (chat) "chat completions" else "responses"
+        val alternative = if (chat) "responses" else "chat completions"
+        val target = """(?:$api api|$prefix$path/?(?: endpoint)?)"""
+        val fallback = """(?:$alternative api|$prefix$other/?)"""
         return Regex(
-            """(?:(?:the )?(?:$api api|$prefix$path/?(?: endpoint)?) (?:is )?(?:unsupported|not (?:supported|implemented|available))(?: on this (?:gateway|endpoint|server))?""" +
-                """|(?:该网关|当前网关|当前渠道)?不支持\s*(?:$api api|$prefix$path/?)\s*(?:接口)?[。]?""" +
+            """(?:(?:the )?$target (?:is )?(?:unsupported|not (?:supported|implemented|available))(?: on this (?:gateway|endpoint|server|model))?""" +
+                """|(?:this|the) (?:gateway|model|endpoint|server) does not support (?:the )?$target""" +
+                """|(?:该网关|当前网关|当前渠道|当前模型|该模型)?不支持\s*$target\s*(?:接口)?(?:[，。]?\s*(?:请|请改为|请改用|请使用|改用|使用)\s*$fallback\s*(?:接口)?)?[。]?""" +
                 """|invalid url\s*\(\s*post\s+$prefix$path/?\s*\)""" +
                 """|(?:cannot post|no route for|route not found|(?:unsupported|unknown) (?:endpoint|path|route))\s*:?\s*(?:post\s+)?$prefix$path/?)""" +
-                """(?:[.,;]? (?:please )?use $prefix$other/?(?: instead)?)?[.!]?""",
+                """(?:[.,;]? (?:please )?use (?:the )?$fallback(?: instead)?)?[.!]?""",
         )
     }
     private val responsesRejected = unsupportedMessage(false)
@@ -192,6 +228,8 @@ internal object ResponsesRelayPolicy {
         var negative = false
         var path = false
         var named = false
+        val endpoint = if (chat) "chat/completions" else "responses"
+        val protocol = if (chat) "chat_completions" else "responses"
         for (row in if (body === error) listOf(body) else listOf(body, error)) {
             for ((key, value) in row) {
                 if (key == "error" && value === error) continue
@@ -205,7 +243,19 @@ internal object ResponsesRelayPolicy {
                     "accepted", "charged" -> if (value != JsonPrimitive(false)) return false
                     "retryable" -> if (value != JsonPrimitive(true)) return false
                     "param" -> if (value != JsonNull && text !in setOf("", "endpoint", "path", "protocol")) return false
+                    "path", "endpoint", "protocol" -> {
+                        // A structured target must agree with the rejected operation.
+                        // Never follow an endpoint, origin or URL supplied in an error.
+                        if (!value.isString || text.removeSuffix("/") !in setOf(
+                                endpoint, "/$endpoint", "v1/$endpoint", "/v1/$endpoint", protocol, "${protocol}_api",
+                            )) return false
+                        path = true
+                    }
                     "code", "type" -> when (text) {
+                        "${protocol}_not_supported", "unsupported_$protocol", "${protocol}_api_not_supported" -> {
+                            named = true
+                            path = true
+                        }
                         in protocolCodes -> named = true
                         "invalid_request_error", "not_found_error", "new_api_error", "", "null" -> Unit
                         else -> return false

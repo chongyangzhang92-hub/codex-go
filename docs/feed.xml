@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-31T13:04:02Z</updated>
+  <updated>2026-12-31T14:42:55Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1128 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1128" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1128-arm64.apk" length="599272208" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1128/Sol-Next-v0.3.9-build.1128-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2026-12-31:v0.3.9-build.1128</id>
+    <updated>2026-12-31T14:42:55Z</updated>
+    <summary>[Added] Explore built-in chat, image and video models and see prices in Model Settings.
+[Improved] Codex Go picks a connection for each model so you spend less time on setup.
+[Fixed] Fixed connection failures, interrupted replies and inaccurate test results for some models.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1127 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1127" />

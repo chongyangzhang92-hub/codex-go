@@ -284,6 +284,10 @@ export const mobileSystemError = `function mobileSystemError(jsx, className, par
   // Only exact messages can attest to delivery. Never use a provider substring as UI text.
   const embedded = /（(?:上游 )?HTTP ([45]\\d{2})）/.exec(reason)?.[1];
   const fixed = [
+    ["当前地区不可用（HTTP #）。请查看模型服务的开放地区或切换模型。", "region"],
+    ["模型服务的访问或内容策略拒绝了本次请求（HTTP #）。请检查服务规则。", "policy"],
+    ["当前模型暂无可用通道（HTTP #）。请稍后再试或切换模型。", "channel"],
+    ["上游拒绝了请求（HTTP 403），未说明具体访问限制。请在模型设置里对当前模型点「测试并同步」。", "unexplained"],
     ["模型服务拒绝了本次请求（HTTP 403）。请检查模型或中转服务的访问限制。", "forbidden"],
     ["模型服务可用额度不足（HTTP #），请检查服务余额或切换模型。", "quota"],
     ["模型服务已限流（HTTP #），请稍后再试。", "limit"],

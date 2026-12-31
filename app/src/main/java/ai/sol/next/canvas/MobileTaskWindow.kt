@@ -2,6 +2,7 @@
 package ai.sol.next.canvas
 
 import ai.sol.next.SolNextApp
+import ai.sol.next.superapp.managedVoice
 import ai.sol.next.bg.SolMultiVirtualScreenPool.PoolSnapshot
 import ai.sol.next.canvas.orbit.SolImeFocusHelper
 import ai.sol.next.os.SolPermissionBootstrap
@@ -664,7 +665,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
         silence()
         val config=app.realtimeVoicePrefs.state.value
         val profile=app.ccSwitch.explicitModuleProfile("voice")
-        if(!offerSponsoredSpeech(config,app.ccSwitch.state.value,profile)) {
+        if(app.managedVoice("transcription") != null || !offerSponsoredSpeech(config,app.ccSwitch.state.value,profile)) {
             beginVoice(request,null)
             return
         }

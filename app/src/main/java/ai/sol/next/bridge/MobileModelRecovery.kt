@@ -110,7 +110,7 @@ internal object MobileModelRecovery {
 
     // Same transport requirements for a retry and a profile change. Check these
     // before peeking, especially for event streams and ambiguous framing.
-    internal fun hasRefusalEnvelope(response: Response): Boolean {
+    internal fun hasRefusalEnvelope(response: Response, allowProblemJson: Boolean = false): Boolean {
         if (response.request.method != "POST" || !ResponsesRelayPolicy.validHeaders(response) ||
             response.header("Transfer-Encoding") != null || response.header("Content-Encoding") != null) return false
         val body = response.body ?: return false
@@ -120,8 +120,9 @@ internal object MobileModelRecovery {
         if (lengths.isNotEmpty() && lengths.singleOrNull() != size.toString()) return false
         val type = body.contentType() ?: return false
         val types = response.headers.values("Content-Type")
-        return type.type == "application" && type.subtype == "json" &&
-            (types.isEmpty() || types.singleOrNull()?.substringBefore(';')?.trim().equals("application/json", true))
+        return type.type == "application" &&
+            (type.subtype == "json" || allowProblemJson && type.subtype == "problem+json") &&
+            (types.isEmpty() || types.singleOrNull()?.substringBefore(';')?.trim().equals("application/${type.subtype}", true))
     }
 
     private fun rejected(response: Response, kind: Inference): Boolean {

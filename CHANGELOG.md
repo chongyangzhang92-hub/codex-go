@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1128) — 2026-12-31
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1128)
+
+- 【新增】内置模型服务新增对话、生图和视频模型，可在模型设置中查看价格。
+- 【优化】自动选择适合当前模型的连接方式，减少重复配置。
+- 【修复】修复部分模型连接失败、回复中断和测试结果不准确的问题。
+
+- [Added] Explore built-in chat, image and video models and see prices in Model Settings.
+- [Improved] Codex Go picks a connection for each model so you spend less time on setup.
+- [Fixed] Fixed connection failures, interrupted replies and inaccurate test results for some models.
+
 ## v0.3.9 (Build 1127) — 2026-12-31
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1127)

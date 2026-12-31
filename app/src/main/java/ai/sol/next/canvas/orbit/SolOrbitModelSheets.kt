@@ -6,6 +6,9 @@
 package ai.sol.next.canvas.orbit
 
 import ai.sol.next.SolNextApp
+import ai.sol.next.superapp.CustomSetup
+import ai.sol.next.superapp.ModelSetupProbe
+import ai.sol.next.superapp.ModelSetupWire
 import ai.sol.next.auth.SolSubscriptionOAuthManager
 import ai.sol.next.bridge.ResponsesRelayPolicy
 import ai.sol.next.canvas.v8.SolOrbitLogoMark
@@ -883,7 +886,7 @@ internal fun OrbitQuickModelIdDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !fetching && SolProviderGateway.selectableModel(modelInput, profile.baseUrl, quickCatalog),
+                enabled = !fetching && selectableCustomChatModel(modelInput, profile.baseUrl, quickCatalog),
                 onClick = { onConfirmModelId(modelInput.trim()) },
                 modifier = Modifier.testTag("orbit-quick-model-confirm-btn"),
             ) {
@@ -1025,6 +1028,7 @@ internal fun OrbitAddCustomModelDialog(
     var testingConn by remember { mutableStateOf(false) }
     var testResultOk by remember { mutableStateOf<Boolean?>(null) }
     var testResultMsg by remember { mutableStateOf<String?>(null) }
+    var rememberProbe by remember(editingProfile?.id) { mutableStateOf<(() -> Unit)?>(null) }
 
     val activePreset = remember(selectedPresetId, protocol, baseUrl, displayName, modelId) {
         selectedPresetId?.let { sid -> SolProviderGateway.PRESETS.firstOrNull { it.id == sid } }
@@ -1047,7 +1051,7 @@ internal fun OrbitAddCustomModelDialog(
     suspend fun selectedChatModel(url: String, credential: String, subscription: Boolean): String? {
         val explicit = modelId.trim().ifBlank { if (subscription) selectedSub.defaultModel else "" }
         if (explicit.isNotBlank()) {
-            if (SolProviderGateway.selectableModel(explicit, url, if (subscription) null else fetchedCatalog)) return explicit
+            if (selectableCustomChatModel(explicit, url, if (subscription) null else fetchedCatalog)) return explicit
             errorMsg = "请从最新目录中选择可用模型，或重新获取模型。"
             return null
         }
@@ -1983,6 +1987,7 @@ internal fun OrbitAddCustomModelDialog(
                             errorMsg = null
                             testResultOk = null
                             testResultMsg = null
+                            rememberProbe = null
                             scope.launch {
                                 val cleanModel = selectedChatModel(cleanUrl, cleanKey, isSub) ?: return@launch
                                 val mode = if (isSub) selectedSub.protocol else currentProtocol()
@@ -1990,12 +1995,24 @@ internal fun OrbitAddCustomModelDialog(
                                 val fact = if (isSub) null else SolProviderGateway.catalogMetadata(
                                     cleanUrl, cleanModel, fetchedModelMetadata ?: discoveredModelMetadata,
                                 )
-                                val result = probeProfileConnectivityAndBalance(cleanUrl, cleanModel, cleanKey, mode, fact)
+                                val owner = solApp?.auth?.account?.value
+                                var wire: String? = null
+                                val result = probeProfileConnectivityAndBalance(cleanUrl, cleanModel, cleanKey, mode, fact) { wire = it }
                                 testingConn = false
                                 if (SolSettingsStore.normalizeApiKey(apiKey) != cleanKey ||
+                                    solApp?.auth?.account?.value !== owner || (!isSub && currentProtocol() != mode) ||
                                     (modeTab == "subscription") != isSub || modelId.trim().ifBlank { selectedSub.defaultModel } != cleanModel ||
                                     SolProviderGateway.normalizeGatewayBaseUrl(if (isSub) resolveSubscriptionUrl() else baseUrl) != cleanUrl)
                                     return@launch
+                                if (!isSub && solApp != null && result.first) wire?.let { verified ->
+                                    val probe = ModelSetupWire(cleanUrl, cleanKey, cleanModel, verified)
+                                    rememberProbe = {
+                                        if (currentProtocol() == mode && modelId.trim() == cleanModel &&
+                                            SolSettingsStore.normalizeApiKey(apiKey) == cleanKey &&
+                                            SolProviderGateway.normalizeGatewayBaseUrl(baseUrl) == cleanUrl)
+                                            probe.save(solApp, owner, solApp.settings.activeModelProfileId.value, ccSwitch = false)
+                                    }
+                                }
                                 testResultOk = result.first
                                 testResultMsg = result.second
                             }
@@ -2117,6 +2134,7 @@ internal fun OrbitAddCustomModelDialog(
                                     fetchedCatalog ?: discoveredModels,
                                     metadata,
                                 )
+                                if (!isSub) rememberProbe?.invoke()
                             }
                         },
                         containerColor = palette.blue,
@@ -2210,6 +2228,7 @@ internal suspend fun probeProfileConnectivityAndBalance(
     apiKey: String,
     protocol: String = SolProviderGateway.PROTO_AUTO,
     modelMetadata: SolProviderGateway.ModelMetadata? = null,
+    onVerified: ((String) -> Unit)? = null,
 ): Pair<Boolean, String> = coroutineScope {
     val cleanUrl = SolProviderGateway.normalizeGatewayBaseUrl(baseUrl)
     val cleanKey = SolSettingsStore.normalizeApiKey(apiKey)
@@ -2217,7 +2236,7 @@ internal suspend fun probeProfileConnectivityAndBalance(
     if (cleanUrl.isBlank()) return@coroutineScope false to "请先填写 API Base URL"
     if (cleanKey.isBlank() && !isLocal) return@coroutineScope false to "请先填写 API Key 或订阅令牌"
     val cleanModel = modelId.trim().ifBlank { SolSettingsStore.defaultModelForBaseUrl(cleanUrl) }
-    val c = async { probeCustomModelConnectivity(baseUrl, cleanModel, cleanKey, protocol, modelMetadata) }
+    val c = async { probeCustomModelConnectivity(baseUrl, cleanModel, cleanKey, protocol, modelMetadata, onVerified = onVerified) }
     val b = async(Dispatchers.IO) {
         if (cleanKey.isNotBlank() && !isLocal) probeGatewayBalanceSafely(cleanUrl, cleanKey)
         else SolProviderGateway.BalanceProbeResult(false)
@@ -2233,6 +2252,12 @@ internal suspend fun probeProfileConnectivityAndBalance(
     }
     connRes.first to combined
 }
+
+/** A private relay may deliberately omit a user-supplied alias from its public catalog. */
+internal fun selectableCustomChatModel(model: String, base: String, catalog: List<String>?): Boolean =
+    SolProviderGateway.selectableModel(model, base, catalog) ||
+        (CustomSetup.validBase(base) && CustomSetup.validModel(model.trim()) &&
+            SolProviderGateway.isAllowedDeepSeekModel(model, base))
 
 /** Match ordinary Codex chat. Never infer a second authentication scheme from a model name. */
 internal fun modelProbeWires(
@@ -2263,6 +2288,7 @@ internal suspend fun probeCustomModelConnectivity(
     explicitProtocol: String = SolProviderGateway.PROTO_AUTO,
     modelMetadata: SolProviderGateway.ModelMetadata? = null,
     transport: okhttp3.Call.Factory? = null,
+    onVerified: ((String) -> Unit)? = null,
 ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     if (!SolProviderGateway.isAllowedDeepSeekModel(modelId, baseUrl)) {
         return@withContext false to "模型 ID 无效，未发送测试请求"
@@ -2286,14 +2312,14 @@ internal suspend fun probeCustomModelConnectivity(
     fun buildOpenAiChatPayload(useMaxCompletionTokens: Boolean): String = buildJsonObject {
         put("model", cleanModel)
         if (useMaxCompletionTokens) {
-            put("max_completion_tokens", 16)
+            put("max_completion_tokens", 96)
         } else {
-            put("max_tokens", 4)
+            put("max_tokens", 96)
         }
         putJsonArray("messages") {
             addJsonObject {
                 put("role", "user")
-                put("content", "hi")
+                put("content", "Reply only with 1.")
             }
         }
     }.toString()
@@ -2311,31 +2337,31 @@ internal suspend fun probeCustomModelConnectivity(
                 putJsonArray("contents") {
                     addJsonObject {
                         putJsonArray("parts") {
-                            addJsonObject { put("text", "hi") }
+                            addJsonObject { put("text", "Reply only with 1.") }
                         }
                     }
                 }
                 putJsonObject("generationConfig") {
-                    put("maxOutputTokens", 4)
+                    put("maxOutputTokens", 96)
                 }
             }.toString()
         }
 
         SolProviderGateway.PROTO_ANTHROPIC -> "$base/messages" to buildJsonObject {
             put("model", cleanModel)
-            put("max_tokens", 4)
+            put("max_tokens", 96)
             putJsonArray("messages") {
                 addJsonObject {
                     put("role", "user")
-                    put("content", "hi")
+                    put("content", "Reply only with 1.")
                 }
             }
         }.toString()
 
         SolProviderGateway.PROTO_OPENAI_RESPONSES -> "$base/responses" to buildJsonObject {
             put("model", cleanModel)
-            put("max_output_tokens", 16)
-            put("input", "hi")
+            put("max_output_tokens", 96)
+            put("input", "Reply only with 1.")
         }.toString()
 
         else -> "$base/chat/completions" to buildOpenAiChatPayload(preferMaxCompletionTokens)
@@ -2386,6 +2412,8 @@ internal suspend fun probeCustomModelConnectivity(
 
         var statusCode = 0
         var respBody = ""
+        var complete = false
+        var refusal: ResponsesRelayPolicy.Refusal? = null
         for (wire in candidateWires) {
             val (endpoint, initialPayload) = endpointAndPayload(wire)
             val parsedUrl = endpoint.toHttpUrlOrNull() ?: break
@@ -2395,10 +2423,18 @@ internal suspend fun probeCustomModelConnectivity(
                 ensureActive()
                 val retryTokenLimit = client.newCall(buildRequest(wire, parsedUrl, payload)).execute().use { response ->
                     statusCode = response.code
-                    tryAlternate = wire != candidateWires.last() && ResponsesRelayPolicy.rejectedProbePath(response)
+                    val checked = if (statusCode == 403) ResponsesRelayPolicy.probeOnce(response) else response
+                    tryAlternate = wire != candidateWires.last() && ResponsesRelayPolicy.rejectedProbePath(checked)
                     if (tryAlternate) return@use false
+                    if (statusCode == 403) {
+                        refusal = ResponsesRelayPolicy.refusal(checked)
+                        return@use false
+                    }
                     val body = response.peekBody(32_769L)
                     respBody = body.string()
+                    complete = body.contentLength() <= 32_768L &&
+                        ModelSetupProbe.completedChat(wire, cleanModel, statusCode, respBody)
+                    if (complete && candidateWires.size == 2 && safeKey == rawKey) onVerified?.invoke(wire)
                     val canRetry = ResponsesRelayPolicy.canNegotiate(response) && body.contentLength() <= 32_768L
                     canRetry && statusCode == 400 && wire == SolProviderGateway.PROTO_OPENAI &&
                         payload == initialPayload && (respBody.contains("max_tokens", true) ||
@@ -2414,8 +2450,20 @@ internal suspend fun probeCustomModelConnectivity(
         val detail = extractSanitizedUpstreamError(respBody, rawKey)
         val detailSuffix = if (detail.isNotBlank()) "：$detail" else ""
         when {
+            statusCode in 200..299 && !complete -> false to "接口已连接，但没有收到完整的模型回复。请检查当前模型和服务。"
             statusCode in 200..299 -> true to "✓ 连接成功 · ${ms} ms（$cleanModel）"
-            statusCode == 401 || statusCode == 403 -> false to "鉴权未通过 (HTTP $statusCode)${detailSuffix.ifBlank { "：请检查密钥或令牌" }}"
+            statusCode == 401 -> false to "身份验证失败（HTTP 401），请检查密钥或令牌。"
+            statusCode == 403 -> false to when (refusal) {
+                ResponsesRelayPolicy.Refusal.AUTH -> "身份验证失败（HTTP 403），请核对密钥。"
+                ResponsesRelayPolicy.Refusal.QUOTA -> "可用额度不足（HTTP 403），请检查服务余额。"
+                ResponsesRelayPolicy.Refusal.LIMIT -> "服务限流（HTTP 403），请稍后重试。"
+                ResponsesRelayPolicy.Refusal.MODEL -> "服务未开放当前模型（HTTP 403），请检查模型权限。"
+                ResponsesRelayPolicy.Refusal.SIZE -> "输入过长（HTTP 403），请检查模型限制。"
+                ResponsesRelayPolicy.Refusal.REGION -> "当前地区不可用（HTTP 403）。"
+                ResponsesRelayPolicy.Refusal.POLICY -> "服务策略拒绝了本次请求（HTTP 403）。"
+                ResponsesRelayPolicy.Refusal.CHANNEL -> "当前模型暂无可用通道（HTTP 403）。"
+                null -> "服务商拒绝了请求（HTTP 403），未说明具体访问限制。"
+            }
             statusCode == 404 -> false to "接口或模型不存在 (HTTP 404)${detailSuffix.ifBlank { "：请检查接口地址与模型 ID" }}"
             statusCode == 429 -> false to "已连通但触发限流或余额不足 (HTTP 429 · ${ms} ms)$detailSuffix"
             else -> false to "服务返回异常状态 (HTTP $statusCode · ${ms} ms)$detailSuffix"

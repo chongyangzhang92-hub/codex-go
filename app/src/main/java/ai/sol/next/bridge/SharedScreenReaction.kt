@@ -27,5 +27,5 @@ internal object SharedScreenReaction {
     }
 
     fun supportsImages(selected: SelectedBuilderRoute): Boolean = supported(selected) &&
-        Models.isKnownVisionModel(selected.routeSnapshot.model, selected.routeSnapshot.baseUrl)
+        Models.isKnownVisionModel(ManagedChatRoute.capabilityModel(selected), selected.routeSnapshot.baseUrl)
 }

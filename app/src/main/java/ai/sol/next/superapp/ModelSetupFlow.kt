@@ -11,8 +11,12 @@ import kotlinx.coroutines.ensureActive
  * Only a model which actually returned a usable response is eligible to become active. */
 internal object ModelSetupFlow {
     enum class Stage { CATALOG, CHAT, VERIFY, SAVE }
-    enum class Issue { CREDENTIAL, QUOTA, NETWORK, CATALOG, NO_MATCH, CHAT, CHANGED, STORE }
-    data class Outcome(val issue: Issue? = null, val model: String = "", val count: Int = 0)
+    enum class Issue { CREDENTIAL, ACCESS, QUOTA, NETWORK, CATALOG, NO_MATCH, CHAT, CHANGED, STORE }
+    data class Outcome(
+        val issue: Issue? = null, val model: String = "", val count: Int = 0,
+        /** Only the method which returned the completed answer for [model]. */
+        val verifiedProtocol: String? = null,
+    )
 
     /** Official credentials stay on the provider's own origin, even in the custom form. */
     fun officialProvider(address: String, key: String): Provider? {
@@ -69,11 +73,13 @@ internal object ModelSetupFlow {
         if (!current()) return Outcome(Issue.CHANGED)
         return when (reply.failure) {
             ModelSetupProbe.Failure.AUTH -> Outcome(Issue.CREDENTIAL)
+            ModelSetupProbe.Failure.ACCESS -> Outcome(Issue.ACCESS)
             ModelSetupProbe.Failure.QUOTA -> Outcome(Issue.QUOTA)
             ModelSetupProbe.Failure.NETWORK -> Outcome(Issue.NETWORK)
             ModelSetupProbe.Failure.MODEL -> Outcome(Issue.NO_MATCH)
             ModelSetupProbe.Failure.INVALID -> Outcome(Issue.CHAT)
-            null -> if (reply.model == model) Outcome(model = model, count = 1) else Outcome(Issue.CHAT)
+            null -> if (reply.model == model) Outcome(model = model, count = 1, verifiedProtocol = reply.protocol)
+                else Outcome(Issue.CHAT)
         }
     }
 
@@ -108,12 +114,13 @@ internal object ModelSetupFlow {
         // Private gateways often disable /models but include an explicit model in the
         // copied profile. Only test that supplied ID, never guess one across hosts.
         val result = if (custom != null && custom.model.isNotBlank() && !discovered.ok &&
-            (discovered.catalogReceived || listOf("HTTP 404", "HTTP 405", "HTTP 501").any { it in discovered.message }))
+            (discovered.catalogReceived || listOf("HTTP 403", "HTTP 404", "HTTP 405", "HTTP 501").any { it in discovered.message }))
             Gateway.ModelsFetchResult(true, listOf(custom.model)) else discovered
         currentCoroutineContext().ensureActive()
         if (!current()) return Outcome(Issue.CHANGED)
         if (!result.ok) return Outcome(when {
-            "401" in result.message || "403" in result.message -> Issue.CREDENTIAL
+            "401" in result.message -> Issue.CREDENTIAL
+            "403" in result.message -> Issue.ACCESS
             "429" in result.message -> Issue.QUOTA
             result.catalogReceived -> Issue.NO_MATCH
             else -> Issue.CATALOG
@@ -137,12 +144,14 @@ internal object ModelSetupFlow {
             val origin = custom?.baseUrl ?: checkNotNull(provider).baseUrl
             val requested = custom?.protocol ?: checkNotNull(provider).protocol
             val hint = when (verified.protocol) {
-                Gateway.PROTO_ANTHROPIC, Gateway.PROTO_GEMINI -> verified.protocol
+                Gateway.PROTO_ANTHROPIC, Gateway.PROTO_GEMINI ->
+                    if (facts[model]?.advertisedProtocol == verified.protocol && requested in Gateway.automaticModes)
+                        requested else verified.protocol
                 // A verified fallback on an exact model should be the next first attempt.
                 // Keep auto negotiation enabled and leave multi-model recommendations alone.
                 Gateway.PROTO_OPENAI, Gateway.PROTO_OPENAI_RESPONSES -> {
                     if (exactModel == null || custom == null ||
-                        Gateway.resolveCodexWireProtocol(origin, requested, model) == verified.protocol) requested
+                        Gateway.resolveCodexWireProtocol(origin, requested, model, facts[model]) == verified.protocol) requested
                     else if (verified.protocol == Gateway.PROTO_OPENAI) Gateway.PROTO_AUTO_CHAT
                     else Gateway.PROTO_AUTO_RESPONSES
                 }
@@ -150,7 +159,10 @@ internal object ModelSetupFlow {
             }
             val protocol = Gateway.automaticProtocol(origin, hint, model)
             stage(Stage.SAVE)
-            return if (save(model, result, protocol)) Outcome(model = model, count = result.models.size)
+            // The first call always contacts ranked.first(), even if its text recommends a different model.
+            // Only carry its actual method forward when committing that same tested route.
+            return if (save(model, result, protocol)) Outcome(model = model, count = result.models.size,
+                verifiedProtocol = verified.protocol.takeIf { custom != null })
                 else Outcome(Issue.STORE)
         }
         stage(Stage.CHAT)
@@ -167,6 +179,7 @@ internal object ModelSetupFlow {
         }
         if (first.model !in ranked || first.failure != null) return Outcome(when (first.failure) {
             ModelSetupProbe.Failure.AUTH -> Issue.CREDENTIAL
+            ModelSetupProbe.Failure.ACCESS -> Issue.ACCESS
             ModelSetupProbe.Failure.QUOTA -> Issue.QUOTA
             ModelSetupProbe.Failure.NETWORK -> Issue.NETWORK
             else -> Issue.CHAT

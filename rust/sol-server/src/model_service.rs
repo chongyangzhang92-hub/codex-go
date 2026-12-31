@@ -26,10 +26,14 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+#[path = "managed_catalog.rs"]
+mod catalog;
 #[path = "dot.rs"]
 mod dot;
 #[path = "external_keys.rs"]
 mod external_keys;
+#[path = "managed_media.rs"]
+mod media;
 type ApiError = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiError>;
 const ALIAS: &str = "go-assistant";
@@ -173,6 +177,8 @@ impl CreditState {
     }
 }
 pub(super) struct Service {
+    catalog: catalog::Catalog,
+    media: media::Directory,
     origin: String,
     manual: Option<Manual>,
     credit_state_dir: Option<PathBuf>,
@@ -244,6 +250,12 @@ impl Service {
             return None;
         }
         let mut service = Self::build(PRIVATE.into(), promo, seed, since, group)?;
+        if let Some(path) = env::var_os("SOL_MODELS_CATALOG_FILE") {
+            service.catalog = catalog::Catalog::load(path.into())?;
+        }
+        if let Some(path) = env::var_os("SOL_MODELS_MEDIA_FILE") {
+            service.media = media::Directory::load(path.into())?;
+        }
         service.dot = config_secret("SOL_DOT_WORKER_FILE").map(dot::Broker::new);
         service.credit_state_dir = env::var_os("SOL_SUB2_CREDIT_STATE_DIR").map(PathBuf::from);
         service.preview_uids = preview_uids(env::var_os("SOL_MODELS_PREVIEW_UIDS"));
@@ -274,6 +286,8 @@ impl Service {
             .ok()?;
         Some(Self {
             origin,
+            catalog: catalog::Catalog::default(),
+            media: media::Directory::default(),
             manual: None,
             credit_state_dir: None,
             preview_uids: None,
@@ -484,6 +498,8 @@ impl Service {
         if id.bound.is_none() {
             let mut out =
                 json!({"enabled":true,"model":ALIAS,"linked":false,"payment_enabled":false});
+            self.catalog.advertise(&mut out);
+            self.media.advertise(&mut out);
             CreditState::Unknown.annotate(&mut out, &Value::Null);
             return Ok(Json(out));
         }
@@ -503,6 +519,8 @@ impl Service {
         let info = info?;
         let balance = info["balance"].as_number().ok_or_else(internal)?;
         let mut out = json!({"enabled":true,"model":ALIAS,"linked":true,"payment_enabled":payment,"manual_topup":self.manual.is_some(),"sub2_user_id":id.bound});
+        self.catalog.advertise(&mut out);
+        self.media.advertise(&mut out);
         credit.annotate(&mut out, &info["balance"]);
         if credit == CreditState::Paid {
             out["balance_usd"] = Value::String(balance.to_string());
@@ -555,6 +573,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/ticket", post(ticket))
         .route("/v1/chat/completions", post(chat))
         .layer(DefaultBodyLimit::max(proxy::MAX_BODY_BYTES))
+        .merge(media::routes())
         .route(
             "/dot",
             post(dot::app).layer(DefaultBodyLimit::max(128 * 1024)),
@@ -742,22 +761,38 @@ async fn chat(
         .ok_or_else(auth_error)?;
     let (id, _) = resolve(&s, &token, false).await?;
     throttle(&s, &id.uid, "model_run", 12., 2.)?;
-    let request = proxy::prepare(body, ALIAS, cfg.limit).map_err(|e| error(e.status, e.code))?;
+    let (alias, backend) = cfg
+        .catalog
+        .resolve(body["model"].as_str().ok_or_else(invalid)?)
+        .ok_or_else(invalid)?;
+    let request = if alias == ALIAS {
+        proxy::prepare(body, alias, cfg.limit)
+    } else {
+        proxy::prepare_catalog(body, alias, cfg.limit)
+    }
+    .map_err(|e| error(e.status, e.code))?;
     let key = cfg.key(&id);
-    inference(request, &key).await
+    inference_with_model(request, &key, backend).await
 }
 async fn inference(request: proxy::Prepared, key: &str) -> ApiResult<Response> {
+    inference_with_model(request, key, INTERNAL_MODEL).await
+}
+async fn inference_with_model(
+    request: proxy::Prepared,
+    key: &str,
+    backend: &str,
+) -> ApiResult<Response> {
     // The same native user key is used for usage and inference. No fallback
     // to shared credentials, conversion to money or second debit at this layer.
     if request.is_stream() {
-        let live = proxy::stream(request, proxy::SUB2_LOOPBACK, INTERNAL_MODEL, key)
+        let live = proxy::stream(request, proxy::SUB2_LOOPBACK, backend, key)
             .await
             .map_err(|e| error(e.status, e.code))?;
         // Sub2 owns usage recording even when the caller has disconnected.
         drop(live.settlement);
         Ok(live.reply)
     } else {
-        let answer = proxy::complete(request, proxy::SUB2_LOOPBACK, INTERNAL_MODEL, key)
+        let answer = proxy::complete(request, proxy::SUB2_LOOPBACK, backend, key)
             .await
             .map_err(|e| error(e.status, e.code))?;
         Ok(answer.reply)

@@ -7,6 +7,7 @@ import ai.sol.next.canvas.MobileRealtimeWire.Event
 import ai.sol.next.os.SolVoiceBars
 import ai.sol.next.os.SolVoiceSpectrum
 import ai.sol.next.superapp.SolCcSwitchStore.ProviderProfile
+import ai.sol.next.superapp.transcribeAudio
 import ai.sol.next.voice.SolAsrResult
 import ai.sol.next.voice.SolFreeCloudVoice
 import ai.sol.next.voice.SolSenseVoiceModelManager
@@ -267,6 +268,7 @@ internal class MobileLiveTalk(
         when {
             localOnly && localSenseVoice -> scope.launch { record(null, null, useSenseVoice = true) }
             localOnly -> phoneTurn()
+            policy.transcription != null -> scope.launch { record(null, null) }
             inputProfile!=null && MobileRealtimeWire.supports(inputProfile) -> {
                 onInfo("正在连接实时语音…")
                 val socket=MobileRealtimeWire(transcriptionOnly = chatPath != null) { e ->
@@ -455,7 +457,19 @@ internal class MobileLiveTalk(
                         clips.audio.close()
                     }
                 }
-                if (route!=null) launch {
+                val managed = policy.transcription
+                if (managed != null) launch {
+                    // A paid clip is never replayed by the free relay or the transient-retry policy.
+                    for (clip in clips.audio) {
+                        if (!usable() || !policy.permitsCloud() || !managed.isCurrent(app)) return@launch finish("")
+                        timeout.activity(now())
+                        val text = withTimeoutOrNull(18_000L) { managed.transcribeAudio(app, clip) }
+                            ?: return@launch finish("语音识别超时，未自动重发")
+                        if (!usable() || !managed.isCurrent(app)) return@launch finish("")
+                        deliverClip(text)
+                        if (text.isBlank()) clips.missed()
+                    }
+                } else if (route!=null) launch {
                     for (clip in clips.audio) {
                         if (!usable() || !policy.permitsCloud()) return@launch finish("")
                         timeout.activity(now())

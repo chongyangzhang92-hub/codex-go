@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.9-build.1127",
+  "tag": "v0.3.9-build.1128",
   "versionName": "0.3.9",
-  "versionCode": 1127,
-  "version_code": 1127,
-  "publishedAt": "2026-12-31T13:04:02Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1127",
+  "versionCode": 1128,
+  "version_code": 1128,
+  "publishedAt": "2026-12-31T14:42:55Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1128",
   "mirrors": [],
-  "tag_name": "v0.3.9-build.1127",
-  "name": "codex go 0.3.9 · Build 1127",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1127",
-  "published_at": "2026-12-31T13:04:02Z",
+  "tag_name": "v0.3.9-build.1128",
+  "name": "codex go 0.3.9 · Build 1128",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1128",
+  "published_at": "2026-12-31T14:42:55Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.9-build.1127-arm64.apk",
-      "size": 599149328,
-      "digest": "sha256:0197baf3679f60656c6ba784333b4af3464402c9cee0e568c503c5c3d7437c6a",
-      "sha256": "0197baf3679f60656c6ba784333b4af3464402c9cee0e568c503c5c3d7437c6a",
-      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1127-arm64.apk",
+      "name": "Sol-Next-v0.3.9-build.1128-arm64.apk",
+      "size": 599272208,
+      "digest": "sha256:988afdc5d18c122b3e729b36703d157352c4d4bf2ec42083935370ff4a4c1187",
+      "sha256": "988afdc5d18c122b3e729b36703d157352c4d4bf2ec42083935370ff4a4c1187",
+      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1128-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1127-arm64.apk",
-  "arm64SizeBytes": 599149328,
-  "arm64Sha256": "0197baf3679f60656c6ba784333b4af3464402c9cee0e568c503c5c3d7437c6a",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1127/Sol-Next-v0.3.9-build.1127-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1128-arm64.apk",
+  "arm64SizeBytes": 599272208,
+  "arm64Sha256": "988afdc5d18c122b3e729b36703d157352c4d4bf2ec42083935370ff4a4c1187",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1128/Sol-Next-v0.3.9-build.1128-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1127.sidx",
-      "size": 1702048,
-      "sha256": "4c0178cb5264e00cc680fbdd09a0ce56cd031b38db06f97afa315aea97007a97"
+      "name": "arm64-1128.sidx",
+      "size": 1704228,
+      "sha256": "ccc167e3e438374e74341d4780edf313bdedc29d59b867608bc74a2dad87aff7"
     },
     "from": [
       {
-        "versionCode": 1126,
-        "baseSha256": "a715ca3ef8de2dcefab2b73fa821f1d526a449f781900c487184c4d9db3b894a",
-        "name": "arm64-1126-1127.snd.gz",
-        "size": 39831853,
-        "sha256": "014f3f1e53912d94ef1205f8231f0a4974cc194b8e0061ded8ec06586364541b"
+        "versionCode": 1127,
+        "baseSha256": "0197baf3679f60656c6ba784333b4af3464402c9cee0e568c503c5c3d7437c6a",
+        "name": "arm64-1127-1128.snd.gz",
+        "size": 103983541,
+        "sha256": "3020c43f122e6b870d7c83a1db6d9228b9c4d80f91a684c31ee52b84ef6e6abf"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】AI 模型配置助手支持直接填写自定义模型。\n【优化】自动匹配可用的连接方式，减少重复尝试。\n【修复】修复部分模型切换后无法跟随共享画面变化的问题。\n\n[Added] You can now enter a custom model directly in the AI model setup assistant.\n[Improved] The assistant remembers which connection worked to reduce repeated attempts.\n[Fixed] Fixed an issue where some models stopped following shared screen changes after a switch.",
-  "body": "## codex go 0.3.9 · Build 1127\n\n【新增】AI 模型配置助手支持直接填写自定义模型。\n\n【优化】自动匹配可用的连接方式，减少重复尝试。\n\n【修复】修复部分模型切换后无法跟随共享画面变化的问题。\n\n[Added] You can now enter a custom model directly in the AI model setup assistant.\n\n[Improved] The assistant remembers which connection worked to reduce repeated attempts.\n\n[Fixed] Fixed an issue where some models stopped following shared screen changes after a switch.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1127` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1127-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1127-arm64.apk) · 599,149,328 bytes (571.4 MiB)\n- SHA-256 `0197baf3679f60656c6ba784333b4af3464402c9cee0e568c503c5c3d7437c6a`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1127.zip)\n"
+  "notes": "【新增】内置模型服务新增对话、生图和视频模型，可在模型设置中查看价格。\n【优化】自动选择适合当前模型的连接方式，减少重复配置。\n【修复】修复部分模型连接失败、回复中断和测试结果不准确的问题。\n\n[Added] Explore built-in chat, image and video models and see prices in Model Settings.\n[Improved] Codex Go picks a connection for each model so you spend less time on setup.\n[Fixed] Fixed connection failures, interrupted replies and inaccurate test results for some models.",
+  "body": "## codex go 0.3.9 · Build 1128\n\n【新增】内置模型服务新增对话、生图和视频模型，可在模型设置中查看价格。\n\n【优化】自动选择适合当前模型的连接方式，减少重复配置。\n\n【修复】修复部分模型连接失败、回复中断和测试结果不准确的问题。\n\n[Added] Explore built-in chat, image and video models and see prices in Model Settings.\n\n[Improved] Codex Go picks a connection for each model so you spend less time on setup.\n\n[Fixed] Fixed connection failures, interrupted replies and inaccurate test results for some models.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1128` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1128-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1128-arm64.apk) · 599,272,208 bytes (571.5 MiB)\n- SHA-256 `988afdc5d18c122b3e729b36703d157352c4d4bf2ec42083935370ff4a4c1187`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1128.zip)\n"
 }

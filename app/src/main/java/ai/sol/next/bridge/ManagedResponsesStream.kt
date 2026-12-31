@@ -338,6 +338,7 @@ internal object ManagedResponsesStream {
         private val calls = mutableListOf<Call>()
         private var upstreamId: String? = null
         private var upstreamModel: String? = null
+        private val managedModel = if (managed) ManagedChatRoute.wireModel(model) else null
         private val studio = !managed && replay?.googleStudio == true
         private var finish: String? = null
         private var failureCode = "stream_interrupted"
@@ -422,7 +423,7 @@ internal object ManagedResponsesStream {
             val modelValue = providerModel.string
             val idValue = providerId.string
             if (managed) {
-                if (modelValue != null && (modelValue != Service.MODEL ||
+                if (modelValue != null && (modelValue != managedModel ||
                         (upstreamModel != null && upstreamModel != modelValue))) return false
                 if (idValue != null && (idValue.isBlank() || idValue.length > 160 ||
                         (upstreamId != null && upstreamId != idValue))) return false
@@ -720,7 +721,7 @@ internal object ManagedResponsesStream {
             // Keep provider aliases local and reject a splice between different streams.
             event.string("model")?.let { value ->
                 if (managed) {
-                    check(value == Service.MODEL)
+                    check(value == managedModel)
                     check(value.isNotBlank() && (upstreamModel == null || upstreamModel == value))
                     upstreamModel = value
                 } else if (value.isNotBlank()) {
@@ -954,6 +955,9 @@ internal object ManagedResponsesStream {
             if (managed && tokens == null) {
                 interrupted(ManagedFailureStage.MISSING_USAGE)
             }
+            // Legacy streams can omit the model. A newly selected alias must be confirmed
+            // before publishing any tool calls, even when the usage frame omits its model.
+            if (managed && managedModel != Service.MODEL) check(upstreamModel == managedModel)
             val tools = checkedTools {
                 val batch = validatedTools()
                 if (request != null) ChatToolConstraints.validate(request, batch)

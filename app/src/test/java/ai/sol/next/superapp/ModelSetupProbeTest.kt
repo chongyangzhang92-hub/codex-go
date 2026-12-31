@@ -101,7 +101,7 @@ class ModelSetupProbeTest {
             text("2").replace("\"text\":\"2\"", "\"thought\":true,\"text\":\"2\""), text("x".repeat(33_000)))) {
             assertNull(simulate(invalid).model)
         }
-        for ((status, error) in listOf(401 to Failure.AUTH, 403 to Failure.AUTH, 402 to Failure.QUOTA,
+        for ((status, error) in listOf(401 to Failure.AUTH, 403 to Failure.ACCESS, 402 to Failure.QUOTA,
             429 to Failure.QUOTA, 503 to Failure.NETWORK, 0 to Failure.NETWORK, 404 to Failure.MODEL, 302 to Failure.INVALID)) {
             assertEquals(error, simulate("echo $key", status).failure)
         }
@@ -253,7 +253,12 @@ data: {"type":"response.completed","response":{"status":"completed"}}
             assertEquals(ModelSetupProbe.Result("second", protocol = expected), result)
             for (refusal in listOf(wrongPath, proof.replace("false", "true"), proof.replace("submitted", "accepted"),
                 proof.replace("unsupported_protocol", "invalid_api_key"), proof.replace("unsupported_protocol", "insufficient_quota"))) {
-                assertEquals(Failure.AUTH, custom(listOf(403 to refusal), mode).failure)
+                val expectedFailure = when {
+                    "invalid_api_key" in refusal -> Failure.AUTH
+                    "insufficient_quota" in refusal -> Failure.QUOTA
+                    else -> Failure.ACCESS
+                }
+                assertEquals(expectedFailure, custom(listOf(403 to refusal), mode).failure)
             }
             assertNull(custom(listOf(403 to proof, 403 to wrongPath), mode).model)
         }

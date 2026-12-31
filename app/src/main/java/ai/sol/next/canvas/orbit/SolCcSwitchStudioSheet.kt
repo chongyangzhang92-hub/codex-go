@@ -264,7 +264,7 @@ private fun SolCcSwitchStudioSheetLoaded(
     val subscription = codexSubscriptionSelected(app)
     val selectedService = managedChoice?.takeIf { !subscription && it.isCurrent(app) }
     val externalChat = subscription || selectedService != null
-    val serviceName = ai.sol.next.auth.SolModelServiceProtocol.DISPLAY_MODEL
+    val serviceName = selectedService?.displayName.orEmpty()
     val publicView = remember(ccState) { ccStore.toPublicView() }
     val singleAuto = remember(ccState) { SolCcSwitchStore.singleAutoUniversalProfile(ccState) }
     val configuredCount = remember(ccState) { usableProfileCount(ccState) }
@@ -599,7 +599,6 @@ private fun SolCcSwitchStudioSheetLoaded(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (mobile) {
                                 serviceCard?.invoke()
-                                SolCommunityCard(app, palette)
                                 // Always offer a way out, even when the status service is offline.
                                 if (selectedService != null) {
                                     androidx.compose.material3.OutlinedButton(
@@ -609,6 +608,7 @@ private fun SolCcSwitchStudioSheetLoaded(
                                         Text(solTr("切回自有模型", "Switch back to my own model"))
                                     }
                                 }
+                                SolCommunityCard(app, palette)
                             }
                             if (ccStorageFailed) {
                                 Surface(
@@ -4482,7 +4482,7 @@ private fun CcSwitchProfileEditorOverlay(
                             saveErrorMsg = message("请检查模型 ID，不能包含换行或只有前缀。", "Check model IDs for line breaks or a missing name.")
                             return@Surface
                         }
-                        if (catalogLoaded && modelId.isNotEmpty() && !SolProviderGateway.selectableModel(modelId, cleanUrl, fetchedModels)) {
+                        if (catalogLoaded && modelId.isNotEmpty() && !selectableCustomChatModel(modelId, cleanUrl, fetchedModels)) {
                             saveErrorMsg = message("请从最新目录中选择可用模型，或重新获取模型。", "Choose a model from the current list or reload it.")
                             return@Surface
                         }

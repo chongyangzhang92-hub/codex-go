@@ -633,7 +633,7 @@ class SolEmbeddedAgentRuntime(
                         )
                         SolWebModelCatalog.ModelSpec(
                             slug = item.catalogSlug,
-                            upstreamModel = itemRoute.model,
+                            upstreamModel = ManagedChatRoute.capabilityModel(item.selected),
                             displayName = item.displayName,
                             effort = item.selected.effort,
                             nativeResponses = itemWire == SolProviderGateway.PROTO_OPENAI_RESPONSES,
@@ -1260,14 +1260,14 @@ class SolEmbeddedAgentRuntime(
         val knownRoute = activeChoice != null || requestedModel == route.model || official ||
             (requestedModel == null && turn.configuredRoutes.size <= 1)
         val allowFrames = pinnedCall == null && owner != null && knownRoute &&
-            ChatAttachments.supportsToolImages(if (official) requestedModel ?: route.model else route.model,
+            ChatAttachments.supportsToolImages(if (official) requestedModel ?: route.model else ManagedChatRoute.capabilityModel(activeSelected),
                 activeModelMetadata, official || turn.routeSessions.usesNative(activeChoice?.sessionSlot(), route))
         // The CLI caches tools/list for the whole server, before a thread selects a model.
         // Advertise the union here, then check the actual model again on every tools/call.
         val listing = rpc?.stringField("method") == "tools/list"
         val listVision = listing && turn.configuredRoutes.values.any { choice ->
             val candidate = choice.selected.routeSnapshot
-            ChatAttachments.supportsToolImages(candidate.model, choice.modelMetadata,
+            ChatAttachments.supportsToolImages(ManagedChatRoute.capabilityModel(choice.selected), choice.modelMetadata,
                 SolProviderGateway.resolveCodexWireProtocol(candidate.baseUrl, candidate.protocol, candidate.model, choice.modelMetadata) ==
                     SolProviderGateway.PROTO_OPENAI_RESPONSES)
         }
@@ -2117,8 +2117,9 @@ class SolEmbeddedAgentRuntime(
 
         // Account billing is an explicit route. Never replay a managed request on a BYOK route.
         if (ManagedChatRoute.isManaged(selected)) {
-            val consent = turn.managed ?: app.activeManagedModel()
-            if (consent == null || app.activeManagedModel() !== consent || !ownsAccount()) {
+            val consent = turn.managed
+            if (consent == null || !ManagedChatRoute.matches(selected, consent) ||
+                app.activeManagedModel() !== consent || !ownsAccount()) {
                 writeSimpleResponse(out, 409, "Conflict", "application/json",
                     """{"error":{"message":"模型授权已变化，请重新选择","type":"model_changed"}}""".toByteArray())
                 return
@@ -2140,13 +2141,14 @@ class SolEmbeddedAgentRuntime(
                             coroutineContext.ensureActive()
                             // Refresh on every tool continuation. Never cache a share in the CLI history.
                             val request = liveRequest()
-                            var payload = quick?.managedPayload(route.model) ?: ManagedChatRoute.payload(request, selected.effort)
+                            var payload = quick?.managedPayload(consent.cliModel)
+                                ?: ManagedChatRoute.payload(request, selected.effort, consent.cliModel)
                             if (event != null && (!liveGrantCurrent() || request === parsedReq))
                                 throw RejectedChatRequest("实时观察已停止。")
                             if (request !== parsedReq && !liveGrantCurrent()) {
                                 if (event != null) throw RejectedChatRequest("实时观察已停止。")
                                 reactionGrant = null
-                                payload = ManagedChatRoute.payload(parsedReq, selected.effort)
+                                payload = ManagedChatRoute.payload(parsedReq, selected.effort, consent.cliModel)
                             }
                             if (ai.sol.next.BuildConfig.DEBUG && reactionGrant != null) {
                                 val user = payload.getValue("messages").jsonArray.lastOrNull(ChatAttachments::isUserTurn)
@@ -2170,7 +2172,7 @@ class SolEmbeddedAgentRuntime(
                                         app.activeManagedModel() !== consent || (event != null && !liveGrantCurrent()))
                                         throw ai.sol.next.auth.ManagedContextChanged()
                                     val wire = if (quick != null) request else parsedReq
-                                    ManagedResponsesStream.forward(source, out, route.model, wire, delivery)
+                                    ManagedResponsesStream.forward(source, out, consent.cliModel, wire, delivery)
                                     if (event != null && ai.sol.next.BuildConfig.DEBUG) android.util.Log.d(
                                         "SolLiveReactions", "push returned seq=${event.second.change.seq} at_ms=" +
                                             android.os.SystemClock.uptimeMillis())
@@ -2306,7 +2308,7 @@ class SolEmbeddedAgentRuntime(
                     }
                     // A refusal can be inspected by profile selection, wire negotiation and diagnosis.
                     // Reuse a single bounded read, including when the first read times out.
-                    val checked = if (response.code == 403 && MobileModelRecovery.hasRefusalEnvelope(response))
+                    val checked = if (response.code == 403)
                         ResponsesRelayPolicy.probeOnce(response) else response
                     CcSwitchChatFailover.checkRejection(checked, !accepted && index < backups.size && currentRoute())
                 }
@@ -2317,6 +2319,9 @@ class SolEmbeddedAgentRuntime(
                     val profileId = backup?.id ?: if (fromStudio) initialState.activeChatProfileId else selected.candidate.profileId
                     verifiedRelays.Selection("${ownerId.length}:$ownerId$profileId", route)
                 } else null
+                fun recordStatus(failure: UpstreamStatus) {
+                    if (currentRoute()) recordMobile(failure.diagnostic, failure.status)
+                }
                 val firstWire = routeSession.firstWire(route, metadata, routeHint)
                 val supportsReasoning = if (backup != null)
                     metadata?.supportsReasoning ?: SolWebModelCatalog.isKnownReasoningModel(route.model)
@@ -2348,8 +2353,10 @@ class SolEmbeddedAgentRuntime(
                 } else null
                 // Only an explicitly shared thread is eligible for the native computer loop.
                 if (strict && (nativeComputerCall == null || sharedSession !== requiredGrant ||
-                        !routeSession.canUseNativeComputer(route, firstWire) || SolProviderGateway.isDeepSeekFamilyTarget(route.model, route.baseUrl)))
-                    throw RejectedChatRequest("当前模型或接口不支持原生 computer_call，未降级。")
+                        !routeSession.canUseNativeComputer(route, firstWire) || SolProviderGateway.isDeepSeekFamilyTarget(route.model, route.baseUrl))) {
+                    writeInferenceFailure(out, RejectedChatRequest("当前模型或接口不支持原生 computer_call，未降级。"))
+                    return
+                }
                 var chatTrial: ((Boolean) -> Unit)? = null
                 if (event == null && routeSession.forward(
                         parsedReq, route, out, supportsReasoning, metadata,
@@ -2359,10 +2366,14 @@ class SolEmbeddedAgentRuntime(
                         turnId = codexTurnId,
                         routeHint = routeHint,
                         onChatTrial = { chatTrial = it },
+                        onHttpFailure = ::recordStatus,
                         send = send,
                     )) return
 
-                if (strict) throw RejectedChatRequest("原生接口不可用，未切换为聊天工具。")
+                if (strict || (firstWire != routeSession.wire && !ResponsesRelayPolicy.canTranslateState(parsedReq))) {
+                    writeInferenceFailure(out, RejectedChatRequest("本次请求依赖原生 Responses 状态或工具，当前接口无法继续，未转换或重发。"))
+                    return
+                }
                 // Only the selected adapter or a rejected Responses endpoint can reach this point.
                 val delivery = ManagedResponsesStream.Delivery {
                     inference?.job?.isCancelled != true &&
@@ -2375,7 +2386,7 @@ class SolEmbeddedAgentRuntime(
                 )
                 val ssePayload = try {
                     val effectiveWire = if (event != null && !replay.googleStudio) SolProviderGateway.PROTO_OPENAI
-                        else routeSession.effectiveFallbackWire(route)
+                        else routeSession.effectiveFallbackWire(route, firstWire, routeHint?.preferred)
                     when (effectiveWire) {
                         SolProviderGateway.PROTO_ANTHROPIC -> {
                             callAnthropicAndBuildResponsesSse(
@@ -2414,7 +2425,8 @@ class SolEmbeddedAgentRuntime(
                                                 parsedReq, route, out, supportsReasoning, metadata,
                                                 nativeComputerCall = nativeComputerCall,
                                                 shareCurrent = { currentRoute() && app.computerUseShare.state.value === sharedSession },
-                                                routeHint = routeHint, afterChatRejection = true, send = send,
+                                                routeHint = routeHint, afterChatRejection = true,
+                                                onHttpFailure = ::recordStatus, send = send,
                                             )) return
                                         throw chatFailure
                                     }
@@ -2447,11 +2459,7 @@ class SolEmbeddedAgentRuntime(
                     if (currentRoute() && failure !is kotlinx.coroutines.CancellationException) {
                         when (failure) {
                             is java.net.SocketTimeoutException -> recordMobile("chat_timeout")
-                            is UpstreamStatus -> recordMobile(failure.refusal?.diagnostic ?: when (failure.status) {
-                                403 -> "chat_refused"
-                                408, 504, 524 -> "chat_timeout"
-                                else -> "chat_http"
-                            }, failure.status)
+                            is UpstreamStatus -> recordMobile(failure.diagnostic, failure.status)
                             else -> recordMobile(if (accepted) "chat_interrupted" else "chat_error")
                         }
                     }
@@ -2791,7 +2799,11 @@ class SolEmbeddedAgentRuntime(
             if (route == initial) geminiThinkingUnsupportedAt = nanoTime()
         }
 
-        fun effectiveFallbackWire(route: SolMeshClient.PrimaryRouteSnapshot): String {
+        fun effectiveFallbackWire(
+            route: SolMeshClient.PrimaryRouteSnapshot, first: String = wire, verified: String? = null,
+        ): String {
+            if (first == SolProviderGateway.PROTO_ANTHROPIC || first == SolProviderGateway.PROTO_GEMINI ||
+                verified == SolProviderGateway.PROTO_OPENAI) return first
             val cached = detectedFallbackWire
             val cachedAt = detectedFallbackAt
             if (cached != null && cachedAt != null && route == initial &&
@@ -2857,6 +2869,7 @@ class SolEmbeddedAgentRuntime(
             onChatTrial: ((Boolean) -> Unit) -> Unit = {},
             afterChatRejection: Boolean = false,
             routeHint: VerifiedRelayRoutes.Selection? = null,
+            onHttpFailure: (UpstreamStatus) -> Unit = {},
             send: (Request) -> okhttp3.Response,
         ): Boolean {
             val hint = routeHint?.takeIf { canLearn(route) && it.matches(route) }
@@ -2902,6 +2915,7 @@ class SolEmbeddedAgentRuntime(
                 out = out,
                 levels = levels,
                 allowChatFallback = adaptive,
+                onHttpFailure = onHttpFailure,
                 onNativeSuccess = {
                     if (afterChatRejection) {
                         chatMissingAt = nanoTime()
@@ -2969,6 +2983,16 @@ class SolEmbeddedAgentRuntime(
         val requiresResponses: Boolean = false,
     ) : IOException() {
         constructor(response: okhttp3.Response) : this(response.code, refusal = ResponsesRelayPolicy.refusal(response))
+
+        val diagnostic: String get() = refusal?.diagnostic ?: when (status) {
+            401 -> "chat_auth"
+            402 -> "chat_quota"
+            403 -> "chat_refused"
+            408, 504, 524 -> "chat_timeout"
+            413 -> "chat_size"
+            429 -> "chat_rate_limit"
+            else -> "chat_http"
+        }
     }
 
     private fun callChatCompletionsAndBuildResponsesSse(
@@ -4648,7 +4672,14 @@ class SolEmbeddedAgentRuntime(
                         "本次输入过长（HTTP $code），请缩小附件或分段发送。"
                     failure.refusal == ResponsesRelayPolicy.Refusal.LIMIT || code == 429 ->
                         "模型服务已限流（HTTP $code），请稍后再试。"
-                    code == 403 -> "模型服务拒绝了本次请求（HTTP 403）。请检查模型或中转服务的访问限制。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.REGION ->
+                        "当前地区不可用（HTTP $code）。请查看模型服务的开放地区或切换模型。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.POLICY ->
+                        "模型服务的访问或内容策略拒绝了本次请求（HTTP $code）。请检查服务规则。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.CHANNEL ->
+                        "当前模型暂无可用通道（HTTP $code）。请稍后再试或切换模型。"
+                    code == 403 ->
+                        "上游拒绝了请求（HTTP 403），未说明具体访问限制。请在模型设置里对当前模型点「测试并同步」。"
                     failure.status in 300..399 -> "模型服务要求跳转，请在模型设置中填写最终接口地址。"
                     else -> upstreamFailureMessage(code)
                 }
@@ -4854,6 +4885,7 @@ class SolEmbeddedAgentRuntime(
             strictComputer: Boolean = false,
             onRelayFailure: ((okhttp3.Response) -> Boolean)? = null,
             onNativeSuccess: (() -> Unit)? = null,
+            onHttpFailure: (UpstreamStatus) -> Unit = {},
             execute: (JsonObject) -> okhttp3.Response,
         ): Boolean = forwardNativeResponseInternal(
             out = out,
@@ -4869,6 +4901,7 @@ class SolEmbeddedAgentRuntime(
             strictComputer = strictComputer,
             onRelayFailure = onRelayFailure,
             onNativeSuccess = onNativeSuccess,
+            onHttpFailure = onHttpFailure,
             execute = { payload -> execute(checkNotNull(payload)) },
         )
 
@@ -4886,6 +4919,7 @@ class SolEmbeddedAgentRuntime(
             strictComputer: Boolean = false,
             onRelayFailure: ((okhttp3.Response) -> Boolean)? = null,
             onNativeSuccess: (() -> Unit)? = null,
+            onHttpFailure: (UpstreamStatus) -> Unit = {},
             execute: (JsonObject?) -> okhttp3.Response,
         ): Boolean {
             var committed = false
@@ -4914,15 +4948,15 @@ class SolEmbeddedAgentRuntime(
                                 onRelayFailure?.invoke(response) == true) return false
                             // Don't buffer or forward opaque gateway error pages.
                             if (response.code in 500..599 && response.code != 501 || response.code in 300..399 ||
-                                response.code in setOf(401, 403, 407, 429)) {
+                                response.code in setOf(401, 402, 403, 407, 413, 429)) {
                                 committed = true
-                                writeInferenceFailure(out, UpstreamStatus(response))
+                                writeInferenceFailure(out, UpstreamStatus(response).also(onHttpFailure))
                                 return true
                             }
                             val errorBody = ResponsesRelayPolicy.boundedErrorText(response, allowEmpty = true)
                             if (errorBody == null) {
                                 committed = true
-                                writeInferenceFailure(out, UpstreamStatus(response))
+                                writeInferenceFailure(out, UpstreamStatus(response).also(onHttpFailure))
                                 return true
                             }
                             val bytes = errorBody.toByteArray(Charsets.UTF_8)
@@ -4972,7 +5006,7 @@ class SolEmbeddedAgentRuntime(
                             }
                             if (unsupported || response.code == 501) {
                                 committed = true
-                                writeInferenceFailure(out, UpstreamStatus(response))
+                                writeInferenceFailure(out, UpstreamStatus(response).also(onHttpFailure))
                                 return true
                             }
                             committed = true
@@ -6919,8 +6953,9 @@ class SolEmbeddedAgentRuntime(
             toolImages: Boolean = false,
             modelMetadata: SolProviderGateway.ModelMetadata? = null,
         ): JsonObject {
+            val capabilityModel = if (managed) targetModel.removePrefix("go-") else targetModel
             val attachments = ChatAttachments(
-                managed, ChatAttachments.supportsToolImages(targetModel, modelMetadata, toolImages),
+                managed, ChatAttachments.supportsToolImages(capabilityModel, modelMetadata, toolImages),
             ) { throw RejectedChatRequest(it) }
             val messages = mutableListOf<JsonObject>()
             val instructions = responsesReq["instructions"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -7106,11 +7141,11 @@ class SolEmbeddedAgentRuntime(
                         (responsesReq[field] as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.let { put(field, it) }
                     }
                 }
-                SolWebModelCatalog.chatEffort(responsesReq, targetModel, effort, modelMetadata)
+                SolWebModelCatalog.chatEffort(responsesReq, capabilityModel, effort, modelMetadata)
                     ?.let { put("reasoning_effort", it) }
             }.let { payload ->
                 if (!managed) return@let payload
-                val wire = ManagedChatRoute.bindService(payload)
+                val wire = ManagedChatRoute.bindService(payload, targetModel)
                 val fitted = ManagedContextBudget.fit(wire)
                 if (fitted == null)
                     throw RejectedChatRequest("本轮指令、附件或工具参数过大，精简历史后仍无法发送。请缩小本轮内容，原对话已保留。")

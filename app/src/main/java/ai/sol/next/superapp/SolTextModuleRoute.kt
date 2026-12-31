@@ -39,8 +39,7 @@ internal class SolTextModuleRoute(
         val gateway = SolProviderGateway
         val configured = profile.protocol
         val metadata = gateway.catalogMetadata(url, model, profile.modelMetadata) ?: return configured
-        val wire = metadata.advertisedWire ?: return configured
-        if (wire != gateway.PROTO_OPENAI && wire != gateway.PROTO_OPENAI_RESPONSES) return configured
+        val wire = metadata.advertisedProtocol ?: return configured
         return when (gateway.normalizeProtocol(configured)) {
             gateway.PROTO_AUTO, gateway.PROTO_NEWAPI, gateway.PROTO_SUB2API ->
                 if (gateway.resolveCodexWireProtocol(url, configured, model, metadata) == wire) wire else configured

@@ -82,9 +82,12 @@ class ModelCatalogChoiceTest {
                 val request = chain.request()
                 replies.add(request.url.toString())
                 val first = replies.size == 1
+                val answer = if (request.url.encodedPath.endsWith("/responses"))
+                    """{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"1"}]}]}"""
+                else """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"1"}}]}"""
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("test")
                     .code(if (first) 403 else 200)
-                    .body((if (first) error else "{}").toResponseBody("application/json".toMediaType())).build()
+                    .body((if (first) error else answer).toResponseBody("application/json".toMediaType())).build()
             }.build()
             val result = probeCustomModelConnectivity(base, chat, "fixture-only", mode, transport = stub)
             assertEquals(paths.map { "$base/$it" }, replies)
@@ -94,5 +97,25 @@ class ModelCatalogChoiceTest {
         check(Gateway.PROTO_AUTO, proof.replace("Chat Completions", "Responses"), "responses", "chat/completions")
         check(Gateway.PROTO_AUTO_CHAT, proof.replace("false", "true"), "chat/completions")
         check(Gateway.PROTO_OPENAI, proof, "chat/completions")
+    }
+
+    @Test fun onlyACompleteAnswerOnAnAutomaticRouteCanTeachTheChatProtocol() = runBlocking {
+        val rejected = """{"error":{"code":"unsupported_protocol","message":"Responses API is not supported","submitted":false}}"""
+        val good = """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"hello"}}]}"""
+        for (payload in listOf(good, "{}", """{"error":"denied"}""", "<html>login</html>", good.replace("stop", "length"))) {
+            val verified = mutableListOf<String>()
+            val stub = OkHttpClient.Builder().addInterceptor { chain ->
+                val first = chain.request().url.encodedPath.endsWith("/responses")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("test")
+                    .code(if (first) 403 else 200)
+                    .body((if (first) rejected else payload).toResponseBody("application/json".toMediaType())).build()
+            }.build()
+            val result = probeCustomModelConnectivity(base, chat, "fixture-only", Gateway.PROTO_AUTO, transport = stub,
+                onVerified = { verified.add(it) })
+            assertEquals(payload == good, result.first)
+            assertEquals(if (payload == good) listOf(Gateway.PROTO_OPENAI) else emptyList<String>(), verified)
+        }
+        assertEquals(true, selectableCustomChatModel("team/deepseek-private", base, listOf(chat)))
+        assertEquals(false, selectableCustomChatModel("deepseek-private", "https://api.deepseek.com/v1", listOf(chat)))
     }
 }

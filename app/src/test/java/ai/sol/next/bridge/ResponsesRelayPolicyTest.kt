@@ -174,6 +174,85 @@ class ResponsesRelayPolicyTest {
         reply(code = 403, text = proof, mime = "text/event-stream").use { assertFalse(ResponsesRelayPolicy.rejectedPath(it)) }
     }
 
+    @Test fun mixedRelayUsesTheSelectedNativeOperationWithoutPostingToResponsesFirst() {
+        val metadata = Gateway.parseModelMetadataResponse("""
+            {"data":[{"id":"a","endpoints":["/v1/messages"]},{"id":"b","supported_apis":["models.generateContent"]}]}
+        """.trimIndent(), route.baseUrl)
+        val sessions = SolEmbeddedAgentRuntime.RouteSessions()
+        for ((model, expected) in listOf("a" to Gateway.PROTO_ANTHROPIC, "b" to Gateway.PROTO_GEMINI)) {
+            val selected = route.copy(model = model)
+            val session = sessions.forRequest(null, selected)
+            val facts = metadata.single { it.id == model }
+            val first = session.firstWire(selected, facts, null)
+            assertEquals(expected, first)
+            assertFalse(session.forward(request, selected, ByteArrayOutputStream(), false, facts) {
+                error("unexpected native Responses call")
+            })
+            assertEquals(expected, session.effectiveFallbackWire(selected, first))
+            session.rememberAutoFallbackWire(selected, expected)
+            assertEquals(Gateway.PROTO_OPENAI,
+                session.effectiveFallbackWire(selected, Gateway.PROTO_OPENAI, Gateway.PROTO_OPENAI))
+        }
+    }
+
+    @Test fun routeEvidenceRequiresAgreementAndARefusalBeforeDispatch() {
+        val chat = post.newBuilder().url(route.baseUrl + "/chat/completions").build()
+        for ((req, endpoint, api) in listOf(
+            Triple(post, "/v1/responses", "responses"), Triple(chat, "/v1/chat/completions", "chat_completions"),
+        )) {
+            val isChat = req == chat
+            val denied = if (isChat) "Chat Completions API" else "Responses API"
+            val other = if (isChat) "Responses API" else "Chat Completions API"
+            for (field in listOf(
+                """"code":"unsupported_endpoint","endpoint":"$endpoint"""",
+                """"code":"${api}_api_not_supported"""",
+                """"code":"unsupported_protocol","message":"This model does not support the $denied. Please use $other instead."""",
+                """"code":"unsupported_endpoint","message":"当前模型不支持 $denied，请使用 $other 接口。"""",
+            )) {
+                for (mime in listOf("application/json", "application/problem+json")) {
+                    val proof = """{"error":{$field,"dispatched":false}}"""
+                    reply(req, 403, proof, mime).use {
+                        assertTrue(proof, ResponsesRelayPolicy.rejectedProbePath(it))
+                        assertEquals(proof, it.body!!.string())
+                    }
+                    val wrong = if (isChat) "/v1/responses" else "/v1/chat/completions"
+                    for (conflict in listOf(
+                        "", ""","dispatched":true""", ""","sent":false,"id":"already-started"""",
+                        ""","sent":false,"path":"$wrong"""", ""","sent":false,"path":"https://invalid.example$endpoint"""",
+                        ""","sent":false,"type":"model_access_denied"""", ""","sent":false,"charged":true""",
+                    )) reply(req, 403, """{"error":{$field$conflict}}""", mime).use {
+                        assertFalse("$field $conflict", ResponsesRelayPolicy.rejectedProbePath(it))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun terminalNativeErrorsAreReportedOnceAndNeverExposeUpstreamBodies() {
+        for ((status, tag, kind) in listOf(
+            Triple(403, "region_restricted", "chat_region"),
+            Triple(403, "policy_denied", "chat_policy"),
+            Triple(403, "no_available_channel", "chat_channel"),
+            Triple(403, "unclassified", "chat_refused"),
+            Triple(402, "account_status", "chat_quota"),
+            Triple(429, "quota_exhausted", "chat_quota"),
+        )) {
+            val reports = mutableListOf<Pair<String, Int>>()
+            val out = ByteArrayOutputStream()
+            var sent = 0
+            assertTrue(ResponsesSession(route).forward(request, route, out, false,
+                onHttpFailure = { reports.add(it.diagnostic to it.status) }) {
+                sent++
+                reply(it, status, """{"error":{"code":"$tag","message":"sensitive data"}}""")
+            })
+            assertEquals(1, sent)
+            assertEquals(listOf(kind to status), reports)
+            val wire = out.toString("UTF-8")
+            assertTrue(wire.startsWith("HTTP/1.1 $status"))
+            assertFalse(wire.contains("sensitive data"))
+        }
+    }
+
     @Test fun requiredStateAndAnUnconfirmedAttemptNeverLearnAProtocol() {
         val proof = """{"error":{"code":"unsupported_api_type","dispatched":false,"message":"Unsupported endpoint /g/v1/responses"}}"""
         val routes = VerifiedRelayRoutes(dir.newFolder())

@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1130) — 2027-01-01
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130)
+
+- 【新增】悬浮窗可为每个虚拟屏分别保留草稿，按回车即可补充指令。
+- 【优化】拖动和预览更流畅，虚拟屏操作响应更快，手动接管更及时。
+- 【修复】修复悬浮窗键盘偶尔不弹出、切屏误触及部分操作重复执行的问题。
+
+- [Added] Keep a separate draft for each virtual screen in the floating window. Press Enter to send a follow-up.
+- [Improved] Smoother dragging and previews, faster virtual screen controls and more responsive manual takeover.
+- [Fixed] Fixed keyboard focus issues, accidental taps when switching screens and some actions running twice.
+
 ## v0.3.9 (Build 1129) — 2027-01-01
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1129)

@@ -332,13 +332,7 @@ internal class MobileFloatView(
     private val bar=row().apply {setPadding(0,0,dp(2),0)}
     private val mic=DockGlyph(context,"mic").apply {press(DockAction.VOICE)}
     private val send=DockGlyph(context,"send").apply {
-        setOnClickListener {
-            if(canSend()) {
-                val screen=state.monitor
-                if(screen!=null)onMonitor?.invoke(DockMonitorAction.GUIDE,screen)
-                else act(DockAction.SEND)
-            }
-        }
+        setOnClickListener { submitEditor() }
     }
     private val stop=DockGlyph(context,"stop").apply {press(DockAction.STOP)}
     private val answer=line("",13.5f).apply {
@@ -464,6 +458,10 @@ internal class MobileFloatView(
         accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val input:EditText=object : EditText(context) {
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            super.onWindowFocusChanged(hasWindowFocus)
+            if (hasWindowFocus) ai.sol.next.canvas.orbit.SolImeFocusHelper.onDockWindowFocused(this)
+        }
         // TextView marks every multiline connection as no-action, even with ACTION_SEND.
         override fun onCreateInputConnection(outAttrs:EditorInfo):android.view.inputmethod.InputConnection? {
             val connection=super.onCreateInputConnection(outAttrs) ?: return null
@@ -492,31 +490,39 @@ internal class MobileFloatView(
         setOnClickListener {act(DockAction.INPUT)}
         setOnFocusChangeListener { _,_ -> updateField() }
         fun composing()=android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text)>=0
-        var pendingEnter=false
+        var pendingEnter:DockState?=null
+        var pendingTextRevision=0L
         setOnKeyListener { _,key,event ->
             if(key!=KeyEvent.KEYCODE_ENTER && key!=KeyEvent.KEYCODE_NUMPAD_ENTER)return@setOnKeyListener false
             if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) {
-                pendingEnter=event.hasNoModifiers() && !composing() && state.canSubmitFromKeyboard
+                pendingEnter=state.takeIf { event.hasNoModifiers() && !composing() && it.canSubmitEditor }
+                pendingTextRevision=editorRevision
             }
-            if(!pendingEnter)return@setOnKeyListener false
+            val pressed=pendingEnter ?: return@setOnKeyListener false
             if(event.action==KeyEvent.ACTION_UP) {
-                pendingEnter=false
-                if(!event.isCanceled && event.hasNoModifiers() && !composing() &&
-                    state.canSubmitFromKeyboard && canSend())act(DockAction.SEND)
+                pendingEnter=null
+                if(!event.isCanceled && event.hasNoModifiers() && !composing() && hasFocus() &&
+                    pressed.sameControls(state) && pendingTextRevision==editorRevision && state.canSubmitEditor)submitEditor()
             }
             true
         }
         setOnEditorActionListener { _,id,event ->
             if(id!=EditorInfo.IME_ACTION_SEND || event!=null)return@setOnEditorActionListener false
-            pendingEnter=false
-            if(state.canSubmitFromKeyboard && canSend() && !composing())act(DockAction.SEND)
+            pendingEnter=null
+            if(hasFocus() && state.canSubmitEditor && !composing())submitEditor()
             true
         }
-        doAfterTextChanged {send.show(canSend());updateMicLabel(it);changed()}
+        doAfterTextChanged {editorRevision++;send.show(canSend());updateMicLabel(it);changed()}
     }
     private fun updateMicLabel(text:CharSequence?) {
         val label=state.micLabel(text)
         if (mic.contentDescription!=label) mic.contentDescription=label
+    }
+    private fun submitEditor() {
+        if(!state.open || !canSend() || !input.isShown)return
+        if(state.grid) {
+            state.guideFromEditor()?.let { onMonitor?.invoke(DockMonitorAction.GUIDE,it) }
+        } else if(state.monitor==null) act(DockAction.SEND)
     }
     private fun canSend():Boolean=!input.text.isNullOrBlank() && !state.voiceActive &&
         (!state.working || state.control) && (!state.grid || state.monitor?.guidance==true)
@@ -618,6 +624,7 @@ internal class MobileFloatView(
     }
     override fun onDetachedFromWindow(){
         removeCallbacks(checkArea)
+        pressState=null
         if(Build.VERSION.SDK_INT<30)viewTreeObserver.removeOnGlobalLayoutListener(legacyLayout)
         unregisterBack()
         super.onDetachedFromWindow()
@@ -740,11 +747,17 @@ internal class MobileFloatView(
         }
         return super.dispatchKeyEventPreIme(event)
     }
+    private var editorRevision=0L
+    private var pressState:DockState?=null
     private var multiTouchCancelled=false
     override fun dispatchTouchEvent(ev:MotionEvent):Boolean {
-        if(ev.actionMasked==MotionEvent.ACTION_DOWN)multiTouchCancelled=false
+        if(ev.actionMasked==MotionEvent.ACTION_DOWN) {
+            multiTouchCancelled=false
+            pressState=state
+        }
         if(multiTouchCancelled && ev.actionMasked!=MotionEvent.ACTION_OUTSIDE)return true
-        if(ev.actionMasked==MotionEvent.ACTION_POINTER_DOWN) {
+        if(ev.actionMasked==MotionEvent.ACTION_POINTER_DOWN ||
+            (ev.actionMasked==MotionEvent.ACTION_UP && pressState?.sameControls(state)!=true)) {
             // Cancel before a ViewGroup can split a second finger onto Stop or Send.
             multiTouchCancelled=true
             val cancel=MotionEvent.obtain(ev)
@@ -784,7 +797,14 @@ internal class MobileFloatView(
         })
     }
     fun bind(s:DockState) {
-        val before=state;state=s
+        val before=state
+        if(!before.sameControls(s)) {
+            // View posts some clicks after UP. Discard them if the target has changed.
+            cancelPendingInputEvents()
+            editorRevision++
+            pressState=null
+        }
+        state=s
         if(before.open!=s.open)updateBackHandler()
         val night=context.isNight()
         val retint=theme.dark!=night

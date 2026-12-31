@@ -1112,9 +1112,9 @@ class SolOfficialSkydiveService : Service() {
         if (virtualTaskArg.isNotEmpty() && method != "skydive_cursor") taskActionStarted = true
         serviceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val solApp = application as? ai.sol.next.SolNextApp
-            fun canAct() = active === this@SolOfficialSkydiveService && boundVd === vd &&
-                generation == epoch && !slotHumanTakenOver && vd.aliveCached && !vd.isSecureProtected &&
-                (slotIdCheck != null && solApp?.vscreenPool?.ownsSkydiveDisplay(slotIdCheck, vd) == true)
+            val dispatch = coroutineContext[kotlinx.coroutines.Job]
+            fun canAct() = dispatch?.isActive == true && active === this@SolOfficialSkydiveService &&
+                boundVd === vd && boundSlotId == slotIdCheck && generation == epoch && ownsDisplay()
             var diagnostic = ""
             fun verified(outcome: ai.sol.next.bg.SkydiveActionOutcome): Boolean {
                 if (!outcome.changed) diagnostic = outcome.mode

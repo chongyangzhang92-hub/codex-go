@@ -150,6 +150,14 @@ internal class DockSkydiveVoice(private val app: SolNextApp) {
                         } else {
                             if (service == null && SystemClock.elapsedRealtime() - started > 15_000L)
                                 return@launch finish("录音服务未就绪，请返回应用后重试")
+                            val selected=slot ?: return@launch finish("虚拟屏已关闭")
+                            val latest=pool.snapshot.value.slots.singleOrNull { it.id==selected.id }
+                            if(latest!=null && latest.previewEpoch!=selected.previewEpoch && directValid() &&
+                                latest.displayId==selected.displayId && latest.controlEpoch==selected.controlEpoch &&
+                                !latest.isSecureProtected && !latest.waitingForConfirmation) {
+                                slot=latest
+                                changes.value=state.value.copy(target=dockScreens(listOf(latest)).singleOrNull())
+                            }
                             refresh()
                         }
                         delay(180)

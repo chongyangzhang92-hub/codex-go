@@ -100,7 +100,10 @@ internal class MobileTaskVoice(
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val user=app.auth.account.value?.let { it.uid to it.loggedInAtMs }
     private val thread=app.conversations.activeThreadId.value
-    private var expected=target
+    // The call may span a rotation. Gestures, observations and speech already in
+    // flight retain their original preview epoch and must pass the strict check.
+    private val voiceFrames=if(overlayValid!=null)pool.pipSource(target)?.frames else null
+    @Volatile private var expected=target
     private var key:String?=null
     private var changing=false
     private var ownPause=false
@@ -143,16 +146,30 @@ internal class MobileTaskVoice(
     private fun now()=SystemClock.elapsedRealtime()
     private fun current()=pool.snapshot.value.slots.firstOrNull { it.id==target.id }
     private fun bound(v:SlotView)=v.id==target.id && v.displayId==target.displayId && v.displayId>0 &&
-        v.previewEpoch==target.previewEpoch && v.backendMode=="shell_vd" && !v.isSecureProtected &&
+        (v.previewEpoch==target.previewEpoch || voiceFrames!=null && pool.pipSource(v)?.frames===voiceFrames) &&
+        v.backendMode=="shell_vd" && !v.isSecureProtected &&
         !v.waitingForConfirmation
     private fun valid():Boolean {
         val v=current() ?: return false
         return !closed && bound(v) && user!=null && user==app.auth.account.value?.let { it.uid to it.loggedInAtMs } &&
             thread==app.conversations.activeThreadId.value && app.bgHelper.connected.value &&
-            (overlayValid?.invoke() ?: app.session.appInForeground.value) && (changing || MobileVoiceRules.sameTurn(v,expected))
+            (overlayValid?.invoke() ?: app.session.appInForeground.value) &&
+            (changing || MobileVoiceRules.sameCall(v,expected,voiceFrames!=null))
     }
 
-    fun currentForDock() = overlayValid != null && valid()
+    fun currentForDock(): Boolean {
+        if(overlayValid==null || !valid())return false
+        val next=current() ?: return false
+        if(!changing && next.previewEpoch!=expected.previewEpoch) {
+            if(!bound(next) || !MobileVoiceRules.sameCall(next,expected,voiceFrames!=null))return false
+            retireLook()
+            delta=MobileFrameDelta()
+            lastFrame=0L
+            expected=next
+            onTarget(next)
+        }
+        return true
+    }
 
     /** Release capture (including any queued ASR) on mute. Keep the same
      * worker capability, including a pause made by this user in this call. */

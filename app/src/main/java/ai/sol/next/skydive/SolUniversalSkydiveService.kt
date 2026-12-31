@@ -806,7 +806,9 @@ class SolUniversalSkydiveService : Service() {
                             nowMs = now, frameEpoch = next.epoch, diffCells = next.cells,
                             majorChange = next.major, turnActive = active,
                             eligible = { job?.isActive == true && queue.valid(next) && available() &&
-                                liveVideoChannel === channel && vision?.current() == true },
+                                liveVideoChannel === channel && vision?.current() == true &&
+                                dockTicket?.let { DockSkydiveVoice.bound(this@SolUniversalSkydiveService, it) } != false &&
+                                boundSlotId?.let { app.vscreenPool.ownsSkydiveDisplay(it, vd) } == true },
                             onBackpressure = { deferred = queue.defer(next) },
                         ) {
                             val bmp = vd.latestPreviewBitmapCopy() ?: return@maybePushFrame null
@@ -835,8 +837,9 @@ class SolUniversalSkydiveService : Service() {
                 )
                 val channel = liveVideoChannel
                 if (channel != null && channel.isReady && available()) {
-                    if (transition.diffCells >= 2 || transition.majorChange || queue.pending() ||
-                        channel.needsHeartbeat(nowMs, _state.value.busy || speechInFlight)) {
+                    val active = _state.value.busy || speechInFlight
+                    if (SkydiveLiveVideoProtocol.observesChange(transition.diffCells, transition.majorChange, active) ||
+                        queue.pending() || channel.needsHeartbeat(nowMs, active)) {
                         queue.offer(channel, epoch, transition.diffCells, transition.majorChange)
                     }
                 }

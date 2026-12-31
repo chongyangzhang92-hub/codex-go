@@ -2,6 +2,20 @@
 
 用户从 [模型 API 控制台](https://api.solnext.app/go/) 登录，或在 Codex Go 内置模型服务里进入同一个看板。模型费率按单位展示，用量和余额以已入账记录为准。
 
+## 下载服务端源码
+
+安卓应用的编译不需要部署服务端。自建模型服务时请使用[与 Build 1129 配套的完整目录](https://github.com/chongyangzhang92-hub/codex-go/tree/4714b3b1d30caca79c8f737f9fb1b50cc6379e5c/scripts/model-portal)，其中包含邀请接口、结算任务、集成测试、数据库脚本和网页。
+
+- 下载 [Build 1129 源码 ZIP](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1129.zip) 后解压，打开 `scripts/model-portal`。
+- 如果已有完整 Git 克隆，在仓库根目录执行以下命令即可离线导出同一份源码。请在导出的目录中执行下文的服务端操作。
+
+```sh
+mkdir ../model-portal-1129 &&
+  git archive 4714b3b1d30caca79c8f737f9fb1b50cc6379e5c:scripts/model-portal | tar -xf - -C ../model-portal-1129
+```
+
+仅构建网页时，在空目录执行 `node /path/to/model-portal/build_web.mjs`。主分支使用 Node.js 打包，生成的七个静态文件与 1129 服务端快照完全相同。
+
 ## 接入
 
 - 在空目录执行 `python3 /path/to/model-portal/build_web.py` 生成静态文件。将 start.html 用于 /go/，另外六个文件部署在同一目录下。Sub2 用户前端按顺序加载 credit 和 external-keys 的样式与脚本。页面按站点和路径校验，自建实例需要同步更换站点及 API 地址，并配置 HTTPS、同源登录和控制台的一次性凭证交换。

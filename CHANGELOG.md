@@ -1,3 +1,15 @@
+## v0.3.9 (Build 1126) — 2026-12-31
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126)
+
+- 【新增】模型服务异常时，可查看更具体的原因和处理建议。
+- 【优化】自动适配不同模型，连续对话和工具调用更顺畅。
+- 【修复】修复部分对话中断、错误提示不准确和任务重复执行的问题。
+
+- [Added] Clearer guidance when a model service is unavailable.
+- [Improved] Smoother conversations and tool use across different models.
+- [Fixed] Resolved some interrupted replies, misleading error messages and repeated actions.
+
 ## v0.3.9 (Build 1125) — 2026-12-31
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125)

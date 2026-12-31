@@ -1,21 +1,21 @@
 > **`codex go`가 마음에 드셨나요?** 1인 오픈소스·BYOK·루팅 불필요 프로젝트입니다. **[☆ GitHub Star](https://github.com/chongyangzhang92-hub/codex-go)**로 응원해 주시고 **[💬 공식 X 사용자 그룹](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)**([@sqr5u4](https://x.com/sqr5u4))에도 참여해 보세요!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1125</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1126</sub></p>
 
 <p align="center"><strong>안드로이드 휴대폰에서 직접 실행하는 Codex CLI</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1125**
+> **Android Build 1126**
 >
-> - [추가] 더 많은 모델에서 휴대전화, 브라우저, 연결된 플러그인의 도구를 직접 사용할 수 있습니다.
-> - [개선] Codex Go가 각 모델의 도구 사용 방식에 맞춰 자동으로 조정하고 여러 단계의 작업에서 이전 결과를 이어받습니다.
-> - [수정] 일부 도구를 찾지 못하거나 이름이 같은 도구를 혼동하는 문제와 결과를 받지 못한 작업을 성공으로 표시하는 문제를 수정했습니다.
+> - [추가] 모델 서비스에 문제가 생기면 원인과 해결 방법을 더 자세히 확인할 수 있습니다.
+> - [개선] Codex Go가 모델에 맞춰 자동으로 조정되어 대화를 더 매끄럽게 이어가고 도구를 사용할 수 있습니다.
+> - [수정] 일부 상황에서 답변이 끊기거나 부정확한 오류 메시지가 표시되거나 같은 작업이 반복 실행되는 문제를 해결했습니다.
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1125-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1126-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1125 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1126 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -150,15 +150,15 @@
 
 <p>/assist로 도구 17개를 열고 /circle로 검색할 영역을 선택하세요. 독립적인 작업을 여러 가상 화면에서 동시에 처리할지 직접 결정할 수 있습니다.</p>
 
-## 다운로드 · v0.3.9 · ARM64 Build 1125
+## 다운로드 · v0.3.9 · ARM64 Build 1126
 
-[ARM64 · 1125](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/Sol-Next-v0.3.9-build.1125-arm64.apk) · [Universal · ARM64 + x86_64 · 이전 버전 1059 · 779.7 MiB · 수동 업데이트 전용](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1126](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/Sol-Next-v0.3.9-build.1126-arm64.apk) · [Universal · ARM64 + x86_64 · 이전 버전 1059 · 779.7 MiB · 수동 업데이트 전용](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>기존 공식 버전을 삭제하지 않은 채 업데이트하세요. 일부 기능에는 권한이나 모델 설정이 필요합니다.</p>
 
-Android 10+ · ARM64 APK 1125 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1126 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[출시 안내](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125) · [테스트 및 제한 사항](../guides/v036-verification.md) · [커뮤니티](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[출시 안내](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126) · [테스트 및 제한 사항](../guides/v036-verification.md) · [커뮤니티](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>이전 버전 시연</summary>

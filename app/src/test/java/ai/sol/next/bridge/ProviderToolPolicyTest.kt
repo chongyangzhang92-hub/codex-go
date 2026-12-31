@@ -78,11 +78,36 @@ class ProviderToolPolicyTest {
         for (id in listOf("r1", "r2")) assertEquals(listOf(doc(thought)), replay.restoreAnthropicThinking(listOf(id)))
     }
 
+    @Test fun bufferedAnthropicSkipsNullOrMissingSignaturesWithoutLosingTextOrActions() {
+        val metadata = """{"type":"thinking","thinking":"private-note","signature":null},
+            {"type":"thinking","thinking":"private-unsigned"},{"type":"redacted_thinking","data":null},
+            {"type":"redacted_thinking"},{"type":"text","text":"visible"}"""
+        for (withTool in listOf(false, true)) {
+            val out = ByteArrayOutputStream()
+            val delivery = ManagedResponsesStream.Delivery()
+            val replay = ToolReasoningCache().Route("owner", "https://example.invalid", "claude")
+            val previous = listOf(doc(thought))
+            replay.rememberAnthropicThinking(listOf("r1", "r2"), previous)
+            val blocks = if (withTool) "$metadata,$clock" else metadata
+            val stop = if (withTool) "tool_use" else "end_turn"
+            val body = doc("""{"type":"message","role":"assistant","stop_reason":"$stop","content":[$blocks]}""")
+            ProviderToolPolicy.forwardAnthropicJson(body, out, "claude", request, delivery, replay)
+            val wire = out.toString("UTF-8")
+            assertTrue(delivery.completed && "visible" in wire)
+            assertEquals(withTool, "function_call" in wire)
+            assertFalse("private-" in wire || "signature" in wire || "redacted_thinking" in wire)
+            assertEquals(previous, replay.restoreAnthropicThinking(listOf("r1")))
+            assertEquals(if (withTool) null else previous, replay.restoreAnthropicThinking(listOf("r2")))
+        }
+    }
+
     @Test fun bufferedAnthropicRejectsWholeInvalidBatchBeforePublishingOrCachingCalls() {
         fun reject(req: JsonObject, body: JsonObject) {
             val out = ByteArrayOutputStream()
             val delivery = ManagedResponsesStream.Delivery()
             val replay = ToolReasoningCache().Route("owner", "https://example.invalid", "claude")
+            val previous = listOf(doc(thought.replace("private-signature", "private-previous")))
+            replay.rememberAnthropicThinking(listOf("r1"), previous)
             try {
                 ProviderToolPolicy.forwardAnthropicJson(body, out, "claude", req, delivery, replay)
             } catch (_: ManagedResponsesStream.StreamFormatException) {
@@ -91,7 +116,8 @@ class ProviderToolPolicyTest {
             val wire = out.toString("UTF-8")
             assertFalse(delivery.completed)
             assertFalse("function_call" in wire || "response.completed" in wire || "private-" in wire)
-            assertNull(replay.restoreAnthropicThinking(listOf("r1", "r2")))
+            assertEquals(previous, replay.restoreAnthropicThinking(listOf("r1")))
+            assertNull(replay.restoreAnthropicThinking(listOf("r2")))
         }
         reject(request, message("$read,$clock", "max_tokens"))
         reject(request, JsonObject(message(read) - "stop_reason"))
@@ -101,6 +127,7 @@ class ProviderToolPolicyTest {
         reject(request, message("$read," + clock.replace("{}", "[]")))
         reject(request, message("$read," + clock.replace(""""id":"r2",""", "")))
         reject(single, message("$read,$clock"))
+        reject(single, doc("""{"type":"message","stop_reason":"tool_use","content":[$read,$clock]}"""))
         reject(named, message(clock))
         reject(none, message(read))
         reject(required, message("""{"type":"text","text":"finished"}""", "end_turn"))

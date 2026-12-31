@@ -6,10 +6,10 @@
   "identity": "codex go is independently published. The Android package ID (ai.sol.next), signing identity and domain (solnext.app) remain unchanged.",
   "version": "0.3.9",
   "softwareVersion": "0.3.9",
-  "versionCode": 1125,
-  "releaseStage": "v0.3.9 Official Release (Build 1125)",
+  "versionCode": 1126,
+  "releaseStage": "v0.3.9 Official Release (Build 1126)",
   "applicationCategory": "ProductivityApplication",
-  "description": "Android Build 1125\n[Added] More models can use phone, browser, and connected plugin tools directly.\n[Improved] Codex Go adapts to how each model uses tools and keeps track of results across multi-step tasks.\n[Fixed] Resolved missing tools, ambiguity between tools with the same name, and missing results being reported as successful.\n\nTap Talk with Codex to start voice in the current chat. If prompted, allow microphone access to continue. Root assistant shows the device model and bootloader lock status.",
+  "description": "Android Build 1126\n[Added] Clearer guidance when a model service is unavailable.\n[Improved] Smoother conversations and tool use across different models.\n[Fixed] Resolved some interrupted replies, misleading error messages and repeated actions.\n\nTap Talk with Codex to start voice in the current chat. If prompted, allow microphone access to continue. Root assistant shows the device model and bootloader lock status.",
   "minSdk": 29,
   "operatingSystem": [
     "Android 10",
@@ -28,13 +28,13 @@
     "iOS",
     "HarmonyOS"
   ],
-  "releaseNotes": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125",
+  "releaseNotes": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126",
   "privacyPolicy": "https://solnext.app/privacy.html",
   "obtainiumConfig": "https://solnext.app/obtainium/codex-go.json",
   "downloadUrl": [
     "https://dl.solnext.app/fast/",
-    "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1125-arm64.apk",
-    "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/Sol-Next-v0.3.9-build.1125-arm64.apk",
+    "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1126-arm64.apk",
+    "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/Sol-Next-v0.3.9-build.1126-arm64.apk",
     "https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa",
     "https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk"
   ],
@@ -96,19 +96,19 @@
   "apk": {
     "package": "ai.sol.next",
     "versionName": "0.3.9",
-    "versionCode": 1125,
+    "versionCode": 1126,
     "minSdk": 29,
     "signingCertAlias": "solnova",
     "signingCertRotation": "v3/v3.1 rotated",
     "signingCertSha256": "0537c3cdb0bc1b41eb0e32dc047dac8d1e50531eef0d6e0a164c739f701e19a4",
     "arm64": {
-      "versionCode": 1125,
-      "file": "Sol-Next-v0.3.9-build.1125-arm64.apk",
-      "url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1125-arm64.apk",
+      "versionCode": 1126,
+      "file": "Sol-Next-v0.3.9-build.1126-arm64.apk",
+      "url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1126-arm64.apk",
       "checksums": "https://dl.solnext.app/SHA256SUMS.txt",
-      "sha256": "2462b0aaf3e477e22a7042ff8ef0f7fe162af4ead43b39cd4f45eb25cdd22e1e",
-      "bytes": 599083792,
-      "githubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/Sol-Next-v0.3.9-build.1125-arm64.apk",
+      "sha256": "a715ca3ef8de2dcefab2b73fa821f1d526a449f781900c487184c4d9db3b894a",
+      "bytes": 599132944,
+      "githubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/Sol-Next-v0.3.9-build.1126-arm64.apk",
       "fastUrl": "https://dl.solnext.app/fast/",
       "automaticUpdates": true
     },
@@ -133,13 +133,13 @@
         "file": "sol-bridge-darwin-arm64",
         "platform": "macOS Apple Silicon",
         "sha256": "059650388b85a24e2e7d31f97f13b47a35fa238a88044b6c6d27ad43dd3bacb3",
-        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/sol-bridge-darwin-arm64"
+        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/sol-bridge-darwin-arm64"
       },
       "linux_x86_64": {
         "file": "sol-bridge-linux-x86_64",
         "platform": "Linux x86_64",
         "sha256": "00de08a706e9ce1e20666b14cc1273fecd5262c39c907f35a14454d8e04ad824",
-        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/sol-bridge-linux-x86_64"
+        "url": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/sol-bridge-linux-x86_64"
       }
     }
   },
@@ -287,7 +287,7 @@
     "恢复「对话 | 任务」一键切换与单屏默认执行（按需开启最多四块虚拟屏），历史旧屏表自动折叠省约 55% 输入 Token，确保任务总结报告必出并归档至 /recall。",
     "支持 /hub 插件预览、/handoff 跨应用交接、/assist 17 项个人助手工具与升级后自动完整权限巡检。"
   ],
-  "descriptionZh": "Android Build 1125\n【新增】更多模型可直接调用手机、浏览器和已连接的插件工具。\n【优化】自动适配不同模型的工具调用方式，连续执行任务时更准确地接续上一步。\n【修复】解决部分工具找不到、同名工具混淆、操作结果缺失时被误判为成功的问题。\n\n在普通对话中点「Codex 实时语音」直接开始，首次允许使用麦克风后即可继续。「Root 助手」可查看本机型号和引导加载程序的锁定状态。",
+  "descriptionZh": "Android Build 1126\n【新增】模型服务异常时，可查看更具体的原因和处理建议。\n【优化】自动适配不同模型，连续对话和工具调用更顺畅。\n【修复】修复部分对话中断、错误提示不准确和任务重复执行的问题。\n\n在普通对话中点「Codex 实时语音」直接开始，首次允许使用麦克风后即可继续。「Root 助手」可查看本机型号和引导加载程序的锁定状态。",
   "dateModified": "2026-12-31",
   "discussionUrl": "https://github.com/chongyangzhang92-hub/codex-go/discussions/19",
   "sourceScope": "Public Android, Kotlin core, Rust, mobile workspace, iOS and HarmonyOS sources. Release signing material and separately licensed runtime assets are excluded.",
@@ -363,8 +363,8 @@
     "harmonyos": {
       "version": "0.3.8",
       "build": 1085,
-      "harmonyos234": "Download and install Sol-Next-v0.3.9-build.1125-arm64.apk directly.",
-      "harmonyosNext5": "Open harmonyos/ (ArkTS Stage Model API 12+) in DevEco Studio 5.0+ with Automatic Signing to build/install .hap, or open Sol-Next-v0.3.9-build.1125-arm64.apk via Huawei EasyAbroad (卓易通).",
+      "harmonyos234": "Download and install Sol-Next-v0.3.9-build.1126-arm64.apk directly.",
+      "harmonyosNext5": "Open harmonyos/ (ArkTS Stage Model API 12+) in DevEco Studio 5.0+ with Automatic Signing to build/install .hap, or open Sol-Next-v0.3.9-build.1126-arm64.apk via Huawei EasyAbroad (卓易通).",
       "installGuide": "https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md"
     }
   },

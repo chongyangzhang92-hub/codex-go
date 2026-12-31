@@ -1572,7 +1572,7 @@ test("live inline and restored stream interruptions retain private diagnostics a
   }
 });
 
-test("terminal status changes on a recycled error row invalidate the old draft and retain only private diagnostics",()=>{
+test("recycled denial cards allow only trusted model settings gestures and never replay old drafts",()=>{
   for(const live of [false,true]){
     const f=fixture();
     f.location.pathname="/thread/active";
@@ -1597,7 +1597,8 @@ test("terminal status changes on a recycled error row invalidate the old draft a
     expect(host.children.length).toBe(2);
     const notices=()=>f.messages.filter(m=>m.type==="chat-diagnostic"||m.type==="send");
     expect(notices()).toEqual([{type:"chat-diagnostic",code:"chat_timeout",status:0}]);
-    for (const [kind,code] of [["auth",401],["access",403],["quota",429],["limit",429],["local",0],["unknown",0],["stopped",409],["tool",0]] as const){
+    let stale:any;
+    for (const [kind,code] of [["auth",401],["access",403],["forbidden",403],["model",403],["quota",429],["limit",429],["local",0],["unknown",0],["stopped",409],["tool",0]] as const){
       item.setAttribute("data-codex-phone-problem",kind);
       item.setAttribute("data-codex-phone-status",String(code));
       item.removeAttribute("data-codex-phone-interrupted");
@@ -1606,8 +1607,25 @@ test("terminal status changes on a recycled error row invalidate the old draft a
       sync();sync();
       expect(notices()).toHaveLength(before+1);
       expect(notices().at(-1)).toEqual({type:"chat-diagnostic",code:code?"chat_http":"chat_error",status:code});
-      expect(host.children).toHaveLength(1);
+      const configure=["auth","access","forbidden","model","quota"].includes(kind);
+      expect(host.children).toHaveLength(configure?2:1);
+      const opens=()=>f.messages.filter(m=>m.type==="open" && m.page==="models");
+      const count=opens().length;
+      stale?.onclick({isTrusted:true});
+      expect(opens()).toHaveLength(count);
+      if(configure){
+        const settings=host.children[0];
+        settings.onclick({isTrusted:false});
+        f.location.pathname="/thread/other";
+        settings.onclick({isTrusted:true});
+        f.location.pathname="/thread/active";
+        expect(opens()).toHaveLength(count);
+        settings.onclick({isTrusted:true});
+        expect(opens().slice(count)).toEqual([{type:"open",page:"models"}]);
+        stale=settings;
+      }
       expect(drafts).toHaveLength(0);
+      expect(f.messages.some(m=>m.type==="send")).toBe(false);
     }
   }
 });

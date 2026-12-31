@@ -49,23 +49,12 @@ internal class ChatToolPacking private constructor(
             """(?:too many (?:function )?tools\b|(?:maximum|max(?:imum)? number of|at most|no more than|up to|limited to)\s*:?\s*\d+\s+(?:tools|functions)\b|(?:expected an array with |at most |maximum (?:allowed )?(?:length|size)(?: is| of)? )\d+ (?:items|elements)|tools.{0,32}(?:too long|too many items|maximum (?:array )?(?:length|size)|at most \d+))"""
         )
 
-        // Only a pre-dispatch parameter error can trigger a retry. An accepted
-        // response, unknown failure or interrupted stream must not run twice.
-        private val possibleWork = Regex("""\b(?:accepted|charged|completed|executed|dispatched|processed|submitted|already|usage|output|quota|billing|payment|retry|rate.limit|tool.results?)\b|已执行|已扣费|已提交|限流|余额""", RegexOption.IGNORE_CASE)
-
-        fun canAdjustParameter(raw: String): Boolean {
-            if (raw.length !in 1..16_384 || possibleWork.containsMatchIn(raw)) return false
-            if (!raw.trimStart().startsWith("{")) return !raw.contains("tools", ignoreCase = true)
-            val root = runCatching { ChatCompletionValidation.requireArguments(raw) }.getOrNull() ?: return false
-            val error = root["error"] as? JsonObject ?: root
-            if (root.keys.any { it !in setOf("error", "request_id", "type", "code", "message", "param", "detail") }) return false
-            if (error.keys.any { it !in setOf("type", "code", "message", "param", "detail", "request_id", "error") }) return false
-            return (error["param"] as? JsonPrimitive)?.content?.substringBefore('[')?.substringBefore('.') != "tools"
-        }
+        fun canAdjustParameter(raw: String, status: Int? = null): Boolean =
+            ModelParameterError.decode(raw, status, chat = true) != null
 
         fun rejected(status: Int, raw: String): Boolean {
             if (status != 400 && status != 422 || raw.length !in 2..16_384) return false
-            val root = runCatching { ChatCompletionValidation.requireArguments(raw) }.getOrNull() ?: return false
+            val root = ModelParameterError.errorBody(raw, status) ?: return false
             if (root.keys.any { it !in setOf("error", "request_id") }) return false
             val error = root["error"] as? JsonObject ?: return false
             if (error.keys.any { it !in setOf("type", "code", "message", "param", "request_id") }) return false
@@ -76,7 +65,7 @@ internal class ChatToolPacking private constructor(
                     JsonPrimitive("array_above_max_length"),JsonPrimitive("too_many_tools"),JsonPrimitive("validation_error"))
             }) return false
             val msg = (error["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.lowercase() ?: return false
-            if (possibleWork.containsMatchIn(msg) || "token" in msg) return false
+            if (ModelParameterError.possibleWork.containsMatchIn(msg) || "token" in msg) return false
             return count.containsMatchIn(msg)
         }
 

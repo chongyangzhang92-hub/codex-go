@@ -2439,7 +2439,7 @@
     const item=latestError();
     if(!item)return null;
     if(problemKind(item))return interruptedReply(item)?item:null;
-    return interruptedReply(item) || /^(?:unexpected status (?:502|503|504)\b|request timed out\b)/i.test(item.textContent.trim())?item:null;
+    return interruptedReply(item) || /^(?:unexpected status (?:502|503|504|524)\b|request timed out\b)/i.test(item.textContent.trim())?item:null;
   }
   function mountRecovery(){
     const item=latestError(), path=location.pathname;
@@ -2487,9 +2487,21 @@
       /^request timed out/i.test(error)?"chat_timeout":"chat_error";
     post({type:"chat-diagnostic",code,status});
     const recoverable=latestInterruption()===item;
-    if(recoverable)item.parentElement.append(button);
+    // A denied request needs a model check, never a replay. Open the existing
+    // native settings only for a trusted tap on the latest, unchanged card.
+    const configure=!recoverable && ["auth","access","forbidden","model","quota"].includes(kind);
+    if(configure){
+      button.textContent=localLabel("模型设置");
+      button.onclick=event=>{
+        if(!event.isTrusted || document.hidden || recovery?.button!==button || !visible(button) ||
+           path!==currentPath || path!==location.pathname || latestError()!==item ||
+           problemKind(item)!==kind || item.getAttribute("data-codex-phone-status")!==http)return;
+        post({type:"open",page:"models"});
+      };
+    }
+    if(recoverable || configure)item.parentElement.append(button);
     item.parentElement.append(diagnostics);
-    recovery={item,path,kind,http,recoverable:interruptedReply(item),button:recoverable?button:diagnostics,diagnostics};
+    recovery={item,path,kind,http,recoverable:interruptedReply(item),button:recoverable || configure?button:diagnostics,diagnostics};
   }
   function sync(mount=true) {
     if(!port||!document.body)return;

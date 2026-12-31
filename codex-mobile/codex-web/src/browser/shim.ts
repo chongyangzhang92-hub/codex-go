@@ -270,6 +270,7 @@ let avatarOverlayLastBounds: { x?: number; y?: number; width?: number; height?: 
 // desktop's window size and scene layout, including its expandable tray.
 let avatarPosition: { x: number; y: number } | null = null;
 let cancelAvatarDrag: (() => void) | undefined;
+let avatarDefaultTop = 0;
 
 function applyAvatarOverlayPointerMode(): void {
   const frame = avatarOverlayFrame;
@@ -317,6 +318,13 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
   let lastWidth = 0, lastHeight = 0;
   let handle: HTMLElement | null = null;
   let composer: Element | null = null;
+  let recovery: Element | null = null;
+  let recoveryButton: Element | null = null;
+  let findRecovery = true;
+  const answerSelector = '[data-markdown-text-style="assistant-message"]';
+  let answer: Element | null = null;
+  let answerRow: Element | null = null;
+  let findAnswer = true;
   let drag: {
     id: number; startX: number; startY: number; centerX: number; centerY: number;
     width: number; angle: number | undefined; moved: boolean; previous: typeof avatarPosition;
@@ -330,9 +338,40 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
       if (composer !== next) {
         if (composer) sizes.unobserve(composer);
         composer = next;
+        findAnswer = true;
         if (composer) sizes.observe(composer);
       }
     }
+    // Only the last failed turn owns these buttons. Earlier errors and quoted
+    // tool output must not keep the pet displaced after a reply or navigation.
+    if (findRecovery || (recoveryButton && !recoveryButton.isConnected)) {
+      findRecovery = false;
+      const button = document.querySelector?.("button.codex-phone-recovery");
+      const next = button?.closest("aside") ?? button?.parentElement ?? null;
+      recoveryButton = button ?? null;
+      if (next !== recovery) {
+        if (recovery) sizes.unobserve(recovery);
+        recovery = next;
+        if (next) sizes.observe(next);
+      }
+    }
+    // Resolve the newest rendered reply only when its DOM identity changes.
+    // ResizeObserver tracks the growing row, including the actions below it.
+    if (findAnswer || (answer && !answer.isConnected)) {
+      findAnswer = false;
+      const main = composer?.closest("main");
+      const answers = main?.querySelectorAll(answerSelector);
+      answer = answers?.[answers.length - 1] ?? null;
+      const next = answer?.closest("[data-transcript-key]") ?? answer;
+      if (next !== answerRow) {
+        if (answerRow) sizes.unobserve(answerRow);
+        answerRow = next;
+        if (next) sizes.observe(next);
+      }
+    }
+    const card = !drag && recovery?.getBoundingClientRect();
+    const reply = !drag && !card && answerRow?.getBoundingClientRect();
+    const text = reply && answer?.getBoundingClientRect();
     const field = !drag && composer?.getBoundingClientRect();
     const anchor = doc.querySelector<HTMLElement>(".codex-avatar-button.relative, .codex-avatar-root");
     handle = anchor?.closest<HTMLElement>(".absolute.cursor-grab") ?? null;
@@ -403,6 +442,10 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
     dy = Math.max(pad - t * scale, Math.min(dy, height - pad - b * scale));
     root.style.transformOrigin = "0 0";
     root.style.transform = `translate(${dx}px,${dy}px) scale(${scale})`;
+    // Calculate from the preferred anchor. Write only the final position once
+    // so a scrolling transcript never moves the overlay back and forth.
+    const previousTop = parseFloat(frame.style.top);
+    let preferredTop = avatarPosition ? previousTop : avatarDefaultTop;
     if (avatarPosition && cx != null && cy != null) {
       // The transparent desktop iframe can span the whole width of the
       // phone. Clamp the painted content, not the invisible margins.
@@ -411,27 +454,50 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
       const left = Math.max(pad - l * scale, Math.min(x, window.innerWidth - pad - r * scale));
       const top = Math.max(pad - t * scale, Math.min(y, window.innerHeight - pad - b * scale));
       frame.style.left = `${Math.round(left - dx)}px`;
-      frame.style.top = `${Math.round(top - dy)}px`;
+      preferredTop = Math.round(top - dy);
     }
     // The desktop drag handle is rectangular, including the sprite's
     // transparent corners. Park it clear of the real composer after release.
     // Keep the user's chosen position intact for keyboard/rotation changes.
-    let cut: DOMRect | null = null;
-    if (field && field.width && field.height) {
-      const x = parseFloat(frame.style.left) + dx, y = parseFloat(frame.style.top) + dy;
-      const x1 = x + l * scale, x2 = x + r * scale, y1 = y + t * scale, y2 = y + b * scale;
-      if (x1 < field.right + pad && x2 > field.left - pad && y1 < field.bottom + pad && y2 > field.top - pad) {
-        const up = Math.floor(field.top - pad - y2), down = Math.ceil(field.bottom + pad - y1);
-        const above = y1 + up >= pad, below = y2 + down <= window.innerHeight - pad;
-        if (above || below) {
-          const shift = above && (!below || -up <= down) ? up : down;
-          frame.style.top = `${parseFloat(frame.style.top) + shift}px`;
-        } else {
-          // An expanded tray may not fit on either side in landscape.
-          cut = field;
-        }
+    const cuts: Pick<DOMRect, "top" | "bottom">[] = [];
+    const x1 = parseFloat(frame.style.left) + dx + l * scale;
+    const x2 = x1 + (r - l) * scale;
+    for (const rect of [field, card]) {
+      if (rect && rect.width && rect.height && rect.bottom > 0 && rect.top < window.innerHeight &&
+          x1 < rect.right + pad && x2 > rect.left - pad) cuts.push(rect);
+    }
+    if (reply && text && text.width && text.height && text.top < window.innerHeight &&
+        x1 < Math.max(text.right, reply.right) + pad && x2 > Math.min(text.left, reply.left) - pad) {
+      // Toolbars may be siblings of the markdown. For very long answers only
+      // reserve the last lines and actions so the mascot stays reachable.
+      const bottom = Math.max(reply.bottom, text.bottom + 40);
+      const visibleBottom = field && field.height ? Math.min(window.innerHeight, field.top) : window.innerHeight;
+      if (bottom > 0 && text.top < visibleBottom) {
+        const end = Math.min(visibleBottom, bottom);
+        const room = visibleBottom - (b - t) * scale - pad * 3;
+        const start = Math.max(text.top, end - Math.max(48, Math.min(room, 180)));
+        if (start < end) cuts.push({ top: start, bottom: end });
       }
     }
+    if (cuts.length) {
+      const y1 = preferredTop + dy + t * scale, y2 = preferredTop + dy + b * scale;
+      const fits = (shift: number) => cuts.every(area =>
+        y2 + shift <= area.top - pad || y1 + shift >= area.bottom + pad);
+      if (fits(0)) cuts.length = 0;
+      else {
+        // Prefer the side already occupied as the reply grows or scrolls.
+        const priorShift = reply ? previousTop - preferredTop : 0;
+        const shift = cuts.flatMap(area => [
+          Math.floor(area.top - pad - y2), Math.ceil(area.bottom + pad - y1),
+        ]).filter(d => y1 + d >= pad && y2 + d <= window.innerHeight - pad && fits(d))
+          .sort((a,b) => Math.abs(a - priorShift) - Math.abs(b - priorShift))[0];
+        if (shift !== undefined) {
+          preferredTop += shift;
+          cuts.length = 0;
+        } else cuts.sort((a,b) => a.top - b.top);
+      }
+    }
+    if (preferredTop !== previousTop) frame.style.top = `${preferredTop}px`;
     // A clipped iframe receives a real first touch on the pet even when the
     // desktop requested hover forwarding. Gaps still hit the chat underneath.
     const path = boxes.map(box => {
@@ -439,12 +505,18 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
       const left = Math.floor(x) - 4, top = Math.floor(y) - 4;
       const right = Math.ceil(x + box.w * scale) + 4, bottom = Math.ceil(y + box.h * scale) + 4;
       const rect = (y1:number,y2:number) => y1 < y2 ? `M${left} ${y1}H${right}V${y2}H${left}Z` : "";
-      if (!cut) return rect(top,bottom);
+      if (!cuts.length) return rect(top,bottom);
+      // In a short viewport both surfaces may overlap the expanded tray.
+      // Clip only the protected bands, including their transparent hit boxes.
       const origin = parseFloat(frame.style.top);
-      return rect(top,Math.min(bottom,Math.floor(cut.top - origin) - 4)) +
-        rect(Math.max(top,Math.ceil(cut.bottom - origin) + 4),bottom);
+      let cursor = top, visible = "";
+      for (const area of cuts) {
+        visible += rect(cursor, Math.min(bottom, Math.floor(area.top - origin) - 4));
+        cursor = Math.max(cursor, Math.ceil(area.bottom - origin) + 4);
+      }
+      return visible + rect(cursor, bottom);
     }).join("");
-    frame.style.clipPath = path ? `path("${path}")` : "";
+    frame.style.clipPath = path ? `path("${path}")` : cuts.length ? "inset(50%)" : "";
     applyAvatarOverlayPointerMode();
   };
   const schedule = () => {
@@ -501,9 +573,35 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
   doc.addEventListener("pointercancel", end, true);
   doc.addEventListener("lostpointercapture", end, true);
   const mutations = new MutationObserver(records => {
-    if (records.some(m => m.target.ownerDocument === document ? !composer?.isConnected :
-        m.type === "childList" || (m.target !== scene &&
-        !(m.target as Element).classList.contains("codex-avatar-root")))) schedule();
+    // Streaming text changes frequently. Rescan for recovery controls only
+    // when the last card changes, never on every frame of a drag or scroll.
+    for (const m of records) {
+      if (m.target.ownerDocument !== document) {
+        if (m.type === "childList" || (m.target !== scene &&
+            !(m.target as Element).classList.contains("codex-avatar-root"))) schedule();
+        continue;
+      }
+      if (!findAnswer && m.addedNodes?.length && !answer?.contains(m.target)) {
+        for (let i = 0; i < m.addedNodes.length; ++i) {
+          const node = m.addedNodes[i] as Element;
+          if (node.nodeType === 1 && (node.matches(answerSelector) ||
+              (node.childElementCount && node.querySelector(answerSelector)))) {
+            findAnswer = true;
+            break;
+          }
+        }
+      }
+      if (!findRecovery && !recoveryButton?.isConnected && m.addedNodes?.length) {
+        for (let i = 0; i < m.addedNodes.length; ++i) {
+          if ((m.addedNodes[i] as Element).classList?.contains("codex-phone-recovery")) {
+            findRecovery = true;
+            break;
+          }
+        }
+      }
+      if (findRecovery || findAnswer || !composer?.isConnected || (answer && !answer.isConnected) ||
+          (recoveryButton && !recoveryButton.isConnected)) schedule();
+    }
   });
   mutations.observe(doc.body, {
     subtree: true, childList: true, attributes: true, attributeFilter: ["style", "class", "hidden"],
@@ -512,6 +610,8 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
   mutations.observe(document.body, {subtree:true, childList:true});
   const sizes = new ResizeObserver(schedule);
   sizes.observe(frame);
+  const scroll = () => { if (recovery || answerRow) schedule(); };
+  document.addEventListener("scroll", scroll, true);
   doc.addEventListener("transitionend", schedule, true);
   doc.addEventListener("animationend", schedule, true);
   refreshAvatarLayout = schedule;
@@ -525,6 +625,7 @@ function watchAvatarLayout(frame: HTMLIFrameElement): void {
     doc.removeEventListener("lostpointercapture", end, true);
     mutations.disconnect();
     sizes.disconnect();
+    document.removeEventListener?.("scroll", scroll, true);
     doc.removeEventListener("transitionend", schedule, true);
     doc.removeEventListener("animationend", schedule, true);
     if (pending) cancelAnimationFrame(pending);
@@ -557,7 +658,8 @@ function layoutAvatarOverlayFrame(): void {
   frame.style.height = `${Math.round(height)}px`;
   if (!avatarPosition) {
     frame.style.left = `${Math.round(left)}px`;
-    frame.style.top = `${Math.round(top)}px`;
+    avatarDefaultTop = Math.round(top);
+    frame.style.top = `${avatarDefaultTop}px`;
   }
   refreshAvatarLayout?.();
 }

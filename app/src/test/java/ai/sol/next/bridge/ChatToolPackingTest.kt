@@ -2,6 +2,9 @@
 package ai.sol.next.bridge
 
 import kotlinx.serialization.json.*
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -38,6 +41,74 @@ class ChatToolPackingTest {
         assertFalse(ChatToolPacking.canAdjustParameter(rejection("Too many tools. parallel_tool_calls")))
         assertFalse(ChatToolPacking.canAdjustParameter("""{"error":{"accepted":true,"message":"parallel_tool_calls"}}"""))
         assertTrue(ChatToolPacking.canAdjustParameter("""{"error":{"code":"unsupported_parameter","param":"parallel_tool_calls"}}"""))
+    }
+
+    @Test fun explicitParameterRejectionsMayMentionAcceptanceUsageOrOutputLimits() {
+        for (plain in listOf(
+            "stream_options is not accepted by this model",
+            "stream_options does not support usage",
+            "max_tokens exceeds the limit for output tokens",
+            "unsupported stream_options.include_usage",
+            "reasoning_content must be passed back",
+        )) assertTrue(plain, ChatToolPacking.canAdjustParameter(plain, 400))
+        assertTrue(ChatToolPacking.canAdjustParameter(
+            """{"error":{"message":"Streaming is not supported for this model."}}""", 400))
+        for (status in listOf(400, 422)) {
+            val limit = """{"status":$status,"error":{"param":"tools","message":"Too many tools."}}"""
+            assertTrue(ChatToolPacking.rejected(status, limit))
+            assertFalse(ChatToolPacking.canAdjustParameter(limit, status))
+            for ((param, message) in listOf(
+                "stream_options" to "stream_options is not accepted by this model",
+                "stream_options" to "This model does not support usage",
+                "stream_options.include_usage" to "stream_options does not support usage reporting",
+                "max_tokens" to "max_tokens exceeds the maximum number of output tokens",
+                "max_completion_tokens" to "The maximum is 4096 output tokens",
+            )) {
+                val raw = """{"status":$status,"error":{"code":"unsupported_parameter","param":"$param","message":"$message"}}"""
+                assertTrue(raw, ChatToolPacking.canAdjustParameter(raw, status))
+            }
+            assertTrue(ChatToolPacking.canAdjustParameter(
+                """{"status":$status,"message":"stream_options is not accepted by this model"}""", status))
+        }
+    }
+
+    @Test fun progressBillingAndAmbiguousFailuresStillPreventParameterRetries() {
+        val msg = "stream_options is not accepted by this model"
+        val raw = """{"status":400,"error":{"param":"stream_options","message":"$msg"}}"""
+        for (bad in listOf(
+            raw.replace("400", "422"), raw.replace("400", "\"400\""), raw.replace("400", "200"),
+            raw.replace(msg, "stream_options was accepted by this model"),
+            raw.replace(msg, "stream_options is not accepted. Request already executed."),
+            raw.replace(msg, "stream_options does not support usage. Output received."),
+            raw.replace(msg, "stream_options does not support usage. Retry later."),
+            raw.replace(msg, "stream_options does not support usage. Service charged."),
+            raw.replace(msg, "stream_options does not support usage. Billing unavailable."),
+            raw.replace(msg, "stream_options does not support usage. Request sent."),
+            raw.replace(msg, "stream_options may have run"),
+            """{"error":{"message":"invalid model"},"request_id":"stream_options"}""",
+            """{"error":{"message":"Invalid max_tokens. Generated 43 output tokens."}}""",
+            raw.replace("\"param\"", "\"usage\":{\"output_tokens\":1},\"param\""),
+            raw.replace("\"error\"", "\"usage\":{},\"error\""),
+            raw.replace("\"error\"", "\"output\":[],\"error\""),
+            raw.replace("\"error\"", "\"accepted\":true,\"error\""),
+            raw.replace("\"error\"", "\"sent\":true,\"error\""),
+            raw.replace("\"error\"", "\"detail\":{\"usage\":{}},\"error\""),
+            raw.replace("\"error\"", "\"status\":400,\"error\""),
+            raw.replace("\"param\"", "\"code\":\"billing_error\",\"param\""),
+        )) assertFalse(bad, ChatToolPacking.canAdjustParameter(bad, 400))
+        val limit = raw.replace("stream_options", "tools").replace("tools is not accepted by this model", "Too many tools")
+        assertFalse(ChatToolPacking.rejected(422, limit))
+        assertFalse(ChatToolPacking.rejected(400, limit.replace("400", "\"400\"")))
+        assertFalse(ChatToolPacking.rejected(400, limit.replace("\"error\"", "\"usage\":{},\"error\"")))
+    }
+
+    @Test fun explicitHttpNoRetryHeadersOverrideParameterNegotiation() {
+        val req = Request.Builder().url("https://relay.invalid/v1/chat/completions").build()
+        for ((key, value) in listOf("Retry-After" to "0", "x-should-retry" to "false")) {
+            val response = Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                .code(400).message("Bad Request").header(key, value).build()
+            assertFalse(ResponsesRelayPolicy.canNegotiate(response))
+        }
     }
 
     @Test fun wrapperCannotExecuteTextOrExpandAccess() {

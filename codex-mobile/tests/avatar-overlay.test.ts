@@ -306,6 +306,82 @@ test("Mini parks its transparent drag corners clear of send, even after a chat r
   expect(Math.abs(center()[1]-568)).toBeLessThan(1);
 });
 
+test("Mini keeps the active error, resume and diagnostics tappable and follows scrolling",()=>{
+  const {f,paint,center,hits,resize,mutation,watched}=touchMini();
+  const [x,y]=center();
+  let top=y-36;
+  const card={getBoundingClientRect:()=>({top,bottom:top+92,left:8,right:405,width:397,height:92})};
+  const button={isConnected:true,closest:()=>card,classList:{contains:(k:string)=>k==="codex-phone-recovery"}};
+  f.document.querySelector=()=>button.isConnected?button:null;
+  mutation([{type:"childList",target:{ownerDocument:f.document},addedNodes:[button]}]);paint();
+  expect(watched.has(card)).toBe(true);
+  expect(hits(x,y)).toBe(false);
+  top=center()[1]-25;
+  f.handlers.get("scroll")!();paint();
+  expect(hits(center()[0],top+25)).toBe(false);
+  top=0;
+  f.window.innerHeight=230;resize();paint();
+  expect(hits(center()[0],70)).toBe(false);
+  button.isConnected=false;
+  mutation([{type:"childList",target:{ownerDocument:f.document}}]);paint();
+  expect(watched.has(card)).toBe(false);
+  expect(hits(...center() as [number,number])).toBe(true);
+});
+
+test("Mini clears the newest assistant reply and its toolbar without rescanning while scrolling or streaming",()=>{
+  const {f,paint,center,pointer,hits,mutation,watched,resize}=touchMini();
+  const original=center(), [x,y]=original;
+  const answerSelector='[data-markdown-text-style="assistant-message"]';
+  let top=y-50, rowHeight=84, scans=0;
+  const box=(height:number)=>({top,bottom:top+height,width:382,height,left:16,right:398});
+  const row={getBoundingClientRect:()=>box(rowHeight)};
+  const reply={
+    nodeType:1,isConnected:true,matches:(s:string)=>s===answerSelector,closest:()=>row,
+    getBoundingClientRect:()=>box(rowHeight-50),contains:(node:any)=>node===reply,
+  };
+  const main={ownerDocument:f.document,querySelectorAll:(s:string)=>{
+    expect(s).toBe(answerSelector);
+    scans++;
+    return reply.isConnected?[reply]:[];
+  }};
+  const composer={
+    isConnected:true,getClientRects:()=>[{}],closest:(s:string)=>s==="main"?main:null,
+    getBoundingClientRect:()=>({top:750,bottom:828,left:16,right:398,width:382,height:78}),
+  };
+  f.document.querySelectorAll=()=>[composer];
+  mutation([{type:"childList",target:main,addedNodes:[reply]}]);paint();
+  expect(watched.has(row)).toBe(true);
+  expect(hits(x,top+10)).toBe(false);
+  expect(hits(x,top+68)).toBe(false);
+  expect(hits(...center() as [number,number])).toBe(true);
+  const initialScans=scans;
+  for(let i=0;i<30;i++){
+    top+=.3;
+    mutation([{type:"childList",target:main,addedNodes:[{nodeType:3}]}]);
+    f.handlers.get("scroll")!();paint();
+    expect(hits(x,top+28)).toBe(false);
+    expect(hits(x,top+65)).toBe(false);
+  }
+  expect(scans).toBe(initialScans);
+  top=25;
+  f.handlers.get("scroll")!();paint();
+  expect(center()).toEqual(original);
+  top=y-50;rowHeight=94;
+  resize();paint();
+  const [mx,my]=center();
+  pointer("pointerdown",mx,my);pointer("pointermove",x-20,y-15);paint();
+  expect(hits(x-20,y-15)).toBe(true);
+  pointer("pointerup",x-20,y-15);paint();
+  expect(hits(x-20,y-15)).toBe(false);
+  top=-600;rowHeight=1340;resize();paint();
+  expect(hits(x-20,720)).toBe(false);
+  expect(hits(...center() as [number,number])).toBe(true);
+  reply.isConnected=false;
+  mutation([{type:"childList",target:main,addedNodes:[]}]);paint();
+  expect(watched.has(row)).toBe(false);
+  expect(center()).toEqual([x-20,y-15]);
+});
+
 test("Mini keeps the composer tappable in a short viewport with no free parking spot",()=>{
   const {f,paint,hits,center}=touchMini();
   f.window.innerHeight=240;

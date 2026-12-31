@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.9-build.1125",
+  "tag": "v0.3.9-build.1126",
   "versionName": "0.3.9",
-  "versionCode": 1125,
-  "version_code": 1125,
-  "publishedAt": "2026-12-31T07:17:21Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125",
+  "versionCode": 1126,
+  "version_code": 1126,
+  "publishedAt": "2026-12-31T11:59:28Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126",
   "mirrors": [],
-  "tag_name": "v0.3.9-build.1125",
-  "name": "codex go 0.3.9 · Build 1125",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1125",
-  "published_at": "2026-12-31T07:17:21Z",
+  "tag_name": "v0.3.9-build.1126",
+  "name": "codex go 0.3.9 · Build 1126",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1126",
+  "published_at": "2026-12-31T11:59:28Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.9-build.1125-arm64.apk",
-      "size": 599083792,
-      "digest": "sha256:2462b0aaf3e477e22a7042ff8ef0f7fe162af4ead43b39cd4f45eb25cdd22e1e",
-      "sha256": "2462b0aaf3e477e22a7042ff8ef0f7fe162af4ead43b39cd4f45eb25cdd22e1e",
-      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1125-arm64.apk",
+      "name": "Sol-Next-v0.3.9-build.1126-arm64.apk",
+      "size": 599132944,
+      "digest": "sha256:a715ca3ef8de2dcefab2b73fa821f1d526a449f781900c487184c4d9db3b894a",
+      "sha256": "a715ca3ef8de2dcefab2b73fa821f1d526a449f781900c487184c4d9db3b894a",
+      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1126-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1125-arm64.apk",
-  "arm64SizeBytes": 599083792,
-  "arm64Sha256": "2462b0aaf3e477e22a7042ff8ef0f7fe162af4ead43b39cd4f45eb25cdd22e1e",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1125/Sol-Next-v0.3.9-build.1125-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1126-arm64.apk",
+  "arm64SizeBytes": 599132944,
+  "arm64Sha256": "a715ca3ef8de2dcefab2b73fa821f1d526a449f781900c487184c4d9db3b894a",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1126/Sol-Next-v0.3.9-build.1126-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1125.sidx",
-      "size": 1700628,
-      "sha256": "f0f0a25ef6845bcdcd98afce7d217419fba59c46d13cf7902d8fa73231ae35d6"
+      "name": "arm64-1126.sidx",
+      "size": 1702388,
+      "sha256": "2d44ad280579b61986cfa71ad150d94f25687031f69430405b3ffe9fe75394fc"
     },
     "from": [
       {
-        "versionCode": 1124,
-        "baseSha256": "0a8877137a350a9db5dcba5b260c769056e2881ad81591ebbc107afb7de458cf",
-        "name": "arm64-1124-1125.snd.gz",
-        "size": 35537648,
-        "sha256": "4ac3e6bddde7ea51f7ebe256169dfb3d574ca90e0be05b50f7a575318c0e9401"
+        "versionCode": 1125,
+        "baseSha256": "2462b0aaf3e477e22a7042ff8ef0f7fe162af4ead43b39cd4f45eb25cdd22e1e",
+        "name": "arm64-1125-1126.snd.gz",
+        "size": 108708169,
+        "sha256": "0f7852e55f91e3d80e80441b19f959d9ee3084d1e8b0a1f5ec92aa66aaaae273"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】更多模型可直接调用手机、浏览器和已连接的插件工具。\n【优化】自动适配不同模型的工具调用方式，连续执行任务时更准确地接续上一步。\n【修复】解决部分工具找不到、同名工具混淆、操作结果缺失时被误判为成功的问题。\n\n[Added] More models can use phone, browser, and connected plugin tools directly.\n[Improved] Codex Go adapts to how each model uses tools and keeps track of results across multi-step tasks.\n[Fixed] Resolved missing tools, ambiguity between tools with the same name, and missing results being reported as successful.",
-  "body": "## codex go 0.3.9 · Build 1125\n\n【新增】更多模型可直接调用手机、浏览器和已连接的插件工具。\n\n【优化】自动适配不同模型的工具调用方式，连续执行任务时更准确地接续上一步。\n\n【修复】解决部分工具找不到、同名工具混淆、操作结果缺失时被误判为成功的问题。\n\n[Added] More models can use phone, browser, and connected plugin tools directly.\n\n[Improved] Codex Go adapts to how each model uses tools and keeps track of results across multi-step tasks.\n\n[Fixed] Resolved missing tools, ambiguity between tools with the same name, and missing results being reported as successful.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1125` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1125-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1125-arm64.apk) · 599,083,792 bytes (571.3 MiB)\n- SHA-256 `2462b0aaf3e477e22a7042ff8ef0f7fe162af4ead43b39cd4f45eb25cdd22e1e`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1125.zip)\n"
+  "notes": "【新增】模型服务异常时，可查看更具体的原因和处理建议。\n【优化】自动适配不同模型，连续对话和工具调用更顺畅。\n【修复】修复部分对话中断、错误提示不准确和任务重复执行的问题。\n\n[Added] Clearer guidance when a model service is unavailable.\n[Improved] Smoother conversations and tool use across different models.\n[Fixed] Resolved some interrupted replies, misleading error messages and repeated actions.",
+  "body": "## codex go 0.3.9 · Build 1126\n\n【新增】模型服务异常时，可查看更具体的原因和处理建议。\n\n【优化】自动适配不同模型，连续对话和工具调用更顺畅。\n\n【修复】修复部分对话中断、错误提示不准确和任务重复执行的问题。\n\n[Added] Clearer guidance when a model service is unavailable.\n\n[Improved] Smoother conversations and tool use across different models.\n\n[Fixed] Resolved some interrupted replies, misleading error messages and repeated actions.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1126` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1126-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1126-arm64.apk) · 599,132,944 bytes (571.4 MiB)\n- SHA-256 `a715ca3ef8de2dcefab2b73fa821f1d526a449f781900c487184c4d9db3b894a`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1126.zip)\n"
 }

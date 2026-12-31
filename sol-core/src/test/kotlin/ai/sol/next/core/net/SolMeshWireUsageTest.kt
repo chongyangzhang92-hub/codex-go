@@ -78,6 +78,63 @@ class SolMeshWireUsageTest {
         }
     }
 
+    @Test fun nativeToolArgumentsPreserveExternalIdsAndLiteralTagsAcrossProtocols() = runBlocking {
+        val args = """{"id":"#12","text":"<think>literal</think>,]","items":[{"from_id":"#9"}]}"""
+        val encoded = JsonPrimitive(args)
+        val tools = Json.parseToJsonElement("""
+            [{"type":"function","function":{"name":"lookup","parameters":{"type":"object",
+              "properties":{"id":{"type":"string"},"text":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}}}}}]
+        """).jsonArray
+        val fixtures = listOf(
+            SolProviderGateway.PROTO_OPENAI to sse(
+                """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":$encoded}}]},"finish_reason":"tool_calls"}]}""",
+                "[DONE]"),
+            SolProviderGateway.PROTO_OPENAI_RESPONSES to sse(
+                """{"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","name":"lookup","call_id":"call_1","arguments":$encoded}]}}"""),
+            SolProviderGateway.PROTO_ANTHROPIC to sse(
+                """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"lookup","id":"call_1","input":{}}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":$encoded}}""",
+                """{"type":"content_block_stop","index":0}""",
+                """{"type":"message_delta","delta":{"stop_reason":"tool_use"}}""", """{"type":"message_stop"}"""),
+            SolProviderGateway.PROTO_GEMINI to sse(
+                """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"id":"call_1","name":"lookup","args":$args}}]}}]}"""),
+        )
+        MockWebServer().use { server ->
+            for ((protocol, fixture) in fixtures) {
+                server.enqueue(fixture)
+                val result = client(server, protocol).streamChat(
+                    messages = listOf(SolMeshClient.ChatMessage("user", "check")), toolsJson = tools,
+                )
+                val call = result.toolCalls.single()
+                assertEquals(protocol, "lookup", call.name)
+                assertEquals(protocol, Json.parseToJsonElement(args), Json.parseToJsonElement(call.argumentsJson))
+            }
+        }
+    }
+
+    @Test fun promptOnlyToolRecoveryKeepsQuotedTagsAndIgnoresHiddenCalls() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400)
+                .setBody("""{"error":{"message":"This model does not support tools."}}"""))
+            val hidden = """<think><tool_call>{"name":"lookup","arguments":{"id":"hidden"}}</tool_call></think>"""
+            val args = """{"id":"#12","text":"<think>literal</think>"}"""
+            val reply = hidden + """<tool_call>{"name":"lookup","arguments":$args}</tool_call>"""
+            server.enqueue(sse(
+                """{"choices":[{"delta":{"content":${JsonPrimitive(reply)}}}]}""",
+                """{"choices":[{"delta":{},"finish_reason":"stop"}]}""", "[DONE]"))
+            val tools = Json.parseToJsonElement("""
+                [{"type":"function","function":{"name":"lookup","parameters":{"type":"object",
+                  "properties":{"id":{"type":"string"},"text":{"type":"string"}}}}}]
+            """).jsonArray
+            val visible = StringBuilder()
+            val result = client(server).streamChat(messages = listOf(SolMeshClient.ChatMessage("user", "check")),
+                toolsJson = tools, onToken = { visible.append(it) })
+            assertEquals(Json.parseToJsonElement(args), Json.parseToJsonElement(result.toolCalls.single().argumentsJson))
+            assertFalse("hidden" in visible || "hidden" in result.text)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test fun completedResponseDoesNotRepeatTextOrToolJson() {
         val parts=mutableListOf<String>()
         val collector=SolMeshClient.ResponseUsageDeltas { parts+=it }

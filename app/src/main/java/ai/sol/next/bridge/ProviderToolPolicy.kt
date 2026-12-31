@@ -60,6 +60,9 @@ internal object ProviderToolPolicy {
     private fun JsonObject.string(key: String): String =
         requireNotNull((get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content)
 
+    private fun JsonObject.optionalString(key: String): String? =
+        if (get(key) == null || get(key) is JsonNull) null else string(key)
+
     /** A relay may answer a streaming request with one buffered Messages response. */
     fun forwardAnthropicJson(
         body: JsonObject,
@@ -89,10 +92,10 @@ internal object ProviderToolPolicy {
                     block["input"]?.let { writer.toolArguments(index, it.jsonObject.toString()) }
                     ids += id
                 }
-                "thinking" -> if ("signature" in block && block.string("signature").isNotBlank()) {
+                "thinking" -> if (!block.optionalString("signature").isNullOrBlank()) {
                     signed += JsonObject(block.filterKeys { it == "type" || it == "thinking" || it == "signature" })
                 }
-                "redacted_thinking" -> if (block.string("data").isNotEmpty()) {
+                "redacted_thinking" -> if (!block.optionalString("data").isNullOrEmpty()) {
                     signed += JsonObject(block.filterKeys { it == "type" || it == "data" })
                 }
                 else -> error("Unexpected Anthropic content block")
@@ -104,6 +107,6 @@ internal object ProviderToolPolicy {
         val input = count("input_tokens")?.let { it.toLong() + (cached ?: 0) + (count("cache_creation_input_tokens") ?: 0) }
         writer.finish(input, count("output_tokens")?.toLong(), cached, null)
         // finish validates every ID, argument, declaration and tool selection before publishing.
-        if (ids.isNotEmpty() && signed.isNotEmpty()) replay.rememberAnthropicThinking(ids, signed)
+        if (ids.isNotEmpty()) replay.rememberAnthropicThinking(ids, signed)
     }
 }

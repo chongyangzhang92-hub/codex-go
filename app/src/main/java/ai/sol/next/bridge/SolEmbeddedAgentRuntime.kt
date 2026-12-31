@@ -1994,7 +1994,7 @@ class SolEmbeddedAgentRuntime(
         }
         val route = selected.routeSnapshot
         if (!SolProviderGateway.isAllowedDeepSeekModel(route.model, route.baseUrl, route.isBuiltInCharity)) {
-            writeSimpleResponse(out, 403, "Forbidden", "application/json", """{"error":"model_policy"}""".toByteArray())
+            writeSimpleResponse(out, 403, "Forbidden", "application/json", """{"error":{"type":"model_policy","message":"当前模型不符合所选服务的要求，请在模型设置中重新选择。"}}""".toByteArray())
             return
         }
 
@@ -2175,8 +2175,10 @@ class SolEmbeddedAgentRuntime(
                             try {
                                 app.managedModelClient(consent).chat(consent, payload) { source ->
                                     if (event == null) revoke?.cancel()
-                                    if (app.activeManagedModel() !== consent || activeTurn.get() !== turn || !ownsAccount())
-                                        throw ai.sol.next.auth.ModelServiceDenied()
+                                    if (activeTurn.get() !== turn || !ownsAccount() || account == null ||
+                                        !account.sameInferenceSession(app.auth.account.value) ||
+                                        app.activeManagedModel() !== consent || (event != null && !liveGrantCurrent()))
+                                        throw ai.sol.next.auth.ManagedContextChanged()
                                     val wire = if (quick != null) request else parsedReq
                                     ManagedResponsesStream.forward(source, out, route.model, wire, delivery)
                                     if (event != null && ai.sol.next.BuildConfig.DEBUG) android.util.Log.d(
@@ -2205,10 +2207,14 @@ class SolEmbeddedAgentRuntime(
                         """{"error":{"type":"turn_ended","message":"本次请求已停止。"}}""".toByteArray())
                     return
                 }
-                val expired = e is ai.sol.next.auth.ModelServiceDenied || e is ai.sol.next.auth.ModelServiceOfferChanged
-                if (expired) app.clearManagedModel(consent)
+                // A late response can race turnover of the local task, login or model.
+                // Never invalidate the shared selection on behalf of an obsolete task.
+                val failure = ai.sol.next.auth.managedFailure(e, contextCurrent =
+                    activeTurn.get() === turn && ownsAccount() && account != null &&
+                        account.sameInferenceSession(app.auth.account.value) &&
+                        app.activeManagedModel() === consent && (event == null || liveGrantCurrent()))
+                if (failure.clearConsent) app.clearManagedModel(consent)
                 if (sendError) {
-                    val failure = ai.sol.next.auth.managedFailure(e)
                     val data = buildJsonObject {
                         put("error", buildJsonObject { put("type", failure.type); put("message", failure.message) })
                     }.toString()
@@ -2308,7 +2314,11 @@ class SolEmbeddedAgentRuntime(
                             app.ccSwitch.recordUsage(backup?.id ?: initialState.activeChatProfileId, backup != null)
                         }
                     }
-                    CcSwitchChatFailover.checkRejection(response, !accepted && index < backups.size && currentRoute())
+                    // A refusal can be inspected by profile selection, wire negotiation and diagnosis.
+                    // Reuse a single bounded read, including when the first read times out.
+                    val checked = if (response.code == 403 && MobileModelRecovery.hasRefusalEnvelope(response))
+                        ResponsesRelayPolicy.probeOnce(response) else response
+                    CcSwitchChatFailover.checkRejection(checked, !accepted && index < backups.size && currentRoute())
                 }
                 val routeSession = if (backup != null) ResponsesSession(route) else if (chosenConfig != null && !chosenConfig.isPrimary) {
                     turn.routeSessions.computeIfAbsent(chosenConfig.catalogSlug) { ResponsesSession(route) }
@@ -2400,15 +2410,13 @@ class SolEmbeddedAgentRuntime(
                                     boundScreen = ordinaryPhoneTurn && backup == null && parsedReq !== initialRequest,
                                 )
                             } catch (chatFailure: UpstreamStatus) {
+                                val wasTrial = chatTrial != null
                                 chatTrial?.invoke(false)
                                 chatTrial = null
                                 val altWire = if (event == null && !accepted && chatFailure.missingChatEndpoint &&
                                     routeSession.canAutoProbeNativeFallback(route, chatFailure.status) && currentRoute()) {
                                     routeHint?.rejected(SolProviderGateway.PROTO_OPENAI)
-                                    routeSession.inferNativeFallbackWire(route.model)
-                                        ?: SolProviderGateway.PROTO_OPENAI_RESPONSES.takeIf {
-                                            firstWire == SolProviderGateway.PROTO_OPENAI
-                                        }
+                                    routeSession.afterChatMiss(route, firstWire, wasTrial, chatFailure)
                                 } else null
                                 when (altWire) {
                                     SolProviderGateway.PROTO_OPENAI_RESPONSES -> {
@@ -2450,7 +2458,11 @@ class SolEmbeddedAgentRuntime(
                     if (currentRoute() && failure !is kotlinx.coroutines.CancellationException) {
                         when (failure) {
                             is java.net.SocketTimeoutException -> recordMobile("chat_timeout")
-                            is UpstreamStatus -> recordMobile("chat_http", failure.status)
+                            is UpstreamStatus -> recordMobile(failure.refusal?.diagnostic ?: when (failure.status) {
+                                403 -> "chat_refused"
+                                408, 504, 524 -> "chat_timeout"
+                                else -> "chat_http"
+                            }, failure.status)
                             else -> recordMobile(if (accepted) "chat_interrupted" else "chat_error")
                         }
                     }
@@ -2481,7 +2493,7 @@ class SolEmbeddedAgentRuntime(
                     runRoute(index)
                     return
                 } catch (_: CcSwitchChatFailover.RejectedBeforeStream) {
-                    // The 429 was closed before any downstream write. Rebuild using only the next profile.
+                    // The explicit rejection was closed before any downstream write. Rebuild using only the next profile.
                 }
             }
         } finally {
@@ -2782,7 +2794,20 @@ class SolEmbeddedAgentRuntime(
         }
 
         fun canAutoProbeNativeFallback(route: SolMeshClient.PrimaryRouteSnapshot, status: Int): Boolean =
-            relayEligible && route == initial && status in setOf(400, 404, 405, 422, 501) && route.model.isNotBlank()
+            relayEligible && route == initial && status in setOf(400, 403, 404, 405, 422, 501) && route.model.isNotBlank()
+
+        fun afterChatMiss(
+            route: SolMeshClient.PrimaryRouteSnapshot, firstWire: String, wasTrial: Boolean, failure: UpstreamStatus,
+        ): String? {
+            if (!failure.missingChatEndpoint || !canAutoProbeNativeFallback(route, failure.status)) return null
+            val responses = SolProviderGateway.PROTO_OPENAI_RESPONSES.takeIf {
+                !wasTrial && firstWire == SolProviderGateway.PROTO_OPENAI
+            }
+            // A relay can host a Messages-only or Gemini-only model. Preserve that
+            // path on actual route misses, never guess another adapter on 403.
+            return if (failure.status == 403 || failure.requiresResponses) responses
+                else inferNativeFallbackWire(route.model) ?: responses
+        }
 
         fun inferNativeFallbackWire(model: String): String? {
             val lower = model.trim().lowercase(Locale.ROOT)
@@ -2913,10 +2938,13 @@ class SolEmbeddedAgentRuntime(
                 send(request.build())
             }
             if (!handled && !relayRejected && route == initial) {
-                unsupportedAt = nanoTime()
                 hint?.rejected(SolProviderGateway.PROTO_OPENAI_RESPONSES)
-                if (hint != null) onChatTrial { complete ->
-                    if (complete) hint.confirmed(SolProviderGateway.PROTO_OPENAI)
+                if (hint == null) unsupportedAt = nanoTime()
+                else onChatTrial { complete ->
+                    if (complete) {
+                        unsupportedAt = nanoTime()
+                        hint.confirmed(SolProviderGateway.PROTO_OPENAI)
+                    }
                 }
             }
             return handled
@@ -2925,7 +2953,13 @@ class SolEmbeddedAgentRuntime(
     }
 
     private class RejectedChatRequest(reason: String) : IllegalStateException(reason)
-    internal class UpstreamStatus(val status: Int, val missingChatEndpoint: Boolean = false) : IOException()
+    internal class UpstreamStatus(
+        val status: Int, val missingChatEndpoint: Boolean = false,
+        val refusal: ResponsesRelayPolicy.Refusal? = null,
+        val requiresResponses: Boolean = false,
+    ) : IOException() {
+        constructor(response: okhttp3.Response) : this(response.code, refusal = ResponsesRelayPolicy.refusal(response))
+    }
 
     private fun callChatCompletionsAndBuildResponsesSse(
         responsesReq: JsonObject,
@@ -3001,19 +3035,31 @@ class SolEmbeddedAgentRuntime(
                 rb.header("Authorization", "Bearer $cleanKey")
             }
             return send(rb.build()).use { resp ->
-                if (!resp.isSuccessful && ResponsesRelayPolicy.missingChatEndpoint(resp)) {
-                    throw UpstreamStatus(resp.code, missingChatEndpoint = true)
+                if (!resp.isSuccessful) {
+                    if (resp.code == 403 && ResponsesRelayPolicy.protocolRefusal(resp, chat = true)) {
+                        throw UpstreamStatus(resp.code, missingChatEndpoint = true)
+                    }
+                    val error = ResponsesRelayPolicy.chatErrorText(resp)
+                    if (error != null && ResponsesRelayPolicy.missingPath(resp.code, error, chat = true)) {
+                        throw UpstreamStatus(resp.code, missingChatEndpoint = true,
+                            requiresResponses = error.contains("/responses", ignoreCase = true))
+                    }
+                    if (resp.code != 400 && resp.code != 422) throw UpstreamStatus(resp)
+                    mayNegotiate = error != null
+                    return@use resp.code to error.orEmpty()
                 }
-                if (!resp.isSuccessful && resp.code != 400 && resp.code != 422) throw UpstreamStatus(resp.code)
-                if (resp.isSuccessful && MobileStreamWire.isEventStream(resp)) {
+                if (MobileStreamWire.isEventStream(resp)) {
                     ManagedResponsesStream.forwardChat(checkNotNull(resp.body).source(), out, route.model,
                         responsesReq, delivery, replay, packing, visibleTools)
                     if (packing != null && delivery.completed) routeSession?.rememberPackedTools(route)
                     return null
                 }
-                mayNegotiate = !resp.isSuccessful && ResponsesRelayPolicy.canNegotiate(resp) &&
-                    !MobileStreamWire.isEventStream(resp)
-                resp.code to resp.body?.string().orEmpty()
+                val reply = checkNotNull(resp.body)
+                if (reply.contentLength() > ManagedResponsesStream.MAX_WIRE_BYTES ||
+                    reply.source().request(ManagedResponsesStream.MAX_WIRE_BYTES + 1)) {
+                    throw ManagedResponsesStream.StreamFormatException("Chat response exceeded limit")
+                }
+                resp.code to reply.string()
             }
         }
         var effortAllowed = routeSession?.supportsChatEffort(route) ?: true
@@ -3045,42 +3091,42 @@ class SolEmbeddedAgentRuntime(
             includeParallelToolCalls = parallelToolsAllowed,
         ) ?: return null
         // Retry only explicit parameter validation failures, never a started or lost stream.
-        while (code == 400 || code == 422) {
+        while (mayNegotiate && (code == 400 || code == 422)) {
             val currentEffort = activeEffort
+            val parameter = ModelParameterError.decode(raw, code, chat = true)
             when {
-                !mayNegotiate -> break
                 ChatToolPacking.rejected(code, raw) -> {
                     if (packing != null) break
                     packing = ChatToolPacking.create(translatedBase) ?: break
                 }
-                !ChatToolPacking.canAdjustParameter(raw) -> break
+                parameter == null -> break
                 streamAllowed && MobileStreamWire.unsupported(code, raw) -> {
                     streamAllowed = false
                     routeSession?.rememberStreamUnsupported(route)
                 }
                 streamAllowed && streamUsageAllowed &&
-                    (raw.contains("stream_options", true) || raw.contains("include_usage", true)) -> {
+                    (parameter.contains("stream_options", true) || parameter.contains("include_usage", true)) -> {
                     streamUsageAllowed = false
                     routeSession?.rememberStreamUsageUnsupported(route)
                 }
-                cacheKeyAllowed && raw.contains("prompt_cache_key", true) -> {
+                cacheKeyAllowed && parameter.contains("prompt_cache_key", true) -> {
                     cacheKeyAllowed = false
                     routeSession?.rememberPromptCacheKeyUnsupported(route)
                 }
                 maxTokensAllowed &&
-                    (raw.contains("max_tokens", true) || raw.contains("max_completion_tokens", true)) -> {
+                    (parameter.contains("max_tokens", true) || parameter.contains("max_completion_tokens", true)) -> {
                     maxTokensAllowed = false
                     routeSession?.rememberChatMaxTokensUnsupported(route)
                 }
-                parallelToolsAllowed && raw.contains("parallel_tool_calls", true) -> {
+                parallelToolsAllowed && parameter.contains("parallel_tool_calls", true) -> {
                     parallelToolsAllowed = false
                     routeSession?.rememberParallelToolCallsUnsupported(route)
                 }
                 currentEffort != null &&
-                    (raw.contains("reasoning_effort", true) ||
-                        (raw.contains("reasoning", true) && raw.contains("effort", true))) -> {
+                    (parameter.contains("reasoning_effort", true) ||
+                        (parameter.contains("reasoning", true) && parameter.contains("effort", true))) -> {
                     if (routeSession != null) {
-                        when (val nextDecision = routeSession.handleChatEffortRejection(route, currentEffort, raw, levels)) {
+                        when (val nextDecision = routeSession.handleChatEffortRejection(route, currentEffort, parameter, levels)) {
                             is ChatEffortDecision.Use -> activeEffort = nextDecision.effort
                             ChatEffortDecision.Omit -> {
                                 activeEffort = null
@@ -3088,7 +3134,7 @@ class SolEmbeddedAgentRuntime(
                             }
                         }
                     } else {
-                        val paramUnsupported = isChatEffortParamUnsupportedError(raw, currentEffort)
+                        val paramUnsupported = isChatEffortParamUnsupportedError(parameter, currentEffort)
                         val stepped = if (paramUnsupported) null else nextFallbackChatEffort(currentEffort, levels)
                         activeEffort = stepped
                         if (stepped == null && (paramUnsupported || currentEffort.trim().lowercase(Locale.ROOT) in setOf("low", "medium"))) {
@@ -3096,7 +3142,7 @@ class SolEmbeddedAgentRuntime(
                         }
                     }
                 }
-                !recover && raw.contains("reasoning_content", true) &&
+                !recover && parameter.contains("reasoning_content", true) &&
                     SolProviderGateway.isDeepSeekFamilyTarget(route.model, route.baseUrl) -> {
                         activeEffort = null
                         effortAllowed = false
@@ -3430,8 +3476,9 @@ class SolEmbeddedAgentRuntime(
 
         var response = openAttempt()
         var retries = 0
-        while (response.code in setOf(400, 422) && retries < 3) {
-            val errBody = runCatching { response.peekBody(16_384L).string() }.getOrDefault("")
+        while (response.code in setOf(400, 422) && retries < 3 && ResponsesRelayPolicy.canNegotiate(response)) {
+            val raw = ResponsesRelayPolicy.boundedErrorText(response) ?: break
+            val errBody = ModelParameterError.decode(raw, response.code) ?: break
             val adjusted = when {
                 useCacheControl && (errBody.contains("cache_control", true) ||
                     (errBody.contains("system", true) && errBody.contains("string", true))) -> {
@@ -3449,11 +3496,6 @@ class SolEmbeddedAgentRuntime(
                     routeSession?.rememberAnthropicMaxTokensCap(route, 8_192)
                     true
                 }
-                useThinking && !modelSupportsThinking -> {
-                    useThinking = false
-                    routeSession?.rememberAnthropicThinkingUnsupported(route)
-                    true
-                }
                 else -> false
             }
             if (!adjusted) break
@@ -3467,7 +3509,7 @@ class SolEmbeddedAgentRuntime(
                 MobileProviderStream.forward(false, checkNotNull(resp.body).source(), out, route.model, responsesReq, delivery, replay)
                 return null
             }
-            if (!resp.isSuccessful) throw UpstreamStatus(resp.code)
+            if (!resp.isSuccessful) throw UpstreamStatus(resp)
             val source = checkNotNull(resp.body).source()
             if (source.request(ManagedResponsesStream.MAX_WIRE_BYTES + 1)) {
                 throw ManagedResponsesStream.StreamFormatException("Anthropic response exceeded limit")
@@ -3561,10 +3603,12 @@ class SolEmbeddedAgentRuntime(
         }
 
         var response = openAttempt()
-        if (useThinkingConfig && response.code in setOf(400, 422)) {
-            val errBody = runCatching { response.peekBody(16_384L).string() }.getOrDefault("")
-            if (AiStudioInference.rejectsThinking(errBody) ||
-                (!studio && (errBody.contains("thinking", true) || !isKnownGeminiThinking))) {
+        var inspectedError: String? = null
+        if (useThinkingConfig && response.code in setOf(400, 422) && ResponsesRelayPolicy.canNegotiate(response)) {
+            inspectedError = ResponsesRelayPolicy.boundedErrorText(response).orEmpty()
+            val rejected = ModelParameterError.decode(inspectedError, response.code)
+            if (rejected != null && (AiStudioInference.rejectsThinking(rejected) || (!studio && "thinking" in rejected))) {
+                inspectedError = null
                 response.close()
                 useThinkingConfig = false
                 routeSession?.rememberGeminiThinkingConfigUnsupported(route)
@@ -3578,10 +3622,10 @@ class SolEmbeddedAgentRuntime(
                 return null
             }
             if (studio && resp.code in setOf(400, 422)) {
-                val error = runCatching { resp.peekBody(16_384L).string() }.getOrDefault("")
+                val error = inspectedError ?: ResponsesRelayPolicy.boundedErrorText(resp).orEmpty()
                 AiStudioInference.rejection(error)?.let { throw RejectedChatRequest(it) }
             }
-            if (!resp.isSuccessful) throw UpstreamStatus(resp.code)
+            if (!resp.isSuccessful) throw UpstreamStatus(resp)
             val source = checkNotNull(resp.body).source()
             if (source.request(ManagedResponsesStream.MAX_WIRE_BYTES + 1)) {
                 throw ManagedResponsesStream.StreamFormatException("Gemini response exceeded limit")
@@ -4583,10 +4627,19 @@ class SolEmbeddedAgentRuntime(
             }
             val (kind, message) = when (failure) {
                 is RejectedChatRequest -> "invalid_request_error" to failure.message.orEmpty()
-                is UpstreamStatus -> "upstream_error" to when (failure.status) {
-                    401, 403 -> "模型服务拒绝授权（HTTP $code），请检查模型设置中的账号和密钥。"
-                    429 -> "模型服务已限流（HTTP 429），请稍后再试。"
-                    in 300..399 -> "模型服务要求跳转，请在模型设置中填写最终接口地址。"
+                is UpstreamStatus -> "upstream_error" to when {
+                    failure.refusal == ResponsesRelayPolicy.Refusal.QUOTA || code == 402 ->
+                        "模型服务可用额度不足（HTTP $code），请检查服务余额或切换模型。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.AUTH || code == 401 ->
+                        "身份验证失败（HTTP $code），请检查模型设置中的账号和密钥。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.MODEL ->
+                        "模型服务未开放当前模型（HTTP $code），请检查所选模型。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.SIZE || code == 413 ->
+                        "本次输入过长（HTTP $code），请缩小附件或分段发送。"
+                    failure.refusal == ResponsesRelayPolicy.Refusal.LIMIT || code == 429 ->
+                        "模型服务已限流（HTTP $code），请稍后再试。"
+                    code == 403 -> "模型服务拒绝了本次请求（HTTP 403）。请检查模型或中转服务的访问限制。"
+                    failure.status in 300..399 -> "模型服务要求跳转，请在模型设置中填写最终接口地址。"
                     else -> upstreamFailureMessage(code)
                 }
                 is java.net.UnknownHostException -> "upstream_dns" to "无法解析模型服务地址，请检查网络或模型设置。"
@@ -4730,43 +4783,21 @@ class SolEmbeddedAgentRuntime(
             }
         }
 
-        internal fun classifyNativeReasoningError(errText: String, payload: JsonObject): NativeReasoningErrorKind {
-            val reasoningObj = payload["reasoning"] as? JsonObject ?: return NativeReasoningErrorKind.NONE
-            val hasSummary = "summary" in reasoningObj
-            val effortLower = (reasoningObj["effort"] as? JsonPrimitive)?.contentOrNull
-                ?.trim()?.lowercase(Locale.ROOT).orEmpty()
-            val hasEffort = effortLower.isNotEmpty()
-            val lower = errText.lowercase(Locale.ROOT)
-            val mentionsSummary = lower.contains("reasoning.summary") ||
-                lower.contains("reasoning_summary") ||
-                ((lower.contains("summary") || lower.contains("summaries")) && !lower.contains("effort"))
-            if (hasSummary && mentionsSummary) {
+        internal fun classifyNativeReasoningError(errText: String, payload: JsonObject, status: Int? = null): NativeReasoningErrorKind {
+            val reasoning = payload["reasoning"] as? JsonObject ?: return NativeReasoningErrorKind.NONE
+            val reason = ModelParameterError.decode(errText, status)?.replace('_', ' ') ?: return NativeReasoningErrorKind.NONE
+            if ("summary" in reasoning && ("summary" in reason || "summaries" in reason) && "effort" !in reason)
                 return NativeReasoningErrorKind.SUMMARY_ONLY
+            if ("reasoning" !in reason && "effort" !in reason) return NativeReasoningErrorKind.NONE
+            val valueError = listOf("invalid value", "unsupported value", "one of", "allowed values", "valid values")
+                .any { it in reason }
+            return when {
+                valueError && "effort" in reasoning -> NativeReasoningErrorKind.EFFORT_VALUE
+                !valueError && listOf("unknown parameter", "unknown field", "unrecognized", "extra inputs",
+                    "additional properties", "unsupported parameter", "unsupported field", "not supported",
+                    "does not support").any { it in reason } -> NativeReasoningErrorKind.REASONING_PARAM_UNSUPPORTED
+                else -> NativeReasoningErrorKind.NONE
             }
-            val mentionsEffortOrReasoning = lower.contains("reasoning.effort") ||
-                lower.contains("reasoning_effort") ||
-                lower.contains("reasoning") ||
-                lower.contains("effort")
-            if (!mentionsEffortOrReasoning) return NativeReasoningErrorKind.NONE
-            val looksLikeValueError = lower.contains("invalid value") ||
-                lower.contains("unsupported value") ||
-                lower.contains("must be one of") ||
-                lower.contains("is not one of") ||
-                lower.contains("expected one of") ||
-                lower.contains("allowed values") ||
-                lower.contains("valid values") ||
-                (effortLower.isNotEmpty() && (lower.contains("'$effortLower'") || lower.contains("\"$effortLower\"")))
-            val explicitParamError = lower.contains("unknown parameter") ||
-                lower.contains("unknown_parameter") ||
-                lower.contains("unknown field") ||
-                lower.contains("unrecognized") ||
-                lower.contains("extra inputs are not permitted") ||
-                lower.contains("additional properties are not allowed") ||
-                lower.contains("unsupported parameter") ||
-                lower.contains("unsupported field") ||
-                (!looksLikeValueError && (lower.contains("not supported") || lower.contains("does not support")))
-            if (explicitParamError) return NativeReasoningErrorKind.REASONING_PARAM_UNSUPPORTED
-            return if (hasEffort) NativeReasoningErrorKind.EFFORT_VALUE else NativeReasoningErrorKind.REASONING_PARAM_UNSUPPORTED
         }
 
         internal fun downgradeNativeReasoningPayload(payload: JsonObject, levels: List<String> = emptyList()): JsonObject? {
@@ -4869,29 +4900,36 @@ class SolEmbeddedAgentRuntime(
                             if (dispatchedIds.isNotEmpty()) {
                                 throw RejectedChatRequest("共享屏幕操作后模型请求失败，请核对当前画面。未自动重试。")
                             }
-                            if (allowChatFallback && !strictComputer && response.code in 500..599 &&
+                            if (allowChatFallback && !strictComputer && (response.code == 403 || response.code in 500..599) &&
                                 onRelayFailure?.invoke(response) == true) return false
                             // Don't buffer or forward opaque gateway error pages.
                             if (response.code in 500..599 && response.code != 501 || response.code in 300..399 ||
                                 response.code in setOf(401, 403, 407, 429)) {
                                 committed = true
-                                writeInferenceFailure(out, UpstreamStatus(response.code))
+                                writeInferenceFailure(out, UpstreamStatus(response))
                                 return true
                             }
-                            val bytes = response.peekBody(256 * 1024L).bytes()
-                            if (useComputer && NativeComputerUseProtocol.rejectedComputerTool(response.code, bytes)) {
+                            val errorBody = ResponsesRelayPolicy.boundedErrorText(response, allowEmpty = true)
+                            if (errorBody == null) {
+                                committed = true
+                                writeInferenceFailure(out, UpstreamStatus(response))
+                                return true
+                            }
+                            val bytes = errorBody.toByteArray(Charsets.UTF_8)
+                            val canNegotiate = ResponsesRelayPolicy.canNegotiate(response)
+                            val canAdjust = canNegotiate && response.code in setOf(400, 422)
+                            if (canAdjust && useComputer && NativeComputerUseProtocol.rejectedComputerTool(response.code, bytes) &&
+                                ModelParameterError.decode(errorBody, response.code) != null) {
                                 if (strictComputer) throw RejectedChatRequest("模型服务拒绝原生 computer 工具，未降级。")
                                 // Only an explicit rejection before any action may switch to MCP.
                                 useComputer = false
                                 retryPayload = initialPayload
                                 return@use
                             }
-                            val unsupported = ResponsesRelayPolicy.canNegotiate(response) &&
-                                ResponsesRelayPolicy.missingPath(response.code, bytes.toString(Charsets.UTF_8))
+                            val unsupported = canNegotiate && ResponsesRelayPolicy.missingPath(response.code, errorBody)
                             if (unsupported && allowChatFallback && !strictComputer) return false
-                            if (!unsupported && response.code in setOf(400, 422) && payloadForAttempt != null) {
-                                val errText = bytes.toString(Charsets.UTF_8)
-                                when (classifyNativeReasoningError(errText, payloadForAttempt)) {
+                            if (canAdjust && !unsupported && payloadForAttempt != null) {
+                                when (classifyNativeReasoningError(errorBody, payloadForAttempt, response.code)) {
                                     NativeReasoningErrorKind.SUMMARY_ONLY -> {
                                         val stripped = stripNativeReasoningSummary(payloadForAttempt)
                                         if (stripped != null) {
@@ -4924,7 +4962,7 @@ class SolEmbeddedAgentRuntime(
                             }
                             if (unsupported || response.code == 501) {
                                 committed = true
-                                writeInferenceFailure(out, UpstreamStatus(response.code))
+                                writeInferenceFailure(out, UpstreamStatus(response))
                                 return true
                             }
                             committed = true
@@ -4975,8 +5013,11 @@ class SolEmbeddedAgentRuntime(
                             }
                         }
                         val body = response.body ?: throw ManagedResponsesStream.StreamFormatException("empty native response")
+                        // Validate tool names against the catalog actually sent. A computer
+                        // turn may have removed the original screen functions entirely.
+                        val replyRequest = if (useComputer) checkNotNull(payloadForAttempt) else request
                         if (request?.get("stream") == JsonPrimitive(true)) {
-                            val converted = NativeJsonResponse.adapt(body.source(), request)
+                            val converted = NativeJsonResponse.adapt(body.source(), checkNotNull(replyRequest))
                             if (converted != null) {
                                 if ((out as? LoopbackReply)?.inference?.job?.isCancelled == true)
                                     throw RejectedChatRequest("本次请求已停止。")
@@ -4997,7 +5038,11 @@ class SolEmbeddedAgentRuntime(
                         out.flush()
                         if (request != null && mediaType.equals("text/event-stream", true)) {
                             val streaming = request["stream"] == JsonPrimitive(true)
-                            val repair = if (streaming) NativeScreenResponse.forStream(request) else NativeScreenResponse.forRequest(request)
+                            val repair = when {
+                                useComputer -> NativeScreenResponse.forRequest(checkNotNull(replyRequest), enforceCatalog = true)
+                                streaming -> NativeScreenResponse.forStream(request)
+                                else -> NativeScreenResponse.forRequest(request)
+                            }
                             if (repair != null) {
                                 repair.forward(body.source(), out, requireTerminal = streaming, onCompleted = onNativeSuccess)
                                 return true

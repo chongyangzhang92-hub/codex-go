@@ -80,6 +80,41 @@ class SolMeshGeminiToolsTest {
         }
     }
 
+    @Test fun completeGeminiCallsAcceptExplicitDefaultsAndKeepIndependentReceipts() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                {"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
+                  {"functionCall":{"name":"lookup","id":null,"args":{"title":"a"},"willContinue":false,"partialArgs":[]}},
+                  {"functionCall":{"name":"lookup","id":"","args":{"title":"b"},"willContinue":false}},
+                  {"functionCall":{"name":"lookup","args":{"title":"c"},"partialArgs":[]}},
+                  {"functionCall":{"name":"lookup","id":"known:4","args":{"title":"d"}}}
+                ]}}]}
+            """.trimIndent()))
+            val calls = client(server).streamChat(messages = listOf(user), toolsJson = tools).toolCalls
+            assertEquals(4, calls.size)
+            assertEquals(4, calls.map { it.id }.distinct().size)
+            assertTrue(calls.all { it.id.isNotBlank() })
+            assertEquals("known:4", calls.last().id)
+            val replies = calls.asReversed().map { response(it.id, it.argumentsJson) }
+            val next = request(ChatMessage("assistant", toolCalls = calls), *replies.toTypedArray())
+            assertEquals(calls.map { it.id }, next.parts(2).map {
+                it.getValue("functionResponse").jsonObject.getValue("id").jsonPrimitive.content
+            })
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun incompleteGeminiCallsAndInvalidNonemptyIdsAreStillRejected() {
+        for (invalid in listOf(
+            """{"willContinue":true}""", """{"willContinue":"false"}""", """{"partialArgs":[{}]}""",
+            """{"partialArgs":{}}""", """{"partialArgs":null}""", """{"id":42}""",
+            """{"id":" "}""", """{"id":"wrong id"}""", """{"id":"${"a".repeat(193)}"}""",
+        )) {
+            val call = Json.parseToJsonElement(invalid).jsonObject
+            assertTrue(invalid, runCatching { SolMeshClient.completeGeminiCallId(call) }.isFailure)
+        }
+    }
+
     @Test fun orphanDoesNotBecomeAReceiptForAnotherToolOrANewUserInstruction() {
         val body = request(ChatMessage("assistant", toolCalls = listOf(first, second)),
             response("unknown", "unrelated"), response("two", "good"), response("two", "good"))

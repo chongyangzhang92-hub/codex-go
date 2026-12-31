@@ -6,7 +6,7 @@ umask 077
 cd "$(dirname "$0")/.."
 root="$(pwd -P)"
 fail() { printf 'Build stopped: %s\n' "$*" >&2; exit 1; }
-mode=online
+mode=upstream
 action=build
 offline=false
 for option in "$@"; do
@@ -14,13 +14,12 @@ case "$option" in
     --help|-h) cat <<'HELP'
 bash scripts/build-public-android.sh [--components] [--offline] [--prepare-only | --test]
 Requires JDK 17, Android SDK 36 + NDK 29, Node 22.12+ and Rust (see docs/BUILD-ANDROID.md).
-By default the first run caches verified runtime inputs for future builds.
+The default downloads pinned upstream components. It never downloads an Android app.
 --components uses independent CLI, terminal, OCR and desktop files without a previous APK.
 --offline uses only local inputs and previously populated development tool caches.
 --prepare-only verifies inputs and builds Web assets without creating a signing key.
 For an existing signing identity set SOL_KEYSTORE (absolute), SOL_KEYSTORE_PASSWORD,
-SOL_KEY_ALIAS and optionally SOL_KEY_PASSWORD. CODEX_GO_INPUT_APK accepts a local
-copy of the pinned official release. No install, upload or official signing is performed.
+SOL_KEY_ALIAS and optionally SOL_KEY_PASSWORD. No install, upload or official signing is performed.
 HELP
         exit 0 ;;
     --prepare-only|--test)
@@ -31,8 +30,8 @@ HELP
     *) fail "See --help" ;;
 esac
 done
+[[ -z "${CODEX_GO_INPUT_APK:-}" ]] || fail "Unset CODEX_GO_INPUT_APK. This build never takes a previous Android APK."
 if [[ "$mode" == components ]]; then
-    [[ -z "${CODEX_GO_INPUT_APK:-}" ]] || fail "Cannot combine --components with CODEX_GO_INPUT_APK"
     for var in SOL_AGENT_RT_DIR SOL_TERMUX_DIR SOL_OCR_DIR CODEX_DESKTOP_ASAR \
         CODEX_DESKTOP_WEBVIEW_ASAR CODEX_4096_SKILLS CODEX_4096_PLUGINS; do
         [[ "${!var:-}" = /* ]] || fail "Set $var to an absolute path (see docs/BUILD-ANDROID.md)"
@@ -42,7 +41,6 @@ npm_flags=(--ignore-scripts --include=dev --include=optional --no-audit --no-fun
 gradle_flags=(--no-daemon --no-build-cache)
 gradle_cmd=(bash gradlew)
 if [[ "$offline" == true ]]; then
-    if [[ "$mode" == online ]]; then mode=offline; fi
     npm_flags+=(--offline)
     gradle_flags+=(--offline)
     export CARGO_NET_OFFLINE=true
@@ -83,7 +81,7 @@ if grep -Eiq '^[[:space:]]*sol(Keystore|KeyPassword|KeyAlias|VaultFile|PublicDee
 fi
 cache="$root/build/public-android"
 mkdir -p "$cache"
-objects="${XDG_CACHE_HOME:-$HOME/.cache}/codex-go/android-1122"
+objects="${XDG_CACHE_HOME:-$HOME/.cache}/codex-go/1122-upstream"
 if [[ "$mode" != components ]]; then
     [[ "$objects" = /* && "$objects" != "$root/"* ]] || fail "Keep the component cache outside the source directory"
 fi
@@ -94,14 +92,28 @@ bundle="$stage/bundle"
 mkdir "$bundle"
 (
     unset SOL_KEYSTORE SOL_KEYSTORE_PASSWORD SOL_KEY_ALIAS SOL_KEY_PASSWORD TAR_OPTIONS
-    node scripts/android-inputs.mjs "$bundle" "$objects" "$mode"
+    if [[ "$mode" == upstream ]]; then
+        mkdir -p "$objects"
+        objects="$(cd "$objects" && pwd -P)"
+        [[ "$objects" != "$root" && "$objects" != "$root/"* ]] || fail "Unsafe component cache"
+        if [[ "$offline" == false ]]; then
+            bash scripts/fetch_android_components.sh "$objects/tools" --arm64-only
+            node scripts/fetch-android-termux.mjs "$objects/termux"
+            node scripts/fetch-android-desktop.mjs "$objects/desktop" "$stage/desktop"
+        else
+            node scripts/fetch-android-desktop.mjs "$objects/desktop" "$stage/desktop" --offline
+        fi
+        export SOL_AGENT_RT_DIR="$objects/tools/runtime" SOL_OCR_DIR="$objects/tools/ocr"
+        export SOL_TERMUX_DIR="$objects/termux"
+        export CODEX_DESKTOP_ASAR="$stage/desktop/app.asar"
+        export CODEX_DESKTOP_WEBVIEW_ASAR="$stage/desktop/webview.asar"
+        export CODEX_4096_SKILLS="$stage/desktop/skills/skills/.curated"
+        export CODEX_4096_PLUGINS="$stage/desktop/plugins"
+    fi
+    node scripts/android-inputs.mjs "$bundle"
     npm ci --prefix codex-mobile/codex-web "${npm_flags[@]}"
     export CODEX_WEB_MODULES="$root/codex-mobile/codex-web/node_modules"
-    if [[ "$mode" == components ]]; then
-        node codex-mobile/prepare.mjs "$bundle" --repack
-    else
-        node codex-mobile/prepare.mjs "$bundle" --from-apk
-    fi
+    node codex-mobile/prepare.mjs "$bundle" --repack
     node "$bundle/stage/node_modules/typescript/bin/tsc" -p "$bundle/stage/src/server/tsconfig.json" --noEmit
 )
 if [[ "$action" == --prepare-only ]]; then

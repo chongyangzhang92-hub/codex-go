@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Local builds have independent signing keys. Official release checks stay separate.
-import {inventory} from "./android-inputs.mjs";
+import {inventory, matchesInput} from "./android-inputs.mjs";
 import {once} from "node:events";
 import {execFileSync, spawn} from "node:child_process";
 import {createHash} from "node:crypto";
@@ -26,13 +26,13 @@ const expected = new Set([...Object.keys(inventory.runtime), ...inventory.builtA
 const actual = entries(apk);
 for (const name of expected) assert(actual.has(name), "Missing release component " + name);
 // Pin the complete external runtime, including the 95 ARM64 tool libraries.
-for (const [name, digest] of Object.entries(inventory.runtime)) {
+for (const name of Object.keys(inventory.runtime)) {
   const member = spawn("unzip", ["-p", apk, name], {stdio:["ignore", "pipe", "inherit"]});
   const status = once(member, "close");
   const hash = createHash("sha256");
   for await (const data of member.stdout) hash.update(data);
   assert.equal((await status)[0], 0, "Cannot extract " + name);
-  assert.equal(hash.digest("hex"), digest, "Runtime mismatch in " + name);
+  assert(matchesInput(name, hash.digest("hex")), "Runtime mismatch in " + name);
 }
 const manifest = JSON.parse(read(apk, "assets/codex-go-source/manifest.json"));
 const archive = read(apk, "assets/codex-go-source/source.tgz");
@@ -41,7 +41,8 @@ assert.equal(manifest.versionName, version);
 assert.equal(manifest.bytes, archive.length);
 assert.equal(manifest.sourceSha256, sha(archive));
 assert.equal(read(apk, "assets/codex-go-source/source.sha256").toString().trim(), manifest.sourceSha256);
-for (const name of ["rust/sol-server/src/model_proxy.rs", "codex-mobile/prepare.mjs", "scripts/build-public-android.sh"]) {
+for (const name of ["rust/sol-server/src/model_proxy.rs", "codex-mobile/prepare.mjs", "scripts/build-public-android.sh",
+    "scripts/fetch-android-desktop.mjs", "scripts/fetch-android-termux.mjs", "scripts/android-inputs.mjs"]) {
   const member = execFileSync("tar", ["-xOzf", "-", name], {input: archive, maxBuffer: 16 << 20});
   assert.equal(sha(member), sha(readFileSync(join(root, name))), "Source mismatch in " + name);
 }

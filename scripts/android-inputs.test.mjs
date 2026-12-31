@@ -8,7 +8,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {gzipSync} from "node:zlib";
-import {inventory, stageFile, target} from "./android-inputs.mjs";
+import {inventory, matchesInput, stageFile, target} from "./android-inputs.mjs";
+import {canonicalStdlibSha256} from "./fetch-android-termux.mjs";
+import {cachedInput, checkRange} from "./fetch-android-desktop.mjs";
 
 function scratch(t) {
   const root = mkdtempSync(join(tmpdir(),"android input "));
@@ -47,19 +49,69 @@ test("regular and gzip copies verify unpacked bytes, reject links, collisions an
   await assert.rejects(stageFile(plain,out+"2",expected),/SHA-256 mismatch/);
 });
 
-test("missing offline cache and invalid explicit inputs fail without fetching", t => {
-  const dir = scratch(t);
-  const file = join(dir,"broken.apk");
-  writeFileSync(file,"not an apk");
-  for (const mode of ["online","offline"]) {
-    const bundle = join(dir,mode);
-    mkdirSync(bundle);
-    const script = fileURLToPath(new URL("android-inputs.mjs",import.meta.url));
-    const result = spawnSync(process.execPath,[script,bundle,join(dir,"cache"),mode], {
-      env:{PATH:dir,CODEX_GO_INPUT_APK:mode==="online" ? file : ""},encoding:"utf8",timeout:5000,
-    });
-    assert.equal(result.status,1);
-    assert.match(result.stderr,mode==="online" ? /SHA-256 mismatch/ : /Offline cache unavailable/);
-    assert.doesNotMatch(result.stderr,/curl|Could not verify input from/);
+test("the public builder rejects the former APK override before doing any work", t => {
+  const script = fileURLToPath(new URL("build-public-android.sh",import.meta.url));
+  const result = spawnSync("bash",[script,"--offline","--prepare-only"], {
+    env:{PATH:process.env.PATH,CODEX_GO_INPUT_APK:join(scratch(t),"unused.apk")},encoding:"utf8",timeout:5000,
+  });
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/Unset CODEX_GO_INPUT_APK/);
+  assert.equal(result.stdout,"");
+});
+
+test("canonical stdlib digest is allowed for that entry alone", () => {
+  const name = "assets/termux/python312_stdlib.tar";
+  assert(matchesInput(name,inventory.runtime[name]));
+  assert(matchesInput(name,canonicalStdlibSha256));
+  assert(!matchesInput(name,"f".repeat(64)));
+  for (const path of Object.keys(inventory.runtime).filter(p=>p!==name)) {
+    assert(!matchesInput(path,canonicalStdlibSha256));
   }
+  assert(!matchesInput("unknown",undefined));
+});
+
+test("desktop byte ranges must match the final response including total length", () => {
+  const final="HTTP/2 206\r\nContent-Range: bytes 15-24/40\r\n";
+  checkRange("HTTP/1.1 200 Connection established\r\n\r\n"+final,15,24,40);
+  for (const value of [final+"\r\nHTTP/2 200",final.replace("206","200"),
+      final.replace("/40","/41"),final.replace("15-","14-"),final.replace("-24","-25"),
+      final+"Content-Range: bytes 15-24/40\r\n",""]) {
+    assert.throws(()=>checkRange(value,15,24,40),/ZIP member/);
+  }
+});
+
+test("desktop cache validates both hits and downloads, and never publishes partial files", async t => {
+  const dir=scratch(t);
+  const wanted=Buffer.from("desktop");
+  const pin={name:"fixture",size:wanted.length,sha:createHash("sha256").update(wanted).digest("hex")};
+  const saved=join(dir,pin.sha);
+  const load=fetch=>cachedInput(dir,mkdtempSync(join(dir,"temp-")),pin,fetch);
+  await assert.rejects(load(null),/Offline input missing/);
+  await assert.rejects(load((_,file)=>writeFileSync(file,"broken!")),/SHA-256 mismatch/);
+  assert.throws(()=>readFileSync(saved),/ENOENT/);
+  const fetch=(_,file)=>writeFileSync(file,wanted);
+  await Promise.all([load(fetch),load(fetch)]);
+  const copy=await load(null);
+  assert.deepEqual(readFileSync(copy),wanted);
+  writeFileSync(saved,"altered");
+  await assert.rejects(load(null),/SHA-256 mismatch/);
+  assert.deepEqual(readFileSync(copy),wanted);
+  await assert.rejects(load((_,file)=>writeFileSync(file,"part")),/length/);
+  await load(fetch);
+  assert.deepEqual(readFileSync(saved),wanted);
+  rmSync(saved);
+  symlinkSync(copy,saved);
+  await assert.rejects(load(null),/regular file/);
+});
+
+test("empty offline desktop staging has no networking fallback", async t => {
+  const dir=scratch(t);
+  const script=fileURLToPath(new URL("fetch-android-desktop.mjs",import.meta.url));
+  const result=spawnSync(process.execPath,[script,join(dir,"cache"),join(dir,"stage"),"--offline"], {
+    env:{PATH:dir},encoding:"utf8",timeout:5000,
+  });
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/Offline input missing/);
+  assert.doesNotMatch(result.stderr,/spawnSync curl/);
+  mkdirSync(join(dir,"stage")); // the same destination can be retried after failure
 });

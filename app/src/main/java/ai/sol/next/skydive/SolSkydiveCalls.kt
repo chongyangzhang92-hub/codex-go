@@ -11,7 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +22,8 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+internal enum class SolLiveInputEvent { ACCEPTED, UNCONFIRMED, SPEECH, RESUME_AUDIO, STOPPED }
 
 /**
  * Pure zero-dependency Kotlin implementation of OpenAI's official Skydive WebRTC DataChannel
@@ -45,6 +47,9 @@ internal class SolSkydiveProtocolEngine(
     private val holdLimitMs: Long = 10_000L,
     private val handshakeTimeoutMs: Long = 15_000L,
     private val activity: () -> Unit = {},
+    private val liveInput: (Long, SolLiveInputEvent) -> Unit = { _, _ -> },
+    private val listening: () -> Boolean = { true },
+    private val sendLive: ((String, Long, () -> Boolean) -> Unit)? = null,
 ) {
     data class FrameInfo(val inputWindow: Long, val frameId: Long, val stamp: Long, val width: Int, val height: Int)
     data class Cursor(val x: Int, val y: Int)
@@ -56,13 +61,22 @@ internal class SolSkydiveProtocolEngine(
     private var inkEnabled = true
     private var active = false
     private var ended = false
-    private var pendingEventId: String? = null
+    @Volatile private var pendingEventId: String? = null
     private var pendingSubmissionId: String? = null
     private var safetyCheckId: String? = null
     private var lastBatchSeq: Long? = null
-    private var revision = 0L
+    @Volatile var revision = 0L
+        private set
     private var commandSerial = 0L
     private val commandLock = Mutex()
+    private val inFlight = mutableSetOf<CompletableDeferred<Boolean>>()
+    private var liveOrder = 0L
+    private var paused = false
+    private var requireStampedInput = false
+    private var userSpeaking = false
+    private var assistantSpeaking = false
+    private var cancelLiveTimeout: (() -> Unit)? = null
+    private val retiredInputs = LinkedHashSet<String>()
 
     private val acceptedResultIds = LinkedHashSet<String>()
     private val pendingCmds = HashMap<String, PendingCmd?>()
@@ -91,6 +105,10 @@ internal class SolSkydiveProtocolEngine(
 
     fun onFrame(inputWindow: Long, frameId: Long, stamp: Long, width: Int, height: Int) {
         if (ended || inputWindow < 0 || stamp <= lastStamp || width < 2 || height < 2) return
+        if (paused) {
+            lastStamp = stamp
+            return
+        }
         val prev = latestFrame
         if (prev != null && prev.inputWindow != inputWindow) {
             frames.clear()
@@ -108,6 +126,7 @@ internal class SolSkydiveProtocolEngine(
 
     fun interrupt(clearCursor: Boolean = true) {
         revision++
+        inFlight.toList().forEach { it.complete(false) }
         heldModifiers.clear()
         if (clearCursor) cursor = null
         val dragId = activeDragId
@@ -123,6 +142,58 @@ internal class SolSkydiveProtocolEngine(
             frames.clear()
             latestFrame = null
         }
+    }
+
+    // Only local execution is stopped. No undocumented cancel event is sent to the peer.
+    // A frame refresh, stale receipt, or delayed ready batch cannot reopen this gate.
+    fun stopCurrentTask(order: Long) {
+        if (ended || !active || order < liveOrder) return
+        liveOrder = order
+        paused = true
+        userSpeaking = false
+        assistantSpeaking = false
+        requireStampedInput = true
+        retirePending()
+        interrupt()
+    }
+
+    fun submitLiveText(text: String, order: Long) {
+        if (ended || !active || order < liveOrder) return
+        stopCurrentTask(order)
+        if (safetyCheckId != null || text.isBlank() || text.length > 8192) {
+            liveInput(order, SolLiveInputEvent.UNCONFIRMED)
+            return
+        }
+        appendText(text)
+        val sent = pendingEventId
+        cancelLiveTimeout = scheduleDelay(handshakeTimeoutMs) {
+            if (!ended && paused && order == liveOrder && sent == pendingEventId) {
+                retirePending()
+                liveInput(order, SolLiveInputEvent.UNCONFIRMED)
+            }
+        }
+    }
+
+    private fun appendText(text: String) {
+        val event = UUID.randomUUID().toString()
+        val submission = UUID.randomUUID().toString()
+        pendingEventId = event
+        pendingSubmissionId = submission
+        val payload = JSONObject().put("type", "input.text.append").put("source", "typed")
+            .put("text", text).put("event_id", event).put("submission_id", submission).toString()
+        if (active && sendLive != null) sendLive.invoke(payload, liveOrder) { pendingEventId == event }
+        else send(payload)
+    }
+
+    private fun retirePending() {
+        cancelLiveTimeout?.invoke()
+        cancelLiveTimeout = null
+        pendingEventId?.let {
+            retiredInputs.add(it)
+            if (retiredInputs.size > 256) retiredInputs.remove(retiredInputs.first())
+        }
+        pendingEventId = null
+        pendingSubmissionId = null
     }
 
     suspend fun onDataChannelMessage(raw: String) {
@@ -164,44 +235,60 @@ internal class SolSkydiveProtocolEngine(
                         fail(SolSkydiveCalls.Outcome.FAILED)
                         return
                     }
-                    val eid = UUID.randomUUID().toString()
-                    val subId = UUID.randomUUID().toString()
-                    pendingEventId = eid
-                    pendingSubmissionId = subId
-                    send(
-                        JSONObject()
-                            .put("type", "input.text.append")
-                            .put("source", "typed")
-                            .put("text", text)
-                            .put("event_id", eid)
-                            .put("submission_id", subId)
-                            .toString(),
-                    )
+                    appendText(text)
                 }
             }
             "input.accepted" -> {
                 val delivery = event.optString("delivery")
                 val clientEventId = event.optString("client_event_id")
+                if (clientEventId in retiredInputs) return
                 if (active && delivery == "inference_transport" && event.isNull("submission_id") &&
                     acceptedResultIds.remove(clientEventId)
                 ) return
-                if (voice && active && pendingEventId == null && delivery == "inference_transport") return
-                if (pendingEventId == null || delivery != "inference_transport" || clientEventId != pendingEventId) {
+                if (voice && active && delivery == "inference_transport" && clientEventId != pendingEventId) return
+                if (pendingEventId == null || delivery != "inference_transport" || clientEventId != pendingEventId ||
+                    !event.isNull("submission_id") && event.optString("submission_id") != pendingSubmissionId) {
                     fail(SolSkydiveCalls.Outcome.FAILED)
                     return
                 }
-                pendingEventId = null
-                pendingSubmissionId = null
+                retirePending()
                 cancelHandshakeTimer?.invoke()
                 cancelHandshakeTimer = null
                 if (!active) {
                     active = true
                     activate()
+                } else {
+                    interrupt()
+                    paused = safetyCheckId != null
+                    liveInput(liveOrder, if (paused) SolLiveInputEvent.UNCONFIRMED else SolLiveInputEvent.ACCEPTED)
                 }
             }
+            "input_audio_buffer.speech_started" -> {
+                if (!active || !voice || !listening() || safetyCheckId != null) return
+                if (!paused && !assistantSpeaking && pendingEventId == null && lastBatchSeq == null && inFlight.isEmpty()) return
+                // A user starting to speak is an interruption, not an instruction
+                // to replay queued actions or an outstanding typed correction.
+                retirePending()
+                interrupt()
+                paused = false
+                userSpeaking = true
+                assistantSpeaking = false
+                requireStampedInput = true
+                liveInput(liveOrder, SolLiveInputEvent.SPEECH)
+            }
+            "input_audio_buffer.speech_stopped", "output_audio_buffer.started" -> {
+                if (active && voice && !paused) {
+                    if (eventType == "output_audio_buffer.started") assistantSpeaking = true
+                    if (userSpeaking) {
+                        userSpeaking = false
+                        liveInput(liveOrder, SolLiveInputEvent.RESUME_AUDIO)
+                    }
+                }
+            }
+            "output_audio_buffer.stopped" -> assistantSpeaking = false
             "telemetry.frame" -> Unit
             "computer.label.updated" -> {
-                if (!active || safetyCheckId != null) return
+                if (!active || paused || safetyCheckId != null) return
                 val labelObj = event.optJSONObject("label")
                 val text = (labelObj?.optString("text") ?: event.optString("label").ifBlank { event.optString("text") }).trim()
                 if (text.isNotEmpty() && text.length <= 8192) {
@@ -291,7 +378,7 @@ internal class SolSkydiveProtocolEngine(
                 prev?.stamp
             }
             when (op) {
-                "begin" -> pendingCmds[cmdId] = if (startedRevision != revision) null else
+                "begin" -> pendingCmds[cmdId] = if (paused || startedRevision != revision) null else
                     PendingCmd(stamp, update.optString("command_type").ifBlank { null })
                 "delta" -> Unit
                 "cancelled" -> {
@@ -306,22 +393,31 @@ internal class SolSkydiveProtocolEngine(
                     val type = cmd?.optString("type").orEmpty()
                     val isHangup = type == "computer.hangup"
                     val isStop = type == "computer.stop"
-                    if (isHangup || (isStop && !voice)) {
+                    if (paused || wasInvalidated || startedRevision != revision) {
+                        acknowledgeCommand(cmdId, "skipped", "stale_context")
+                        continue
+                    }
+                    if (isHangup) {
                         interrupt(clearCursor = true)
                         acknowledgeCommand(cmdId, "succeeded")
                         closeGracefully()
                         return
                     }
-                    if (isStop && voice) {
-                        interrupt(clearCursor = false)
+                    if (isStop) {
+                        stopCurrentTask(liveOrder)
+                        liveInput(liveOrder, SolLiveInputEvent.STOPPED)
                         acknowledgeCommand(cmdId, "succeeded")
                         continue
                     }
-                    if (cmd == null || wasInvalidated || startedRevision != revision) {
+                    if (cmd == null) {
                         acknowledgeCommand(cmdId, "skipped", "stale_context")
                         continue
                     }
-                    val frame = if (stamp != null) frames[stamp] else latestFrame
+                    // After an interruption an unstamped action may be a late old turn.
+                    // Never lend it a fresh frame captured for the new request.
+                    val frame = if (stamp != null) frames[stamp] else latestFrame?.takeUnless {
+                        requireStampedInput && type !in setOf("computer.label", "computer.annotations.clear", "computer.sleep")
+                    }
                     if (frame == null) {
                         // Dependent commands must never reuse a cursor from an older move.
                         interrupt(clearCursor = true)
@@ -329,6 +425,10 @@ internal class SolSkydiveProtocolEngine(
                         continue
                     }
                     val (status, code) = executeDesktopCommand(cmd, frame, stamp ?: frame.stamp)
+                    if (startedRevision != revision) {
+                        acknowledgeCommand(cmdId, "skipped", "stale_context")
+                        continue
+                    }
                     acknowledgeCommand(cmdId, status, code)
                     if (status != "succeeded") interrupt(clearCursor = true)
                 }
@@ -353,8 +453,8 @@ internal class SolSkydiveProtocolEngine(
             "computer.sleep" -> {
                 val ms = cmd.optLong("ms", -1L)
                 if (ms < 0L || ms >= holdLimitMs) return "failed" to "invalid_command"
-                delay(ms)
-                "succeeded" to null
+                val completed = awaitInput { pending -> withTimeoutOrNull(ms) { pending.await() } ?: true }
+                receipt(completed)
             }
             "computer.move" -> {
                 val nx = resolveAxis(cmd.optJSONObject("x"), cursor?.x) ?: return "failed" to "invalid_command"
@@ -489,10 +589,19 @@ internal class SolSkydiveProtocolEngine(
         }
     }
 
-    private suspend fun dispatchSuspend(method: String, params: JSONObject): Boolean {
+    private suspend fun awaitInput(wait: suspend (CompletableDeferred<Boolean>) -> Boolean): Boolean {
         val deferred = CompletableDeferred<Boolean>()
+        inFlight.add(deferred)
+        return try {
+            wait(deferred)
+        } finally {
+            inFlight.remove(deferred)
+        }
+    }
+
+    private suspend fun dispatchSuspend(method: String, params: JSONObject): Boolean = awaitInput { deferred ->
         dispatch(method, params) { ok -> deferred.complete(ok) }
-        return deferred.await()
+        deferred.await()
     }
 
     private fun acknowledgeCommand(commandId: String, status: String, code: String? = null) {
@@ -538,6 +647,9 @@ internal class SolSkydiveProtocolEngine(
 
     private fun stopInternal() {
         ended = true
+        retirePending()
+        retiredInputs.clear()
+        inFlight.toList().forEach { it.complete(false) }
         cancelHandshakeTimer?.invoke()
         cancelHandshakeTimer = null
         cancelDragTimer?.invoke()
@@ -657,6 +769,9 @@ internal class SolSkydiveCalls(
     private val end: (Outcome) -> Unit,
     private val dispatch: (String, JSONObject, (Boolean) -> Unit) -> Unit,
     private val activity: () -> Unit = {},
+    private val liveInput: (Long, SolLiveInputEvent) -> Unit = { _, _ -> },
+    private val listening: () -> Boolean = { true },
+    private val sendLive: ((String, Long, () -> Boolean) -> Unit)? = null,
 ) : AutoCloseable {
 
     enum class Outcome { FINISHED, FAILED, ACCESS_DENIED, LIMITED }
@@ -666,15 +781,20 @@ internal class SolSkydiveCalls(
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
 
-    private val engine = SolSkydiveProtocolEngine(
+    private val engine: SolSkydiveProtocolEngine = SolSkydiveProtocolEngine(
         send = { msg -> if (!closed) send(msg) },
         activity = { if (!closed) activity() },
+        listening = { !closed && listening() },
+        sendLive = sendLive,
+        liveInput = { order, event -> main.post { if (!closed) liveInput(order, event) } },
         activate = { if (!closed) main.post(activate) },
         end = { outcome -> if (!closed) main.post { end(outcome) } },
         dispatch = { method, params, done ->
             if (!closed) {
+                val revision = currentRevision()
                 main.post {
-                    if (!closed) dispatch(method, params, done) else done(false)
+                    if (!closed && (method == "cancel_drag" || revision == currentRevision()))
+                        dispatch(method, params, done) else done(false)
                 }
             } else {
                 done(false)
@@ -688,7 +808,9 @@ internal class SolSkydiveCalls(
         },
     )
 
-    fun post(type: String, value: Any? = null, @Suppress("UNUSED_PARAMETER") id: Long = 0L) {
+    fun currentRevision(): Long = engine.revision
+
+    fun post(type: String, value: Any? = null, id: Long = 0L) {
         if (closed) return
         scope.launch {
             if (closed) return@launch
@@ -716,6 +838,8 @@ internal class SolSkydiveCalls(
                     engine.onDataChannelMessage(raw)
                 }
                 "interrupt" -> engine.interrupt(clearCursor = true)
+                "stop_task" -> engine.stopCurrentTask(id)
+                "live_text" -> engine.submitLiveText(value as? String ?: return@launch, id)
             }
         }
     }

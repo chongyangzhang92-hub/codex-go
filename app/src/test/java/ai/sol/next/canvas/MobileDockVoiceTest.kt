@@ -141,9 +141,13 @@ class MobileDockVoiceTest {
                 server.enqueue(reply)
                 assertTrue(runCatching { route.transcribeClip(wav) }.isFailure)
             }
+            for (invalid in listOf("""{"text":null}""", """{"data":{"text":42}}""")) {
+                server.enqueue(MockResponse().setBody(invalid))
+                assertTrue(runCatching { route.transcribeClip(wav, conversation = true) }.isFailure)
+            }
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
             assertNull(withTimeoutOrNull(1_000L) { route.transcribeClip(wav) })
-            assertEquals(4, server.requestCount)
+            assertEquals(6, server.requestCount)
         }
     }
 
@@ -175,7 +179,7 @@ class MobileDockVoiceTest {
             val turns = MobileChatUtterances()
             var time = 100L
             val asr = ConversationAsr { time }
-            suspend fun recognize(changeTurn: Boolean = false): String? {
+            suspend fun recognize(changeTurn: Boolean = false): ConversationAsrResult {
                 val stamp = turns.generation
                 return asr.recognize({ turns.current(stamp) }) {
                     try { route.transcribeClip(wav, conversation = true) }
@@ -183,30 +187,34 @@ class MobileDockVoiceTest {
                 }
             }
             fun reply() = MockResponse().setBody("""{"text":"下一句"}""")
+            val success = ConversationAsrResult.Text("下一句", local = false)
             server.enqueue(reply())
-            assertEquals("下一句", recognize())
+            assertEquals(success, recognize())
             turns.finishTurn()
             server.enqueue(MockResponse().setResponseCode(503))
             server.enqueue(reply())
-            assertEquals("下一句", recognize())
+            assertEquals(ConversationAsrIssue.SERVICE, (recognize() as ConversationAsrResult.Miss).issue)
+            assertEquals(2, server.requestCount)
+            assertEquals(success, recognize())
             assertEquals(3, server.requestCount)
             server.enqueue(MockResponse().setResponseCode(502))
             server.enqueue(MockResponse().setResponseCode(504))
-            assertNull(recognize())
+            assertEquals(ConversationAsrIssue.SERVICE, (recognize() as ConversationAsrResult.Miss).issue)
+            assertEquals(ConversationAsrIssue.TIMEOUT, (recognize() as ConversationAsrResult.Miss).issue)
             server.enqueue(reply())
-            assertEquals("下一句", recognize())
+            assertEquals(success, recognize())
             assertEquals(6, server.requestCount)
             server.enqueue(MockResponse().setResponseCode(503))
-            assertNull(recognize(true))
+            assertSame(ConversationAsrResult.Retired, recognize(true))
             assertEquals(7, server.requestCount)
             server.enqueue(MockResponse().setResponseCode(429))
-            assertNull(recognize())
+            assertEquals(ConversationAsrIssue.RATE_LIMIT, (recognize() as ConversationAsrResult.Miss).issue)
             time += 4000L
-            assertNull(recognize())
+            assertEquals(ConversationAsrIssue.RATE_LIMIT, (recognize() as ConversationAsrResult.Miss).issue)
             assertEquals(8, server.requestCount)
             time += 1000L
             server.enqueue(MockResponse().setResponseCode(401))
-            assertEquals(401, (runCatching { recognize() }.exceptionOrNull() as SpeechServiceError).status)
+            assertEquals(ConversationAsrIssue.DENIED, (recognize() as ConversationAsrResult.Miss).issue)
             assertEquals(9, server.requestCount)
         }
     }
@@ -214,8 +222,9 @@ class MobileDockVoiceTest {
     @Test fun relayDoesNotRetryCancelledStaleOrEmptySpeech() = runBlocking<Unit> {
         val asr = ConversationAsr { 0L }
         var count = 0
-        assertEquals("", asr.recognize({ true }) { count++; "" })
-        assertNull(asr.recognize({ false }) { count++; "late" })
+        val empty = asr.recognize({ true }) { count++; "" }
+        assertEquals(ConversationAsrIssue.EMPTY, (empty as ConversationAsrResult.Miss).issue)
+        assertSame(ConversationAsrResult.Retired, asr.recognize({ false }) { count++; "late" })
         assertTrue(runCatching {
             asr.recognize({ true }) { count++; throw kotlinx.coroutines.CancellationException("end") }
         }.exceptionOrNull() is kotlinx.coroutines.CancellationException)

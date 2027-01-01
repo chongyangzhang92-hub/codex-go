@@ -73,11 +73,14 @@ class SkydiveLaunchGeometryTest {
     @Test fun explicitTargetWinsOverVirtualDisplayAndOtherMentions() {
         val apps = listOf("dev.reader" to "Paper", "dev.reader.two" to "Paper Notes")
         for (goal in listOf("请在虚拟屏打开 Paper Notes，查看相册", "open Paper Notes and check items",
-            "不要打开 Paper，切换到「Paper Notes」", "启动dev.reader.two")) {
+            "不要打开 Paper，切换到「Paper Notes」", "启动dev.reader.two",
+            "打开手机上的 Paper Notes，查看相册", "请打开这部手机里的 Paper Notes，搜索内容")) {
             val subject = requireNotNull(SkydiveVirtualCore.launchSubject(goal))
             assertEquals(apps.last(), SkydiveVirtualCore.installedLaunch(subject, apps))
         }
         assertNull(SkydiveVirtualCore.launchSubject("不要打开 Paper"))
+        assertNull(SkydiveVirtualCore.launchSubject("请不要打开手机上的 Paper Notes"))
+        assertEquals("手机银行", SkydiveVirtualCore.launchSubject("打开手机银行"))
         assertNull(SkydiveVirtualCore.launchSubject("把当前页面往下滑"))
     }
 
@@ -112,6 +115,42 @@ class SkydiveLaunchGeometryTest {
         for (i in 0..5) assertFalse(gate.observe(read, "w", 50L * i,
             pixels = ByteArray(64) { if (i % 2 == 0) 0 else 100 }))
         assertTrue(gate.observe(read, "w", 300L, pixels = ByteArray(64)))
+    }
+
+    private fun checklist(dx: Int = 0): ScreenRead = grid(dx).let { r ->
+        r.copy(items = r.items.map { it.copy(checkable = true) })
+    }
+
+    @Test fun nativeOpeningNeedsTheSameControlsAfterMotionAndWindowInterruptions() {
+        val initial = checklist()
+        for (invalid in listOf(grid(), checklist(dx = 2), initial.copy(translatedRoot = true),
+            initial.copy(displayId = 4), initial.copy(pkg = "other"), initial.copy(shellWindowId = 23))) {
+            val gate = CheckOpening(5, pkg, "17.1")
+            assertFalse(gate.observe(initial, 100, null))
+            assertFalse(gate.observe(initial, 175, null))
+            assertFalse(gate.observe(invalid, 260, null))
+            assertFalse(gate.observe(initial, 320, null))
+            assertFalse(gate.observe(initial, 388, null))
+            assertTrue(gate.observe(initial, 700, null))
+        }
+    }
+
+    @Test fun nativeOpeningPinsShellWindowAndRejectsMixedWindowsAndLateVisualChanges() {
+        val r = checklist().copy(shellWindowId = 42)
+        val pixels = ByteArray(64)
+        for (bad in listOf("42.1|18.3", "18.1", "42.3")) {
+            val mixed = CheckOpening(5, pkg, bad)
+            for (t in listOf(100L, 170L, 500L, 900L)) assertFalse(mixed.observe(r, t, pixels))
+        }
+        val gate = CheckOpening(5, pkg, "")
+        assertFalse(gate.observe(r.copy(shellWindowId = null), 10, pixels))
+        assertFalse(gate.observe(r.copy(shellWindowId = 24), 100, pixels))
+        assertFalse(gate.observe(r.copy(shellWindowId = 24), 220, pixels))
+        assertFalse(gate.observe(r, 480, pixels))
+        assertFalse(gate.observe(r, 610, pixels))
+        val changed = ByteArray(64) { 100 }
+        assertFalse(gate.observe(r, 940, changed))
+        assertTrue(gate.observe(r, 1060, changed))
     }
 
     private fun grid(dx: Int = 0, dy: Int = 0): ScreenRead {

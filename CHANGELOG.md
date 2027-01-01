@@ -1,3 +1,15 @@
+## v0.4.0 (Build 1131) — 2027-01-01
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131)
+
+- 【新增】可在悬浮窗里直接语音对话。手动配置的图片和视频生成服务可分别切回内置模型，原配置会保留。
+- 【优化】语音回复等待更短，打字更流畅。滚动列表时，助手能更准确地勾选指定项目，跳过无关项。
+- 【修复】修复了使用部分中转服务时误判回复结束、部分内置模型无法使用，以及连接 GitHub 时输入不稳定的问题。
+
+- [Added] Talk directly in the floating window. Switch image and video generation back to built-in models separately while keeping your manual settings.
+- [Improved] Voice replies start sooner and typing is smoother. When scrolling through a list, the assistant is better at checking the requested items and skipping unrelated ones.
+- [Fixed] Fixed issues with detecting the end of replies through some relay services, accessing certain built-in models and entering text when connecting to GitHub.
+
 ## v0.3.9 (Build 1130) — 2027-01-01
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130)

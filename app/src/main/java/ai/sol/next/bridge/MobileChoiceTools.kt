@@ -2,6 +2,7 @@
 package ai.sol.next.bridge
 
 import ai.sol.next.bg.SkydiveChoice
+import ai.sol.next.bg.SkydiveCheckOrder
 import ai.sol.next.bg.SkydiveReadNavigation
 import ai.sol.next.bg.SkydiveListSelection
 import kotlinx.serialization.json.*
@@ -11,16 +12,17 @@ import kotlinx.serialization.json.*
  * The model must still request phone execution. Never dispatch from the prompt. */
 internal object MobileChoiceTools {
     fun appFor(order: String?): String? = SkydiveChoice.parse(order)?.app
-        ?: SkydiveReadNavigation.parse(order)?.app ?: SkydiveListSelection.parse(order)?.app
+        ?: SkydiveCheckOrder.parse(order)?.app ?: SkydiveReadNavigation.parse(order)?.app ?: SkydiveListSelection.parse(order)?.app
 
     fun localReceipt(order: String?): Boolean =
         SkydiveChoice.parse(order) != null || SkydiveListSelection.parse(order) != null ||
-            SkydiveReadNavigation.parse(order)?.receipt != null
+            SkydiveCheckOrder.parse(order) != null || SkydiveReadNavigation.parse(order)?.receipt != null
 
     fun single(order: String?, proposal: String, keys: Set<String>): Boolean {
         if (ai.sol.next.bg.SkydiveSequenceHint.singleOrder(order, proposal, keys)) return true
         if (order == null || "goal" !in keys || keys.any { it != "goal" && it != "await_result" }) return false
-        val app = SkydiveReadNavigation.parse(order)?.app ?: SkydiveListSelection.parse(order)?.app ?: return false
+        val app = SkydiveCheckOrder.parse(order)?.app ?: SkydiveReadNavigation.parse(order)?.app
+            ?: SkydiveListSelection.parse(order)?.app ?: return false
         return proposal.trim() == order.trim() || proposal.trim() == "打开$app"
     }
 

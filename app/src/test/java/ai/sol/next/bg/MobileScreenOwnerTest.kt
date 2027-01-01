@@ -7,6 +7,70 @@ import org.junit.Test
 class MobileScreenOwnerTest {
     private val a = MobileScreenOwner("alice@1", "thread-a")
     private val b = a.copy(thread = "thread-b")
+    private val pkg = "test.local.notes"
+
+    @Test fun manualHandoffKeepsTheSecondScreenWithoutKeepingItsInputTicket() {
+        val feed = VirtualScreenFeed()
+        val first = MobileScreenLease()
+        val second = MobileScreenLease { feed.clear() }
+        fun selected() = listOf(first, second).filter { it.prefers(a, 10, false, a.account, pkg) }
+            .maxByOrNull { it.lastUse }
+        assertTrue(second.bind(a, 1, false, a.account))
+        val old = feed.open(a, 2, 7, operation = true)
+        second.releaseForManual(3, feed.active(3), a.account, pkg)
+        second.finish(a, 4, a.account)
+        assertNull(second.current(5, false, a.account))
+        assertFalse(feed.nextStep(old, 6))
+        assertSame(second, selected())
+        assertTrue(second.bind(a, 11, false, a.account))
+        val fresh = feed.open(a, 12, 8, operation = true)
+        assertFalse(feed.nextStep(old, 13))
+        assertTrue(feed.nextStep(fresh, 13))
+    }
+
+    @Test fun selectingAnotherScreenOrClaimingItFromAnotherThreadSupersedesTheHint() {
+        val first = MobileScreenLease()
+        val second = MobileScreenLease()
+        assertTrue(second.bind(a, 1, false, a.account))
+        assertTrue(first.bind(a, 2, false, a.account))
+        second.releaseForManual(3, false, a.account, pkg)
+        assertTrue(first.lastUse > second.lastUse)
+        assertTrue(second.available(b, 4, false, a.account))
+        assertFalse(second.prefers(b, 5, false, a.account, pkg))
+        assertTrue(second.bind(b, 6, false, a.account))
+        assertFalse(second.prefers(a, 7, false, a.account, pkg))
+        assertEquals(b, second.current(8, false, a.account))
+    }
+
+    @Test fun manualPreferenceExpiresAndCannotSurviveAccountAppDisplayOrAnonymousUseChanges() {
+        fun released() = MobileScreenLease().apply {
+            assertTrue(bind(a, 0, false, a.account))
+            releaseForManual(1, false, a.account, pkg)
+            assertTrue(prefers(a, 2, false, a.account, pkg))
+        }
+        val until = 1 + MobileScreenLease.IDLE_MS
+        val expired = released()
+        assertTrue(expired.prefers(a, until - 1, false, a.account, pkg))
+        assertFalse(expired.prefers(a, until, true, a.account, pkg))
+        val signedOut = released().apply { current(3, true, "alice@2") }
+        val changed = released().apply { assertFalse(prefers(a, 3, false, a.account, "other.app")) }
+        val detached = released().apply { clear() }
+        val anonymous = released().apply { assertTrue(bind(null, 3, false, a.account)) }
+        for (screen in listOf(signedOut, changed, detached, anonymous)) {
+            assertFalse(screen.prefers(a, 4, false, a.account, pkg))
+        }
+    }
+
+    @Test fun missingAppOrExpiredLeaseCannotCreateAPreference() {
+        for (app in listOf(null, "", pkg)) {
+            val screen = MobileScreenLease()
+            assertTrue(screen.bind(a, 0, false, a.account))
+            val now = if (app == pkg) MobileScreenLease.IDLE_MS else 1L
+            screen.releaseForManual(now, false, a.account, app)
+            assertNull(screen.current(now, false, a.account))
+            assertFalse(screen.prefers(a, now, false, a.account, pkg))
+        }
+    }
 
     @Test fun otherConversationAndAnonymousReadCannotStealOrRenew() {
         var changes = 0

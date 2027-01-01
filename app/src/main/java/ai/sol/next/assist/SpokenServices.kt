@@ -185,6 +185,17 @@ internal class SpokenRecognizer(private val app:SolNextApp) {
 }
 
 internal class SpokenReader(private val app:SolNextApp, private val offlineOnly: Boolean = false) {
+    companion object {
+        internal fun verifiedOfflineVoice(
+            locale: Locale, configuredKey: String, voiceLocale: Locale?,
+            requiresNetwork: Boolean?, features: Set<String>?,
+        ): Boolean = locale.language.isNotBlank() &&
+            configuredKey == locale.language + "_" + locale.country &&
+            voiceLocale?.language == locale.language &&
+            (locale.script.isBlank() || voiceLocale.script.isBlank() || locale.script == voiceLocale.script) &&
+            requiresNetwork == false && features != null && "notInstalled" !in features
+    }
+
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     @Volatile private var ready = false
@@ -196,11 +207,29 @@ internal class SpokenReader(private val app:SolNextApp, private val offlineOnly:
     private var activeCompleted: ((Boolean) -> Unit)? = null
     private var pendingSpeak: Triple<String, Locale, (Boolean) -> Unit>? = null
 
-    /** Pre-warms Android TTS service & voice selection once so live replies start in <15ms (no 700ms cold-bind). */
+    /** Bind and select the voice ahead of the first reply. Actual output latency depends on the engine and audio route. */
     fun warmUp(locale: Locale = Locale.getDefault()) {
         main.post {
             if (closed) return@post
             ensureEngine(locale)
+        }
+    }
+
+    /** Inspect the bound voice without changing it, starting a bind or requesting language data. */
+    fun warmOffline(locale: Locale): Boolean {
+        if (!offlineOnly || closed || !ready || android.os.Looper.myLooper() != main.looper) return false
+        return runCatching {
+            val voice = tts?.voice ?: return false
+            verifiedOfflineVoice(locale, configuredLangKey, voice.locale, voice.isNetworkConnectionRequired, voice.features)
+        }.getOrDefault(false)
+    }
+
+    /** A short cloud deadline is only valid while this same offline reader is still usable. */
+    fun speakIfWarm(text: String, locale: Locale, allowed: () -> Boolean, completed: (Boolean) -> Unit) {
+        main.post {
+            val client = tts
+            if (client == null || !warmOffline(locale) || !allowed()) completed(false)
+            else speakInternal(client, text, locale, completed)
         }
     }
 
@@ -240,6 +269,8 @@ internal class SpokenReader(private val app:SolNextApp, private val offlineOnly:
                     val client = tts
                     if (closed || status != TextToSpeech.SUCCESS || client == null) {
                         ready = false
+                        tts = null
+                        runCatching { client?.shutdown() }
                         val pending = pendingSpeak
                         pendingSpeak = null
                         pending?.third?.invoke(false)
@@ -257,28 +288,23 @@ internal class SpokenReader(private val app:SolNextApp, private val offlineOnly:
                                 }
                             }
                         }
-                        override fun onStart(id: String?) {}
+                        override fun onStart(id: String?) {
+                            if (id?.endsWith("-0") == true && android.util.Log.isLoggable("SolVoiceFlow", android.util.Log.VERBOSE))
+                                android.util.Log.v("SolVoiceFlow", "speech_playback=system_start")
+                        }
+                        private fun rejected(id: String?) {
+                            main.post {
+                                if (id?.substringBefore('-')?.toLongOrNull() == activeTicket && activeTicket == generation) {
+                                    val cb = activeCompleted
+                                    activeCompleted = null
+                                    activeLastId = ""
+                                    cb?.invoke(false)
+                                }
+                            }
+                        }
                         @Deprecated("platform callback")
-                        override fun onError(id: String?) {
-                            main.post {
-                                if (activeTicket == generation) {
-                                    val cb = activeCompleted
-                                    activeCompleted = null
-                                    activeLastId = ""
-                                    cb?.invoke(false)
-                                }
-                            }
-                        }
-                        override fun onError(id: String?, code: Int) {
-                            main.post {
-                                if (activeTicket == generation) {
-                                    val cb = activeCompleted
-                                    activeCompleted = null
-                                    activeLastId = ""
-                                    cb?.invoke(false)
-                                }
-                            }
-                        }
+                        override fun onError(id: String?) = rejected(id)
+                        override fun onError(id: String?, code: Int) = rejected(id)
                     })
                     selectVoiceIfNeeded(client, preferredLocale)
                     val queued = pendingSpeak

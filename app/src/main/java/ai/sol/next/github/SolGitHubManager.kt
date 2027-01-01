@@ -11,9 +11,12 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,26 +102,60 @@ class SolGitHubManager(context: Context) {
     private val accountGen = AtomicLong(0L)
     private val issueLoadGen = AtomicLong(0L)
     private val authLock = Any()
-    @Volatile private var cachedToken: String = ""
+    private fun currentOwner(): String =
+        (appContext as? ai.sol.next.SolNextApp)?.auth?.account?.value?.uid.orEmpty()
+
+    private var boundOwner = ""
+    private var tokenValue = ""
+    private val cachedToken: String
+        get() = synchronized(authLock) { if (currentOwner() == boundOwner) tokenValue else "" }
 
     /** Returns the user's locally encrypted GitHub token in-memory for private-repo OTA checks (never logged). */
     internal fun currentTokenForPrivateOta(): String = cachedToken.trim()
 
-    init {
-        val initGen = accountGen.incrementAndGet()
+    init { resetForCurrentAccount() }
+
+    internal fun resetForCurrentAccount() {
+        val owner = currentOwner()
+        val initGen = synchronized(authLock) {
+            issueLoadGen.incrementAndGet()
+            boundOwner = ""
+            tokenValue = ""
+            _state.value = GitHubUiState()
+            accountGen.incrementAndGet()
+        }
+        if (BuildConfig.SOL_CODEX_MOBILE && owner.isBlank()) return
         scope.launch {
-            val tok = unsealToken(prefs.getString(K_TOKEN_ENC, "").orEmpty())
-            val user = prefs.getString(K_USERNAME, "").orEmpty()
-            val name = prefs.getString(K_DISPLAY_NAME, "").orEmpty()
+            val tok: String
+            val user: String
+            val name: String
+            try {
+                val storedOwner = prefs.getString(K_OWNER, null)
+                if (!canRestoreGitHubLink(storedOwner, owner, BuildConfig.SOL_CODEX_MOBILE)) {
+                    if (storedOwner == null && prefs.contains(K_TOKEN_ENC)) {
+                        synchronized(authLock) {
+                            if (accountGen.get() == initGen && currentOwner() == owner) {
+                                _state.value = GitHubUiState(statusMessage = "请重新关联 GitHub 以确认仓库所属账号")
+                            }
+                        }
+                    }
+                    return@launch
+                }
+                tok = gitHubTokenOrNull(unsealToken(prefs.getString(K_TOKEN_ENC, "").orEmpty())) ?: return@launch
+                user = prefs.getString(K_USERNAME, "").orEmpty()
+                name = prefs.getString(K_DISPLAY_NAME, "").orEmpty()
+            } catch (_: RuntimeException) {
+                // Restored preferences can have the wrong type or be unavailable before unlock.
+                return@launch
+            }
             val shouldRefresh = synchronized(authLock) {
-                if (accountGen.get() != initGen) {
+                if (accountGen.get() != initGen || owner != currentOwner()) {
                     false
                 } else {
-                    cachedToken = tok
-                    if (tok.isNotBlank()) {
-                        _state.update { it.copy(connected = true, username = user, displayName = name) }
-                    }
-                    tok.isNotBlank()
+                    boundOwner = owner
+                    tokenValue = tok
+                    _state.update { it.copy(connected = true, username = user, displayName = name) }
+                    true
                 }
             }
             if (shouldRefresh) {
@@ -127,42 +164,77 @@ class SolGitHubManager(context: Context) {
         }
     }
 
-    suspend fun connectWithToken(rawToken: String): Result<String> = withContext(Dispatchers.IO) {
-        val tok = rawToken.trim()
-        if (tok.length < 16) {
-            return@withContext Result.failure(IllegalArgumentException("Token 过短，请粘贴有效的 GitHub Personal Access Token (ghp_ / github_pat_)"))
+    /** The account service already verified this exact token and GitHub identity.
+     * Acquire the generation before leaving the login transaction. A disconnect or
+     * account switch then invalidates the pending encryption and repository load. */
+    internal fun acceptLogin(owner: String, token: String, profile: JsonObject) {
+        if (owner.isBlank()) return
+        val gen = synchronized(authLock) {
+            if (currentOwner() != owner) return
+            accountGen.incrementAndGet()
         }
-        val gen = accountGen.incrementAndGet()
+        scope.launch { connect(tok = token, gen = gen, owner = owner, verified = profile) }
+    }
+
+    suspend fun connectWithToken(rawToken: String, owner: String = currentOwner()): Result<String> {
+        val tok = gitHubTokenOrNull(rawToken)
+            ?: return Result.failure(IllegalArgumentException("请粘贴单个有效的 GitHub 令牌"))
+        val gen = synchronized(authLock) {
+            if (owner != currentOwner() || (BuildConfig.SOL_CODEX_MOBILE && owner.isBlank())) {
+                return Result.failure(IllegalStateException("请重新登录后关联 GitHub"))
+            }
+            accountGen.incrementAndGet()
+        }
+        return withContext(Dispatchers.IO) { connect(tok, gen, owner, verified = null) }
+    }
+
+    private suspend fun connect(tok: String, gen: Long, owner: String, verified: JsonObject?): Result<String> {
+        if (accountGen.get() != gen || owner != currentOwner())
+            return Result.failure(IllegalStateException("账号已切换，未关联 GitHub"))
         _state.update { cur ->
             if (accountGen.get() == gen) cur.copy(loading = true, statusMessage = "正在验证 GitHub 身份…") else cur
         }
-        val userObj = apiGetObject("https://api.github.com/user", tok)
-        if (accountGen.get() != gen) {
-            return@withContext Result.failure(IllegalStateException("账号状态已变更，本次验证已取消"))
-        }
-        if (userObj == null) {
+        return try {
+            val profile = verified ?: apiGetObject("https://api.github.com/user", tok)
+                ?: return Result.failure(IllegalStateException("GitHub 验证失败"))
+            connectVerifiedToken(tok, gen, owner, profile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Result.failure(IllegalStateException("GitHub 关联失败，请检查令牌、网络或设备安全设置"))
+        } finally {
             synchronized(authLock) {
-                if (accountGen.get() == gen) {
-                    _state.update { it.copy(loading = false, statusMessage = "连接失败，请检查 Token 权限或网络连接") }
+                if (accountGen.get() == gen && _state.value.loading) {
+                    _state.update { it.copy(loading = false, statusMessage = "GitHub 关联未完成") }
                 }
             }
-            return@withContext Result.failure(IllegalStateException("GitHub 验证失败"))
         }
+    }
+
+    private suspend fun connectVerifiedToken(tok: String, gen: Long, owner: String, userObj: JsonObject): Result<String> {
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        if (accountGen.get() != gen) return Result.failure(IllegalStateException("账号状态已变更，本次验证已取消"))
         val login = (userObj["login"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (login.isBlank()) return Result.failure(IllegalStateException("无法获取 GitHub 账号用户名"))
         val name = (userObj["name"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { login }
         val pubRepos = (userObj["public_repos"] as? JsonPrimitive)?.intOrNull ?: 0
         val sealed = sealToken(tok)
+        if (sealed.isBlank()) return Result.failure(IllegalStateException("无法安全保存 GitHub 令牌"))
         val committed = synchronized(authLock) {
-            if (accountGen.get() != gen) {
+            context.ensureActive()
+            if (accountGen.get() != gen || owner != currentOwner()) {
                 false
             } else {
-                issueLoadGen.incrementAndGet()
-                cachedToken = tok
                 prefs.edit()
+                    .putString(K_OWNER, owner)
                     .putString(K_TOKEN_ENC, sealed)
                     .putString(K_USERNAME, login)
                     .putString(K_DISPLAY_NAME, name)
                     .apply()
+                issueLoadGen.incrementAndGet()
+                boundOwner = owner
+                tokenValue = tok
                 _state.update {
                     it.copy(
                         connected = true,
@@ -180,19 +252,25 @@ class SolGitHubManager(context: Context) {
             }
         }
         if (!committed) {
-            return@withContext Result.failure(IllegalStateException("账号状态已变更，本次关联已取消"))
+            return Result.failure(IllegalStateException("账号状态已变更，本次关联已取消"))
         }
         refreshAccountAndRepos()
-        Result.success(login)
+        return Result.success(login)
     }
 
     fun disconnect() {
         synchronized(authLock) {
             accountGen.incrementAndGet()
             issueLoadGen.incrementAndGet()
-            cachedToken = ""
-            prefs.edit().clear().apply()
-            _state.value = GitHubUiState(statusMessage = "已断开 GitHub 关联")
+            boundOwner = ""
+            tokenValue = ""
+            val status = try {
+                prefs.edit().clear().apply()
+                "已断开 GitHub 关联"
+            } catch (_: RuntimeException) {
+                "本次会话已断开，设备暂时无法清除已保存的 GitHub 关联，请解锁后重试"
+            }
+            _state.value = GitHubUiState(statusMessage = status)
         }
     }
 
@@ -528,6 +606,7 @@ class SolGitHubManager(context: Context) {
 
     private companion object {
         const val PREFS = "sol_github_hub_v1"
+        const val K_OWNER = "login_owner"
         const val K_TOKEN_ENC = "pat_enc"
         const val K_USERNAME = "gh_user"
         const val K_DISPLAY_NAME = "gh_name"

@@ -85,4 +85,6 @@ interface ISolBgShell {
     boolean injectGuardedMultiTouch(int displayId, in int[] tracksFlat, ISolInputGuard guard);
     // Append only. A counted task must not accept a cached tree from an older helper.
     String dumpFreshUiTreeTsv(int displayId, int width, int height);
+    // Append only. An unknown/partial task stack cannot discharge a stale package claim.
+    boolean provesPackageAbsent(int displayId, String packageName);
 }

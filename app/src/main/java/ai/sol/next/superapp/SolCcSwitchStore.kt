@@ -6,6 +6,7 @@
 package ai.sol.next.superapp
 
 import ai.sol.next.auth.SolTrialGatewayClient
+import ai.sol.next.auth.ManagedMedia
 import ai.sol.next.auth.ManagedMediaGrant
 import ai.sol.next.bridge.AiStudioInference
 import ai.sol.next.bridge.SolWebModelCatalog
@@ -230,11 +231,13 @@ class SolCcSwitchStore private constructor(
     private val _state = MutableStateFlow(loadInitial())
     val state: StateFlow<CcSwitchState> = _state.asStateFlow()
 
-    internal fun setManagedMedia(expected: CcSwitchState, grant: ManagedMediaGrant?): Boolean =
-        synchronized(lock) {
-            if (_state.value !== expected) return@synchronized false
-            mutateSync { it.copy(managedMedia = grant) }
-        }
+    internal fun setManagedMedia(
+        expected: CcSwitchState, grant: ManagedMediaGrant?, replacing: Set<String> = emptySet(),
+    ): Boolean = synchronized(lock) {
+        if (_state.value !== expected) return@synchronized false
+        val next = ManagedMedia.withGrant(expected, grant, replacing) ?: return@synchronized false
+        mutateSync { next }
+    }
 
     fun isProfileConfigured(p: ProviderProfile?): Boolean =
         isProfileConfiguredInState(p, _state.value)

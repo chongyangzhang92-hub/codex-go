@@ -7,6 +7,7 @@ package ai.sol.next.voice
 
 import ai.sol.next.SolNextApp
 import ai.sol.next.auth.ManagedMediaSelection
+import ai.sol.next.canvas.sharedTextVoice
 import ai.sol.next.superapp.managedVoice
 import ai.sol.next.superapp.synthesizeAudio
 import android.content.Context
@@ -21,6 +22,7 @@ import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -47,6 +49,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -233,7 +236,7 @@ class SolVoiceTts(
     private val activeCloudCalls = ConcurrentHashMap.newKeySet<Call>()
     private val activeCloudCall = AtomicReference<Call?>(null)
     @Volatile private var cloudTrack: AudioTrack? = null
-    @Volatile private var cloudPlayer: MediaPlayer? = null
+    private val encodedPlayback = EncodedSpeechPlayback()
     @Volatile private var streamChannel: Channel<String>? = null
     @Volatile private var cloudCompletion: (() -> Unit)? = null
     @Volatile private var isShutdown = false
@@ -241,7 +244,13 @@ class SolVoiceTts(
     internal data class PrefetchedCloudClause(
         val text: String,
         val audio: Deferred<ByteArray?>,
+        val firstSkydive: Boolean = false,
     )
+
+    private data class BoundVoice(
+        val engine: TextToSpeech, val name: String, val locale: Locale, val sid: Int, val gender: VoiceGender,
+    )
+    private val firstSystemStart = AtomicReference<Pair<String, SkydiveSpeechLead<BoundVoice>>?>(null)
 
     private val playbackGen = AtomicInteger(0)
     private val utteranceSeq = AtomicInteger(0)
@@ -330,6 +339,44 @@ class SolVoiceTts(
     }
 
     private fun isAnyCloudTtsActive(): Boolean = isOptionalCloudTtsActive() || isBuiltInFreeCloudTtsActive()
+
+    private fun skydiveLead(gen: Int): SkydiveSpeechLead<BoundVoice>? {
+        val app = appContext as? SolNextApp ?: return null
+        val version = app.realtimeVoicePrefs.configVersion.value
+        fun owner() = app.auth.account.value?.let { it.uid to it.loggedInAtMs }
+        val account = owner()
+        val grant = app.ccSwitch.state.value.managedMedia
+        fun current(): Boolean = runCatching {
+            if (!communicationMode || isShutdown || playbackGen.get() != gen ||
+                version != app.realtimeVoicePrefs.configVersion.value ||
+                owner() != account || app.ccSwitch.state.value.managedMedia != grant ||
+                app.managedVoice("speech") != null) return@runCatching false
+            val profile = app.ccSwitch.explicitModuleProfile("voice")
+            val explicit = !profile?.voiceModel.isNullOrBlank() && !sharedTextVoice(app.ccSwitch.state.value, profile)
+            SkydiveSpeechLead.eligible(app.realtimeVoicePrefs.state.value, explicit)
+        }.getOrDefault(false)
+        if (!current()) return null
+        return SkydiveSpeechLead(::current, SystemClock::elapsedRealtime) { event, ms ->
+            if (Log.isLoggable("SolVoiceFlow", Log.VERBOSE)) Log.v("SolVoiceFlow", "skydive_tts_${event}_ms=$ms")
+        }
+    }
+
+    // Main thread only. Inspect the already bound voice without changing it,
+    // warming another engine or requesting language data from the network.
+    private fun readyVoice(text: String): BoundVoice? = runCatching {
+        if (gate.currentState != TtsInitGate.State.READY || isShutdown) return@runCatching null
+        val engine = tts ?: return@runCatching null
+        val locale = resolveTargetLocale(appContext, text, preferEnglishOverride = null)
+        val voice = engine.voice ?: return@runCatching null
+        if (voice.name.isBlank() || !SkydiveSpeechLead.offline(locale, voice.locale,
+                voice.isNetworkConnectionRequired, voice.features) ||
+            !isLanguageUsable(engine.isLanguageAvailable(locale))) return@runCatching null
+        val sid = activeVoiceSid()
+        val male = sid == SolLocalNeuralTts.SID_ZH_MALE_CALM
+        val selected = selectBestLocalVoiceWithGender(engine, locale, preferMale = male)
+        if (selected.voice?.name != voice.name || (male && selected.gender != VoiceGender.MALE)) return@runCatching null
+        BoundVoice(engine, voice.name, locale, sid, selected.gender)
+    }.getOrNull()
 
     internal fun useCommunicationRoute(enabled: Boolean) {
         communicationMode = enabled
@@ -436,6 +483,9 @@ class SolVoiceTts(
             val d = durationMs ?: return
             // Late callbacks from a flushed turn must never disable the new turn's queue guard.
             if (watchdogRunnables[id] !== watchdog) return
+            firstSystemStart.get()?.let { entry ->
+                if (entry.first == id && firstSystemStart.compareAndSet(entry, null)) entry.second.started(local = true)
+            }
             _speaking.value = true
             clearQueueStartWatchdog()
             main.postDelayed(watchdog, d)
@@ -591,6 +641,7 @@ class SolVoiceTts(
     }
 
     private fun cancelSystemSpeechCallbacks() {
+        firstSystemStart.set(null)
         runCatching { tts?.stop() }
         runCatching { altMaleTts?.stop() }
         clearQueueStartWatchdog()
@@ -818,6 +869,12 @@ class SolVoiceTts(
             }
         }
         val effectiveGender = if (appliedVoiceOk) selected.gender else VoiceGender.UNKNOWN
+        applyProsody(engine, baseRate, basePitch, effectiveSid, effectiveGender)
+    }
+
+    private fun applyProsody(
+        engine: TextToSpeech, baseRate: Float, basePitch: Float, effectiveSid: Int, effectiveGender: VoiceGender,
+    ) {
         val (rateAdj, pitchAdj) = resolvePresetProsody(effectiveSid, effectiveGender)
         runCatching { engine.setSpeechRate((baseRate * rateAdj).coerceIn(0.55f, 1.8f)) }
         runCatching { engine.setPitch((basePitch * pitchAdj).coerceIn(0.50f, 1.6f)) }
@@ -829,12 +886,14 @@ class SolVoiceTts(
         preferEnglishOverride: Boolean? = null,
         sidOverride: Int = SolLocalNeuralTts.USE_PREFERRED_SID,
         streamGen: Int? = null,
+        lead: SkydiveSpeechLead<BoundVoice>? = null,
     ) {
         if (isShutdown || (streamGen != null && (playbackGen.get() != streamGen || tts == null))) {
             onDone()
             return
         }
-        val primaryEngine = tts ?: return speakWithCloud(text, onDone, fallbackToSystem = false, sidOverride = sidOverride)
+        val primaryEngine = tts ?: return if (streamGen != null) onDone()
+            else speakWithCloud(text, onDone, fallbackToSystem = false, sidOverride = sidOverride)
         // A system fallback for one cloud clause must not cancel the enclosing channel or its tail.
         if (streamGen == null) stopCloud()
         cancelSystemSpeechCallbacks()
@@ -842,14 +901,28 @@ class SolVoiceTts(
 
         val targetLocale = resolveTargetLocale(appContext, text, preferEnglishOverride)
         val effectiveSid = if (sidOverride >= 0) SolLocalNeuralTts.normalizeVoiceSid(sidOverride) else activeVoiceSid()
-        val engine = resolveEngineForSid(primaryEngine, targetLocale, effectiveSid)
-        applyVoicePreferences(engine, targetLocale = targetLocale, sidOverride = effectiveSid)
-
+        val pinned = lead?.pinned
+        if (lead != null && !lead.permitsFallback { readyVoice(text) }) {
+            onDone()
+            return
+        }
+        val engine = if (pinned == null) {
+            resolveEngineForSid(primaryEngine, targetLocale, effectiveSid).also {
+                applyVoicePreferences(it, targetLocale = targetLocale, sidOverride = effectiveSid)
+            }
+        } else {
+            // Keep the verified engine and voice. Choosing a voice again can
+            // select a network voice or request installation on some devices.
+            val pitch = (realtimeVoiceConfig()?.ttsPitch ?: SolRealtimeVoiceConfig.DEFAULT_TTS_PITCH).coerceIn(0.6f, 1.6f)
+            applyProsody(pinned.engine, speechRate, pitch, pinned.sid, pinned.gender)
+            pinned.engine
+        }
         val sentences = splitIntoSentences(text).ifEmpty { listOf(text) }
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
         val seq = utteranceSeq.incrementAndGet()
         val ids = Array(sentences.size) { i -> "sol_voice_${seq}_${System.nanoTime()}_$i" }
         val finalId = ids.last()
+        if (lead != null) firstSystemStart.set(ids.first() to lead)
 
         // Pre-register every sentence's watchdog budget and batch chain BEFORE engine.speak()
         // under batchCallbackLock so multi-sentence queues never deadlock or race with progressListener.
@@ -988,21 +1061,21 @@ class SolVoiceTts(
                         val audio = managed.synthesizeAudio(app, chunk)
                         if (!isActive || isShutdown || playbackGen.get() != gen || !managed.isCurrent(app)) break
                         acquireDuckFocus()
-                        if (!playEncodedAudio(audio, gen)) break
+                        if (playEncodedAudio(audio, gen, managed) != EncodedSpeechResult.COMPLETED) break
                     }
                     return@launch
                 }
-                val playedCloud = playByokOrLegacyCloudTts(text, gen, sidOverride = sidOverride)
-                if (!playedCloud && playbackGen.get() == gen && !isShutdown && fallbackToSystem) {
+                val remaining = playByokOrLegacyCloudTts(text, gen, sidOverride)
+                if (remaining != null && isActive && playbackGen.get() == gen && !isShutdown && fallbackToSystem) {
                     if (playbackGen.get() == gen) cloudCompletion = null
                     handedOffToSystem = true
                     val preferEn = if (sidOverride >= 0) SolLocalNeuralTts.isEnglishVoiceSid(sidOverride) else null
                     main.post {
                         if (playbackGen.get() == gen && !isShutdown) {
                             if (tts != null) {
-                                speakWithSystemEngine(text, onDone, preferEnglishOverride = preferEn, sidOverride = sidOverride)
+                                speakWithSystemEngine(remaining, onDone, preferEnglishOverride = preferEn, sidOverride = sidOverride)
                             } else {
-                                enqueueSystemSpeech(text, onDone, allowCloudFallback = false)
+                                enqueueSystemSpeech(remaining, onDone, allowCloudFallback = false)
                             }
                         } else {
                             onDone()
@@ -1032,48 +1105,48 @@ class SolVoiceTts(
      * Tries optional BYOK Cloud TTS (`/v1/audio/speech` MP3/WAV -> `MediaPlayer`) if enabled,
      * then built-in zero-config Free Cloud Natural TTS (`SolFreeCloudVoice`),
      * otherwise tries legacy `cloudSynth` PCM24k callback (for ROMs without system TTS).
+     * Returns only speech still eligible for the caller's system fallback, or null.
      */
     private suspend fun playByokOrLegacyCloudTts(
         text: String,
         gen: Int,
         sidOverride: Int = SolLocalNeuralTts.USE_PREFERRED_SID,
-    ): Boolean {
+    ): String? {
         val cfg = realtimeVoiceConfig()
-        if (cfg?.engineMode == SolVoiceEngineMode.LOCAL_ONLY) return false
+        if (cfg?.engineMode == SolVoiceEngineMode.LOCAL_ONLY) return text
         val chunks = SolFreeCloudVoiceClient.splitForSynthesis(text)
         if (chunks.size > 1 && (cfg?.hasCloudTtsConfigured == true || cfg?.useBuiltInFreeCloudVoice == true)) {
-            var playedAny = false
             for ((idx, chunk) in chunks.withIndex()) {
-                if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return playedAny
+                if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return null
                 val encodedChunk = fetchPreferredCloudAudio(chunk, gen, sidOverride = sidOverride)
-                if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return playedAny
-                val played = if (encodedChunk != null && encodedChunk.isNotEmpty()) {
+                if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return null
+                val result = if (encodedChunk != null && encodedChunk.isNotEmpty()) {
                     acquireDuckFocus()
                     playEncodedAudio(encodedChunk, gen)
                 } else {
-                    false
+                    EncodedSpeechResult.NOT_STARTED
                 }
-                if (!played) {
-                    if (!playedAny) return false
-                    val remaining = chunks.subList(idx, chunks.size).joinToString("")
+                if (result != EncodedSpeechResult.COMPLETED) {
+                    if (idx == 0 && !result.consumed) return text
+                    val remaining = result.unheardTail(chunks, idx)
+                    if (idx == 0) return remaining.takeIf { it.isNotBlank() }
                     if (remaining.isNotBlank() && currentCoroutineContext().isActive && playbackGen.get() == gen) {
                         speakClauseBlockingViaSystemTts(remaining, gen)
                     }
-                    return true
+                    return null
                 }
-                playedAny = true
             }
-            return playedAny
+            return null
         }
         val encoded = fetchPreferredCloudAudio(text, gen, sidOverride = sidOverride)
-        if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return false
+        if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return null
         if (encoded != null && encoded.isNotEmpty()) {
             acquireDuckFocus()
-            return playEncodedAudio(encoded, gen)
+            return if (playEncodedAudio(encoded, gen).consumed) null else text
         }
         if (cfg != null && (cfg.hasCloudTtsConfigured || cfg.useBuiltInFreeCloudVoice)) {
             // A configured or built-in cloud provider failure falls back directly to system speech.
-            return false
+            return text
         }
         val trackCall: (Call) -> Unit = { call ->
             activeCloudCall.set(call)
@@ -1085,12 +1158,12 @@ class SolVoiceTts(
         } finally {
             activeCloudCall.getAndSet(null)?.let { activeCloudCalls.remove(it) }
         }
-        if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return false
+        if (!currentCoroutineContext().isActive || playbackGen.get() != gen) return null
         if (legacyPcm != null && legacyPcm.size >= 2) {
             acquireDuckFocus()
-            return playPcm24k(legacyPcm, gen)
+            return if (playPcm24k(legacyPcm, gen)) null else text
         }
-        return false
+        return text
     }
 
     /** Fetches encoded MP3/WAV audio from BYOK Cloud TTS or Built-In Free Cloud Natural TTS with cancellation tracking. */
@@ -1098,19 +1171,22 @@ class SolVoiceTts(
         text: String,
         gen: Int,
         sidOverride: Int = SolLocalNeuralTts.USE_PREFERRED_SID,
+        session: SkydiveSpeechLead<BoundVoice>? = null,
+        first: Boolean = false,
     ): ByteArray? {
-        if (playbackGen.get() != gen || isShutdown) return null
+        if (playbackGen.get() != gen || isShutdown || session?.allowed() == false) return null
         val cfg = realtimeVoiceConfig() ?: return null
         var trackedCall: Call? = null
         val trackCall: (Call) -> Unit = { call ->
             trackedCall = call
             activeCloudCall.set(call)
             activeCloudCalls.add(call)
-            if (playbackGen.get() != gen || isShutdown) call.cancel()
+            if (first) session?.track(call::cancel)
+            if (playbackGen.get() != gen || isShutdown || session?.allowed() == false) call.cancel()
         }
         return try {
             when {
-                cfg.hasCloudTtsConfigured ->
+                cfg.hasCloudTtsConfigured && session == null ->
                     runCatching { fetchByokCloudTtsAudio(text, cfg, sidOverride, trackCall) }.getOrNull()
                 cfg.useBuiltInFreeCloudVoice && !SolFreeCloudVoice.isTtsCoolingDown() -> {
                     val effectiveSid = if (sidOverride >= 0) SolLocalNeuralTts.normalizeVoiceSid(sidOverride) else activeVoiceSid()
@@ -1120,6 +1196,7 @@ class SolVoiceTts(
                             sid = effectiveSid,
                             speed = speechRate,
                             onCall = trackCall,
+                            onDenied = session?.let { it::deny },
                         )
                     }.getOrNull()
                 }
@@ -1151,53 +1228,49 @@ class SolVoiceTts(
         )
     }
 
-    /** Plays MP3/WAV bytes in-memory via Android `MediaPlayer` + `MediaDataSource` with instant `stop()` support. */
-    private suspend fun playEncodedAudio(audioBytes: ByteArray, gen: Int): Boolean {
-        val done = CompletableDeferred<Boolean>()
-        var mp: MediaPlayer? = null
-        try {
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(playbackUsage)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build(),
-                )
-                setDataSource(ByteArrayMediaDataSource(audioBytes))
-                setOnCompletionListener { done.complete(true) }
-                setOnErrorListener { _, _, _ ->
-                    done.complete(false)
-                    true
+    /** Native setup, playback and release stay on one worker. Callbacks only signal the waiting coroutine. */
+    private suspend fun playEncodedAudio(
+        audioBytes: ByteArray,
+        gen: Int,
+        managed: ManagedMediaSelection? = null,
+        lead: SkydiveSpeechLead<BoundVoice>? = null,
+        setupLimit: EncodedSpeechPlayback.SetupLimit? = null,
+    ): EncodedSpeechResult {
+        val result = encodedPlayback.play(
+            isCurrent = {
+                !isShutdown && playbackGen.get() == gen && lead?.allowed() != false &&
+                    (managed == null || managed.isCurrent(appContext as SolNextApp))
+            },
+            setupLimit = setupLimit,
+            create = {
+                object : EncodedSpeechPlayback.Player {
+                    private val player = MediaPlayer()
+
+                    override fun prepareAsync(prepared: () -> Unit, finished: (Boolean) -> Unit) {
+                        player.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(playbackUsage)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build(),
+                        )
+                        player.setDataSource(ByteArrayMediaDataSource(audioBytes))
+                        player.setOnCompletionListener { finished(true) }
+                        player.setOnErrorListener { _, _, _ -> finished(false); true }
+                        player.setOnPreparedListener { prepared() }
+                        player.prepareAsync()
+                    }
+
+                    override fun start() {
+                        player.start()
+                        lead?.started(local = false)
+                    }
+                    override fun durationMs() = player.duration.toLong()
+                    override fun release() = player.release()
                 }
-                prepare()
-            }
-            synchronized(mediaLock) {
-                if (playbackGen.get() != gen) {
-                    runCatching { player.release() }
-                    return false
-                }
-                mp = player
-                cloudPlayer = player
-            }
-            player.start()
-            val durationMs = runCatching { player.duration.toLong() }.getOrDefault(0L)
-            // Missing completion events are common on route changes. A started clip must not be replayed.
-            return withTimeoutOrNull(if (durationMs > 0) durationMs + 3_000L else 90_000L) { done.await() } ?: true
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            Log.w(TAG, "MediaPlayer cloud TTS playback failed: ${t.message}")
-            return false
-        } finally {
-            val toRelease = mp
-            if (toRelease != null) {
-                synchronized(mediaLock) {
-                    if (cloudPlayer === toRelease) cloudPlayer = null
-                    runCatching { if (toRelease.isPlaying) toRelease.stop() }
-                    runCatching { toRelease.release() }
-                }
-            }
-        }
+            },
+        )
+        if (result != EncodedSpeechResult.COMPLETED) Log.w(TAG, "Encoded speech ended: $result")
+        return result
     }
 
     private suspend fun playPcm24k(pcm: ByteArray, gen: Int): Boolean {
@@ -1283,6 +1356,7 @@ class SolVoiceTts(
      */
     fun startStreamingSession(
         onDrained: (() -> Unit)? = null,
+        skydiveVoice: Boolean = false,
         onAllDone: () -> Unit,
     ): StreamHandle {
         SolLocalNeuralTts.stopActivePreview()
@@ -1307,6 +1381,7 @@ class SolVoiceTts(
         val managed = (appContext as? SolNextApp)?.managedVoice("speech")
         if (managed != null || isAnyCloudTtsActive()) {
             if (managed == null) warmUp()
+            val session = if (skydiveVoice && managed == null) skydiveLead(gen) else null
             val prefetchJob = SupervisorJob()
             cloudPrefetchJob = prefetchJob
             val prefetchScope = CoroutineScope(prefetchJob + Dispatchers.IO)
@@ -1324,18 +1399,21 @@ class SolVoiceTts(
                             continue
                         }
                         for ((idx, chunk) in subChunks.withIndex()) {
-                            if (!isActive || playbackGen.get() != gen) break
+                            if (!isActive || playbackGen.get() != gen || session?.allowed() == false) break
                             if (idx > 0) drain.admit()
+                            val lead = session?.claim()
                             // Paid speech starts only when playback reaches this clause.
                             val start = if (managed != null) CoroutineStart.LAZY else CoroutineStart.DEFAULT
                             val deferred = prefetchScope.async(Dispatchers.IO, start = start) {
-                                prefetchSemaphore.withPermit {
+                                if (lead != null) lead.prefetch(prefetchSemaphore) {
+                                    fetchPreferredCloudAudio(chunk, gen, session = lead, first = true)
+                                } else prefetchSemaphore.withPermit {
                                     if (playbackGen.get() != gen || isShutdown) null
                                     else if (managed != null) managed.synthesizeAudio(appContext as SolNextApp, chunk)
-                                    else fetchPreferredCloudAudio(chunk, gen)
+                                    else fetchPreferredCloudAudio(chunk, gen, session = session)
                                 }
                             }
-                            prefetchedQueue.send(PrefetchedCloudClause(chunk, deferred))
+                            prefetchedQueue.send(PrefetchedCloudClause(chunk, deferred, lead != null))
                         }
                     }
                 } catch (ce: CancellationException) {
@@ -1347,32 +1425,28 @@ class SolVoiceTts(
             cloudJob = cloudScope.launch {
                 try {
                     for (item in prefetchedQueue) {
-                        if (!isActive || playbackGen.get() != gen) break
+                        if (!isActive || playbackGen.get() != gen || session?.allowed() == false) break
+                        val lead = session?.takeIf { item.firstSkydive }
+                        suspend fun offline() = withContext(Dispatchers.Main.immediate) { readyVoice(item.text) }
                         _speaking.value = true
                         val encoded = try {
-                            item.audio.await()
+                            if (lead == null) item.audio.await() else lead.audio(item.audio, ::offline)
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (_: Throwable) {
                             null
                         }
-                        if (managed != null && !managed.isCurrent(appContext as SolNextApp)) break
-                        val cloudOk = if (encoded != null && encoded.isNotEmpty() && isActive && playbackGen.get() == gen) {
+                        if (session?.allowed() == false || managed != null && !managed.isCurrent(appContext as SolNextApp)) break
+                        val result = if (encoded != null && encoded.isNotEmpty() && isActive && playbackGen.get() == gen) {
                             acquireDuckFocus()
-                            try {
-                                playEncodedAudio(encoded, gen)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Throwable) {
-                                false
-                            }
+                            playEncodedAudio(encoded, gen, managed, lead, lead?.setupLimit(::offline))
                         } else {
-                            false
+                            EncodedSpeechResult.NOT_STARTED
                         }
-                        if (!cloudOk && managed != null) break
-                        if (!cloudOk && isActive && playbackGen.get() == gen) {
+                        if (result != EncodedSpeechResult.COMPLETED && managed != null) break
+                        if (!result.consumed && isActive && playbackGen.get() == gen && session?.allowed() != false) {
                             // Automatic seamless fallback to Android built-in TextToSpeech for this clause!
-                            speakClauseBlockingViaSystemTts(item.text, gen)
+                            speakClauseBlockingViaSystemTts(item.text, gen, lead)
                         }
                         if (isActive && playbackGen.get() == gen) postDrain(gen, drain.consumed(all = false))
                     }
@@ -1419,16 +1493,18 @@ class SolVoiceTts(
         main.post { if (playbackGen.get() == gen && !isShutdown) drained() }
     }
 
-    private suspend fun speakClauseBlockingViaSystemTts(clause: String, gen: Int) {
+    private suspend fun speakClauseBlockingViaSystemTts(
+        clause: String, gen: Int, lead: SkydiveSpeechLead<BoundVoice>? = null,
+    ) {
         while (gate.currentState == TtsInitGate.State.INITIALIZING && playbackGen.get() == gen) delay(15)
         val done = CompletableDeferred<Unit>()
         main.post {
-            if (playbackGen.get() != gen || isShutdown) {
+            if (playbackGen.get() != gen || isShutdown || lead?.allowed() == false) {
                 done.complete(Unit)
                 return@post
             }
             if (gate.currentState == TtsInitGate.State.READY && tts != null) {
-                speakWithSystemEngine(clause, onDone = { done.complete(Unit) }, streamGen = gen)
+                speakWithSystemEngine(clause, onDone = { done.complete(Unit) }, streamGen = gen, lead = lead)
             } else {
                 done.complete(Unit)
             }
@@ -1582,6 +1658,7 @@ class SolVoiceTts(
 
     private fun stopCloud() {
         playbackGen.incrementAndGet()
+        encodedPlayback.stop()
         val completion = cloudCompletion
         cloudCompletion = null
         streamChannel?.close()
@@ -1595,11 +1672,6 @@ class SolVoiceTts(
         cloudJob = null
         completion?.let { main.post(it) }
         synchronized(mediaLock) {
-            cloudPlayer?.let { p ->
-                runCatching { if (p.isPlaying) p.stop() }
-                runCatching { p.release() }
-            }
-            cloudPlayer = null
             cloudTrack?.let { track ->
                 runCatching {
                     track.pause()
@@ -1659,6 +1731,7 @@ class SolVoiceTts(
         altMaleTts = null
         altMaleTtsReady = false
         chineseLocaleAvailable = false
+        encodedPlayback.shutdown()
         runCatching { cloudScope.cancel() }
         runCatching { cloudExecutor.shutdownNow() }
     }

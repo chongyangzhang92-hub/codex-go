@@ -260,6 +260,7 @@ internal class LoopbackGateway<T : Any>(
                     if (!valid()) return@body refuse(socket, 401)
                     // A handler may already have delivered output or executed tools.
                     // A lost downstream socket is never a reason to try dispatch again.
+                    if (model) inferenceStage { "gateway_body_ms=${(System.nanoTime()-acceptedAt)/1_000_000}" }
                     val reply = LoopbackReply(socket, input, writeTimeoutMs)
                     try {
                         handle(expected, request, metadata, reply)

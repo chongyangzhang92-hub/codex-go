@@ -154,6 +154,8 @@ class SolFreeCloudVoiceClient(
         }
 
         val result = executeAsrRequest(asrHttp, req, "sol_free_cloud", onCall = onCall, isCancelled = isCancelled) { raw -> parseTextJson(raw) }
+        // A stopped or superseded clip says nothing about provider health.
+        if (isCancelled()) return SolAsrResult.Failure(SolAsrResult.Kind.NETWORK, "cancelled")
         when (result) {
             is SolAsrResult.Text -> {
                 asrConsecutiveFailures.set(0)
@@ -183,6 +185,7 @@ class SolFreeCloudVoiceClient(
         speed: Float = SolRealtimeVoiceConfig.DEFAULT_TTS_SPEECH_RATE,
         onCall: ((Call) -> Unit)? = null,
         endpointOverride: String = "",
+        onDenied: (() -> Unit)? = null,
     ): ByteArray? {
         val clean = text.trim()
         if (clean.isEmpty()) return null
@@ -224,6 +227,7 @@ class SolFreeCloudVoiceClient(
             if (call.isCanceled()) return null
             call.execute().use { resp ->
                 if (!resp.isSuccessful) {
+                    if (resp.code == 401 || resp.code == 403) onDenied?.invoke()
                     if (endpointOverride.isBlank() && (resp.code >= 500 || resp.code == 429)) {
                         tripTtsFailure()
                     }
@@ -264,7 +268,7 @@ class SolFreeCloudVoiceClient(
         if (trimmed.isEmpty()) return ""
         if (!trimmed.startsWith("{")) return trimmed
         val obj = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull() ?: return null
-        return (obj["text"] as? JsonPrimitive)?.content
+        return (obj["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     }
 
     companion object {
@@ -385,11 +389,13 @@ object SolFreeCloudVoice {
         speed: Float = SolRealtimeVoiceConfig.DEFAULT_TTS_SPEECH_RATE,
         onCall: ((Call) -> Unit)? = null,
         endpointOverride: String = "",
+        onDenied: (() -> Unit)? = null,
     ): ByteArray? = client.synthesizeSpeech(
         text = text,
         sid = sid,
         speed = speed,
         onCall = onCall,
         endpointOverride = endpointOverride,
+        onDenied = onDenied,
     )
 }

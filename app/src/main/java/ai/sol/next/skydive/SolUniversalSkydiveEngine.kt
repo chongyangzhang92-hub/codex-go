@@ -260,6 +260,17 @@ ink 可选 circle(r),arrow(x2,y2),caption(text),clear，可带 color。可选 st
         return StepDecision(say = say, label = label, ink = ink, action = primary, steps = batch)
     }
 
+    /** Read-only answers share the speech and ink validators, never the action parser. */
+    internal fun readAnswer(say: String, decoration: String?): SkydiveQuestion.Answer? {
+        val text = displayText(say, 2048)
+        if (text.isBlank()) return null
+        val ink = decoration?.let { value ->
+            val field = runCatching { JSONObject(value) }.getOrNull() ?: return@let null
+            inkKind(field)?.let { kind -> parseInkObj(field, kind) }
+        }
+        return SkydiveQuestion.Answer(text, ink)
+    }
+
     private fun inkKind(field: JSONObject): String? = when (val kind = field.optString("kind").trim().lowercase()) {
         "circle", "arrow", "caption", "clear" -> kind
         else -> null

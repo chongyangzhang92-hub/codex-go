@@ -19,6 +19,67 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 internal class ModelServiceDenied(val needsLogin: Boolean = false) : IOException()
+
+/** One actual HTTP exchange. Only a fixed category and the received status leave this object. */
+internal class ManagedExchangeDiagnostic(
+    private val ticket: Boolean,
+    private val record: (String, Int) -> Unit,
+) {
+    private var http = 0
+    private var reported = false
+
+    fun received(code: Int) {
+        http = code
+        if (code in 300..599) report(if (ticket) "managed_ticket_http" else "managed_http")
+    }
+
+    private fun report(code: String) {
+        if (reported) return
+        reported = true
+        runCatching { record(code, http) }
+    }
+
+    fun failed(stage: ManagedFailureStage) {
+        if (http !in 200..299 || stage == ManagedFailureStage.CONTEXT_CHANGED) return
+        val code = when (stage) {
+            ManagedFailureStage.NETWORK, ManagedFailureStage.INTERRUPTED, ManagedFailureStage.TRUNCATED,
+            ManagedFailureStage.TIMED_OUT -> if (ticket) "managed_ticket_io" else "managed_interrupted"
+            ManagedFailureStage.FAILED, ManagedFailureStage.FILTERED, ManagedFailureStage.OUTPUT_LIMIT -> "managed_stream_error"
+            ManagedFailureStage.MISSING_USAGE -> "managed_usage"
+            ManagedFailureStage.INVALID_TOOLS -> "managed_tools"
+            else -> if (ticket) "managed_ticket_decode" else "managed_decode"
+        }
+        report(code)
+    }
+
+    // Parsing is synchronous on the OkHttp callback thread. An already committed SSE
+    // failure is delivered as an event, so it never reaches the exception handler.
+    fun <T> consume(active: () -> Boolean, parse: () -> T): T {
+        val previous = streamFailure.get()
+        if (!ticket) streamFailure.set { if (active()) failed(it) }
+        return try {
+            parse()
+        } catch (e: Exception) {
+            if (active() && e !is CancellationException && e !is ModelServiceDenied && e !is ModelServiceOfferChanged) {
+                failed(when (e) {
+                    is ManagedFailureSignal -> e.managedStage
+                    is ModelServiceUnavailable -> e.stage
+                    is IOException -> ManagedFailureStage.INTERRUPTED
+                    else -> ManagedFailureStage.RESPONSE
+                })
+            }
+            throw e
+        } finally {
+            if (previous == null) streamFailure.remove() else streamFailure.set(previous)
+        }
+    }
+
+    companion object {
+        private val streamFailure = ThreadLocal<(ManagedFailureStage) -> Unit>()
+        fun committedFailure(stage: ManagedFailureStage) = streamFailure.get()?.invoke(stage)
+    }
+}
+
 /** Preserve only the retry category at the transport boundary, never provider messages or URLs. */
 internal class ModelServiceUnavailable(
     val transientStream: Boolean = false,
@@ -183,9 +244,10 @@ private suspend fun <T> exchange(
     keyAction: ExternalKeyAction? = null,
     freshStatus: Boolean = false,
     onServerDate: ((Long?) -> Unit)? = null,
+    diagnostic: ManagedExchangeDiagnostic? = null,
     parse: (ResponseBody) -> T,
 ): T = beforeManagedSend(req.url == SolModelServiceProtocol.ticketUrl || req.url == SolModelServiceProtocol.chatUrl, current) { fresh ->
-    exchangeOnce(req, current, credential, keyAction, freshStatus, onServerDate, fresh, parse)
+    exchangeOnce(req, current, credential, keyAction, freshStatus, onServerDate, fresh, diagnostic, parse)
 }
 
 private suspend fun <T> exchangeOnce(
@@ -196,6 +258,7 @@ private suspend fun <T> exchangeOnce(
     freshStatus: Boolean,
     onServerDate: ((Long?) -> Unit)?,
     fresh: Boolean,
+    diagnostic: ManagedExchangeDiagnostic?,
     parse: (ResponseBody) -> T,
 ): T = transport.dispatch(req, freshStatus) { builder ->
     if (!current()) throw ModelServiceDenied()
@@ -237,6 +300,8 @@ private suspend fun <T> exchangeOnce(
                 val parsed = try {
                     response.use {
                         if (!current()) throw ModelServiceDenied()
+                        // Capture auth and offer rejections before they are mapped for display.
+                        if (continuation.isActive && !call.isCanceled()) diagnostic?.received(it.code)
                         if (status && it.code != 200)
                             throw SolModelStatus.http(it.code, it.header("Retry-After") != null)
                         if (it.code == 401 || it.code == 403)
@@ -251,7 +316,10 @@ private suspend fun <T> exchangeOnce(
                             else -> ModelServiceUnavailable()
                         }
                         onServerDate?.invoke(it.headers.getDate("Date")?.time)
-                        parse(it.body ?: throw ModelServiceUnavailable())
+                        if (diagnostic == null) parse(it.body ?: throw ModelServiceUnavailable())
+                        else diagnostic.consume({ continuation.isActive && !call.isCanceled() }) {
+                            parse(it.body ?: throw ModelServiceUnavailable())
+                        }
                     }
                 } catch (change: ModelServiceOfferChanged) {
                     continuation.resumeWithException(change)
@@ -324,7 +392,9 @@ internal class ModelServiceTicket internal constructor(
     }
 
     // Read SSE/JSON within the callback. No headers or HTTP request object reach the caller.
-    internal suspend fun <T> chat(body: JsonObject, consume: (BufferedSource) -> T): T {
+    internal suspend fun <T> chat(
+        body: JsonObject, diagnostic: ManagedExchangeDiagnostic? = null, consume: (BufferedSource) -> T,
+    ): T {
         if (authorizedMedia != null || !current()) throw ModelServiceDenied()
         if (body["model"] != JsonPrimitive(model)) throw ModelServiceUnavailable()
         if (!canStart()) throw UnsentManagedRequest(expired = true)
@@ -338,7 +408,7 @@ internal class ModelServiceTicket internal constructor(
             .apply { if (streaming) header("Accept-Encoding", "identity") }
             .header("Cache-Control", "no-store")
             .post(bytes.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        return exchange(req, current, ::takeBearer) { content ->
+        return exchange(req, current, ::takeBearer, diagnostic = diagnostic) { content ->
             val type = content.contentType()
             require((type?.type == "application" && type.subtype == "json") ||
                 (streaming && type?.type == "text" && type.subtype == "event-stream"))
@@ -387,6 +457,13 @@ internal class SolModelServiceClient(
 
     private fun requireCurrent() { if (!current()) throw ModelServiceDenied() }
 
+    private fun diagnostic(ticket: Boolean): ManagedExchangeDiagnostic? {
+        if (!ai.sol.next.BuildConfig.SOL_CODEX_MOBILE || selected == null) return null
+        return ManagedExchangeDiagnostic(ticket) { code, status ->
+            if (current()) ai.sol.next.kernel.MobileDiagnostics.record(app, account.uid, code, status)
+        }
+    }
+
     private fun readJson(content: ResponseBody): JsonObject {
         val type = content.contentType()
         require(type?.type == "application" && type.subtype == "json")
@@ -407,6 +484,7 @@ internal class SolModelServiceClient(
     }
 
     private suspend fun request(url: HttpUrl, body: String? = null, freshStatus: Boolean = false,
+                                diagnostic: ManagedExchangeDiagnostic? = null,
                                 onServerDate: ((Long?) -> Unit)? = null): JsonObject {
         requireCurrent()
         // Never send the account session to chat, even on a future call-site mistake.
@@ -421,7 +499,7 @@ internal class SolModelServiceClient(
                 if (body != null) post(body.toRequestBody("application/json".toMediaType()))
             }.build()
         return exchange(req, ::current, { account.sessionToken }, freshStatus = freshStatus,
-            onServerDate = onServerDate, parse = ::readJson)
+            onServerDate = onServerDate, diagnostic = diagnostic, parse = ::readJson)
     }
 
     // Fixed origin, no cookies, redirects or retries. This uses the signed-in
@@ -496,11 +574,17 @@ internal class SolModelServiceClient(
         requireCurrent()
         var serverDate: Long? = null
         val started = android.os.SystemClock.elapsedRealtime()
-        val reply = request(wire.ticketUrl, "{}", onServerDate = { serverDate = it })
+        val observer = if (consent != null) diagnostic(ticket = true) else null
+        val reply = request(wire.ticketUrl, "{}", diagnostic = observer, onServerDate = { serverDate = it })
         val clock = ManagedTicketClock(serverDate, started, System.currentTimeMillis()) {
             android.os.SystemClock.elapsedRealtime()
         }
-        return wire.ticket(reply, clock(), clock, consent, media) { current() && valid() }
+        return try {
+            wire.ticket(reply, clock(), clock, consent, media) { current() && valid() }
+        } catch (e: ModelServiceUnavailable) {
+            observer?.failed(ManagedFailureStage.RESPONSE)
+            throw e
+        }
     }
 
     private suspend fun acquireFreshTicketLocked(consent: ModelServiceSelection): ModelServiceTicket {
@@ -569,12 +653,12 @@ internal class SolModelServiceClient(
                     throw ModelServiceUnavailable(httpStatus = e.httpStatus, stage = ManagedFailureStage.TICKET)
                 }
                 try {
-                    grant.chat(body, consume)
+                    grant.chat(body, diagnostic(ticket = false), consume)
                 } catch (failure: UnsentManagedRequest) {
                     if (!failure.expired) throw failure
                     // Expired in the dispatcher before the network interceptor wrote any headers.
                     requireCurrent()
-                    ticket(consent).chat(body, consume)
+                    ticket(consent).chat(body, diagnostic(ticket = false), consume)
                 }
             }
         } finally {

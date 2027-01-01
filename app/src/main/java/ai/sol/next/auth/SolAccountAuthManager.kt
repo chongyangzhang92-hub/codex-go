@@ -9,11 +9,13 @@ import ai.sol.next.BuildConfig
 
 import ai.sol.next.core.net.SolSharedHttp
 import ai.sol.next.core.net.withAnonymousRegionHeader
+import ai.sol.next.github.gitHubTokenOrNull
 import ai.sol.next.personal.SolLocalCipher
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -508,6 +510,7 @@ class SolAccountAuthManager internal constructor(
 
     private suspend fun signIn(
         attempt: Long = beginLogin(),
+        onAccepted: ((SolUserAccount) -> Unit)? = null,
         request: suspend () -> AuthActionResult,
     ): AuthActionResult = withContext(Dispatchers.IO) {
         if (synchronized(accountLock) { attempt != loginGeneration }) return@withContext obsoleteLogin()
@@ -517,7 +520,11 @@ class SolAccountAuthManager internal constructor(
             coroutineContext.ensureActive()
             if (attempt != loginGeneration) return@synchronized obsoleteLogin()
             if (result.ok) {
-                persistAccountUnlocked(checkNotNull(result.account))
+                val accepted = checkNotNull(result.account)
+                persistAccountUnlocked(accepted)
+                // Account publication disposes the login UI. Hand off related work
+                // synchronously, before returning to its now-cancelled scope.
+                onAccepted?.invoke(accepted)
                 if (result.generatedPasscode.isNotBlank()) {
                     _pendingPasscodeBackup.value = result.generatedPasscode
                 }
@@ -679,11 +686,46 @@ class SolAccountAuthManager internal constructor(
      * against `https://api.github.com/user` and exchanges the verified GitHub identity into a Sol
      * cloud session (also ready to unlock GitHub Hub & built-in Sub2API entitlements).
      */
-    suspend fun signInWithGitHubToken(rawToken: String): AuthActionResult = signIn {
-        val tok = rawToken.trim()
-        if (tok.length < 16 || tok.any { it !in '!'..'~' }) {
-            return@signIn AuthActionResult(false, tr("请粘贴有效的 GitHub Personal Access Token (ghp_ / github_pat_)", "Paste a valid GitHub Personal Access Token (ghp_ / github_pat_)"))
+    suspend fun signInWithGitHubToken(rawToken: String): AuthActionResult =
+        signInWithGitHubToken(rawToken) { uid, token, profile ->
+            (appContext as? ai.sol.next.SolNextApp)?.githubHub?.acceptLogin(uid, token, profile)
         }
+
+    internal suspend fun signInWithGitHubToken(
+        rawToken: String,
+        link: (uid: String, token: String, profile: JsonObject) -> Unit,
+    ): AuthActionResult {
+        val token = gitHubTokenOrNull(rawToken)
+            ?: return AuthActionResult(false, tr("请粘贴有效的 GitHub Personal Access Token (ghp_ / github_pat_)", "Paste a valid GitHub Personal Access Token (ghp_ / github_pat_)"))
+        return try {
+            val attempt = beginLogin()
+            var profile: JsonObject? = null
+            var linkFailed = false
+            val result = signIn(attempt, onAccepted = { account ->
+                try {
+                    link(account.uid, token, checkNotNull(profile))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A repository link is optional. The account is already committed.
+                    linkFailed = true
+                }
+            }) {
+                verifyGitHubToken(token, attempt) { profile = it }
+            }
+            if (linkFailed) result.copy(message = tr("已登录，请重新关联 GitHub 仓库", "Signed in. Please reconnect GitHub repositories."))
+            else result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // HTTP setup and Android's credential store can also fail outside the response parser.
+            AuthActionResult(false, tr("GitHub 登录失败，请检查令牌、网络或设备安全设置", "GitHub sign-in failed. Check your token, network, or device security settings."))
+        }
+    }
+
+    private suspend fun verifyGitHubToken(
+        tok: String, attempt: Long, verified: (JsonObject) -> Unit,
+    ): AuthActionResult {
         val ghReq = Request.Builder()
             .url("https://api.github.com/user")
             .header("Accept", "application/vnd.github+json")
@@ -691,16 +733,16 @@ class SolAccountAuthManager internal constructor(
             .header("User-Agent", "SolNext-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
-        val ghObj = runCatching {
-            httpClient.newCall(ghReq).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                accountJson.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-            }
-        }.getOrNull() ?: return@signIn AuthActionResult(false, tr("GitHub 身份校验失败，请检查 Token 或网络连接", "GitHub verification failed. Check your token or network connection."))
+        val ghObj = httpClient.newCall(ghReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            accountJson.parseToJsonElement(resp.body?.string().orEmpty()) as? JsonObject
+        } ?: return AuthActionResult(false, tr("GitHub 身份校验失败，请检查 Token 或网络连接", "GitHub verification failed. Check your token or network connection."))
 
+        kotlin.coroutines.coroutineContext.ensureActive()
+        if (synchronized(accountLock) { attempt != loginGeneration }) return obsoleteLogin()
         val login = ghObj.str("login")
         val ghId = ghObj["id"]?.toString()?.trim('"').orEmpty().ifBlank { login }
-        if (login.isBlank()) return@signIn AuthActionResult(false, tr("无法获取 GitHub 账号用户名", "Could not read GitHub username"))
+        if (login.isBlank()) return AuthActionResult(false, tr("无法获取 GitHub 账号用户名", "Could not read GitHub username"))
         val display = ghObj.str("name").ifBlank { login }.take(28)
         val email = ghObj.str("email")
 
@@ -711,6 +753,7 @@ class SolAccountAuthManager internal constructor(
             put("access_token", tok)
         }
         val (code, obj, netErr) = executeJsonCall(path = "/oauth", method = "POST", bearerToken = null, body = body)
+        if (netErr is CancellationException) throw netErr
         val cloudToken = if (netErr == null && obj != null && code in 200..299 && obj.bool("ok") != false) {
             obj.str("token")
         } else {
@@ -718,8 +761,9 @@ class SolAccountAuthManager internal constructor(
         }
         if (cloudToken.isBlank()) {
             val detail = obj?.let { extractServerMessage(it, code, default401 = tr("云端未签发会话令牌", "Server did not issue a session token")) }
+                ?.takeUnless { it.contains(tok) }
                 ?: tr("无法连接 Sol 云端认证服务", "Unable to reach cloud authentication service")
-            return@signIn AuthActionResult(
+            return AuthActionResult(
                 ok = false,
                 message = tr("GitHub 身份（@%1\$s）已验证，但同步云端会话失败：%2\$s", "GitHub (@%1\$s) verified, but syncing cloud session failed: %2\$s")
                     .replace("%1\$s", login)
@@ -727,6 +771,7 @@ class SolAccountAuthManager internal constructor(
                 statusCode = code,
             )
         }
+        verified(ghObj)
         val acct = SolUserAccount(
             uid = obj?.str("uid")?.ifBlank { null } ?: stableUid("github", ghId),
             provider = AuthProvider.GITHUB,
@@ -739,7 +784,7 @@ class SolAccountAuthManager internal constructor(
             entitlements = obj?.strList("entitlements")?.ifEmpty { null } ?: listOf(ENTITLEMENT_DEEPSEEK_FLASH),
             hasPassword = obj?.bool("has_password") ?: false,
         )
-        AuthActionResult(
+        return AuthActionResult(
             true,
             tr("✓ GitHub 账号 @%s 登录成功", "✓ Signed in with GitHub (@%s)").replace("%s", login),
             acct,
@@ -1533,6 +1578,7 @@ class SolAccountAuthManager internal constructor(
         _pendingPasscodeBackup.value = null
         prefs.edit().remove(K_ACCOUNT_ENC).remove(K_PENDING_OAUTH_STATE).apply()
         _account.value = null
+        (appContext as? ai.sol.next.SolNextApp)?.onGitHubOwnerChanged()
         ai.sol.next.skydive.SolOpenAiPkceLogin.onAppAccountChanged(appContext)
     }
 
@@ -1560,6 +1606,7 @@ class SolAccountAuthManager internal constructor(
         prefs.edit().putString(K_ACCOUNT_ENC, enc).apply()
         _account.value = account
         if (previousUid != account.uid) {
+            (appContext as? ai.sol.next.SolNextApp)?.onGitHubOwnerChanged()
             ai.sol.next.skydive.SolOpenAiPkceLogin.onAppAccountChanged(appContext)
         }
     }

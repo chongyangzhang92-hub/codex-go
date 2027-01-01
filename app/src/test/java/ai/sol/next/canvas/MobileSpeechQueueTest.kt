@@ -19,6 +19,21 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MobileSpeechQueueTest {
+    @Test fun sponsoredParagraphStartsAtACompleteSentenceOnly() {
+        val lead = "第一项已经处理好了。"
+        val paragraph = lead + "下面是其余几项改进和检查结果。".repeat(125)
+        val parts = MobileSpeechQueue.parts(paragraph, true)
+        assertEquals(lead, parts.first())
+        assertEquals(paragraph, parts.joinToString(""))
+        assertTrue(parts.all { it.isNotBlank() && it.length <= 800 })
+        assertTrue(MobileSpeechQueue.parts(paragraph, false).first().length > lead.length)
+        val decimal = "单价为 100.50 元，不要四舍五入。"
+        assertEquals(decimal,MobileSpeechQueue.parts(decimal + paragraph,true).first())
+        assertEquals(listOf(lead), MobileSpeechQueue.parts(lead,true))
+        val short = "Just a moment. "
+        assertEquals(short.trim(), MobileSpeechQueue.parts(short + paragraph,true).first())
+    }
+
     @Test fun localRelayGetsOnlyOnePartPerRequestAndNeverReceivesTheThirdAfterFailure() = runBlocking {
         MockWebServer().use { server ->
             val route = checkNotNull(DockVoiceRoute.from(ProviderProfile(

@@ -62,6 +62,37 @@
   const quotes=[], received=new Map();
   let incomingImages=null;
   let chatVoice=false, chatVoiceId="", spokenTurn=null, voiceTimer=0;
+  let quietVoiceField=null;
+  // Chromium can restore the editor's DOM focus while its host WebView
+  // is unfocused. "inputmode" alone cannot stop that later keyboard animation.
+  // Own only our temporary policy on the current chat field, never a draft.
+  function releaseVoiceField(){
+    const hold=quietVoiceField;
+    quietVoiceField=null;
+    if(!hold)return;
+    clearTimeout(hold.expiry);
+    if(hold.el.getAttribute("virtualkeyboardpolicy")!=="manual")return;
+    if(hold.original==null)hold.el.removeAttribute("virtualkeyboardpolicy");
+    else hold.el.setAttribute("virtualkeyboardpolicy",hold.original);
+  }
+  function holdVoiceField(el,opening=false){
+    if(quietVoiceField?.el===el && el){
+      if(!opening)clearTimeout(quietVoiceField.expiry);
+      return;
+    }
+    releaseVoiceField();
+    if(!el || !("virtualKeyboardPolicy" in el) || composingEditor || plainText(el))return;
+    const original=el.getAttribute("virtualkeyboardpolicy");
+    if(original==="manual")return;
+    el.setAttribute("virtualkeyboardpolicy","manual");
+    const hold=quietVoiceField={el,original};
+    // A cancelled tap or a denied microphone permission has no voice turn.
+    if(opening)hold.expiry=setTimeout(()=>{if(quietVoiceField===hold)releaseVoiceField()},900);
+  }
+  function manualVoiceField(){
+    if(spokenTurn)spokenTurn.manualFocus=true;
+    releaseVoiceField();
+  }
   let currentPath=location.pathname;
   let controlsDirty=true, recoveryDirty=false, layoutLayers=null, mountedWidth=0;
   const visible=el=>!!el?.isConnected && !!el.getClientRects().length && !el.closest('[inert],[aria-hidden=true],[hidden]');
@@ -318,6 +349,10 @@
     post({type:"chat-voice-toggle",path});
   });
   chatBtn.id="codex-chat-voice";
+  chatBtn.addEventListener("pointerdown",e=>{
+    if(e.isTrusted && e.isPrimary!==false && !chatVoice && !active && !voiceActive && !busy && !spokenTurn)
+      holdVoiceField(editor(),true);
+  },true);
   // Work and regular chat mount different groups in the same native “+” picker.
   const contextSection=':is([data-mention-section-id="context-actions"],[data-mention-section-id="chatgpt-context"],[data-mention-section-id="chatgpt-primary"]) [data-mention-section-items]';
   function closeContextActions(){
@@ -1553,7 +1588,9 @@
        !el || el!==editor() || composingEditor || !visible(el) || hasAttachments(el) ||
        currentPath!==location.pathname || currentPath!==draftPath() || overlay())return;
     const text=plainText(el).trim();
-    if(!text)return;
+    if(text)trackSubmission(el,text);
+  }
+  function trackSubmission(el,text){
     const time=now();
     for(let i=chatSubmissions.length-1;i>=0;i--){
       if(chatSubmissions[i].expires<=time)chatSubmissions.splice(i,1);
@@ -1569,6 +1606,7 @@
     chatSubmissions.push(submission);
     if(chatSubmissions.length>32)chatSubmissions.shift();
     scheduleSubmissionExpiry();
+    return submission;
   }
   function finishHomeSubmission(sent){
     if(!sent || sent.path!=="/" || !sent.thread || sent.thread!==location.pathname ||
@@ -1659,6 +1697,10 @@
     if(draft || attachments)draftReadyPath=path;
     if(lastDraft?.path===path && lastDraft.draft===draft)return;
     const rev=bumpDraftRev(storedForPath?.rev||0);
+    // A replacement home editor can receive an edit before the new thread
+    // binds. Never retire that newer backup with a pending voice receipt.
+    const sent=spokenTurn?.homeSubmission;
+    if(path==="/" && sent && draft && (sent.el!==el || sent.text!==draft.trim()))sent.edited=true;
     lastDraft={path,draft,rev};
     if(draft.length>24000){
       savePendingDraft(path,draft,rev,drafts);
@@ -1735,7 +1777,7 @@
     if(pending?.el===watchedEditor)pending.edited=true;
     committedAt=null;
     composingEditor=watchedEditor;
-    if(spokenTurn)spokenTurn.manualFocus=true;
+    manualVoiceField();
   },true);
   document.addEventListener("compositionend",event=>{
     if(!editorTarget(event.target))return;
@@ -1763,13 +1805,20 @@
     draftObserver.disconnect();
     composingEditor=null;committedAt=null;composerEnter=null;
     watchedEditor=el;
+    if(quietVoiceField && quietVoiceField.el!==el)releaseVoiceField();
     if(!el)return;
+    if(chatVoice && spokenTurn?.sent && !spokenTurn.manualFocus &&
+       (spokenTurn.path===location.pathname || spokenTurn.path==="/"))holdVoiceField(el);
     // The native renderer clears its contenteditable programmatically on send.
     draftObserver.observe(el,{childList:true,subtree:true,characterData:true});
     if(!emptyEditor(el) && el.textContent.trim())deferCheckpoint();
   }
+  let writingVoiceDraft=null;
   document.addEventListener("focusout",e=>{
     if(!editorTarget(e.target))return;
+    // This is the blur after automatic insertion. Coalesce it with the
+    // renderer clearing the field. A real edit or page hide still saves it.
+    if(!composingEditor && writingVoiceDraft===e.target)return deferCheckpoint();
     // Some IMEs lose focus without a final compositionend. Re-read after
     // Android has finished committing or cancelling the candidate.
     if(composingEditor){
@@ -1913,7 +1962,35 @@
   }
   // This is a turn in the existing chat. Never route speech through the screen executor.
   // Use the installed desktop renderer (26.1218). Only load its GPU worker during a voice session.
+  // Drawing the orb polls getSize every frame. Reading clientWidth while
+  // React is committing an answer would force a synchronous chat layout.
+  // The host has no border or padding, so the observed content width is
+  // its client width. Keep matching integer CSS pixels across rotation.
+  function observeVoiceOrbSize(host,signal){
+    let width;
+    const observer=new ResizeObserver(entries=>{
+      for(const entry of entries)if(entry.target===host)width=Math.round(entry.contentRect.width);
+    });
+    signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
+    observer.observe(host);
+    return ()=>width??=host.clientWidth;
+  }
   let orb=null;
+  // Only the orb changes during an uninterrupted voice phase transition.
+  // Treat repeats, gaps and any changed state field as a full refresh. Never
+  // consume a pending layout, editor replacement, navigation or reconnect.
+  function voicePhaseOnly(last,msg){
+    if(!last || !chatVoice || !chatVoiceId || msg.chatVoice!==true || msg.chatVoiceId!==chatVoiceId ||
+       active || msg.task || busy || pending || reconnectRequired || voiceActive || document.hidden ||
+       restore || quotes.length || pendingSystemLocale || last.path!==currentPath || location.pathname!==currentPath ||
+       !current?.isConnected || last.editor!==watchedEditor || !watchedEditor?.isConnected || editor()!==watchedEditor ||
+       !chatBtn.isConnected || !orb?.host.isConnected || chatBtn.getAttribute("aria-pressed")!=="true")return false;
+    const previous=last.msg,phase=previous.chatPhase;
+    if(!((phase==="LISTEN" && msg.chatPhase==="WAIT") || (phase==="WAIT" && msg.chatPhase==="READ") ||
+         (phase==="READ" && msg.chatPhase==="LISTEN")))return false;
+    const keys=Object.keys(previous);
+    return keys.length===Object.keys(msg).length && keys.every(key=>key==="chatPhase" || previous[key]===msg[key]);
+  }
   async function showVoiceOrb(phase){
     if(!chatVoice || document.hidden){
       const old=orb;orb=null;
@@ -1958,13 +2035,14 @@
       colors.__webpack_modules__.cfty({},palette,dependencies);
       module.__webpack_modules__.skUn({},exports,dependencies);
       const renderer=await exports.HorizonVoiceOrbController.create(host,{
-        signal:session.abort.signal,getSize:()=>host.clientWidth,displayScale:0.85,
+        signal:session.abort.signal,getSize:observeVoiceOrbSize(host,session.abort.signal),displayScale:0.85,
         presentation:"overlay",onDraw:()=>{},onRenderError:()=>host.setAttribute("data-fallback","")
       });
       if(orb!==session){renderer.dispose();return}
       session.renderer=renderer;
       renderer.setInputs({...session.inputs});
     }catch{
+      session.abort.abort();
       if(orb===session)host.setAttribute("data-fallback","");
     }
   }
@@ -1980,6 +2058,8 @@
   // The navigation marker wraps the entire transcript, including old turns.
   const userText="[data-user-message-bubble]";
   const answerText='[data-completed-response-item] [data-markdown-text-style="assistant-message"]';
+  const growingAnswer='[data-response-update-item] [data-markdown-text-style="assistant-message"]';
+  const omitSpoken="button,pre,script,style,[aria-hidden=true]";
   function lastSpokenUser(){
     const users=document.querySelectorAll(userText);
     return users[users.length-1];
@@ -1996,27 +2076,219 @@
     const item=msg.method==="item/started" || msg.method==="item/completed";
     if(!item && msg.method!=="turn/started" && msg.method!=="turn/completed")return;
     if(event.source!==window || event.origin!==location.origin)return;
-    if(item)return observeSpokenItem(turn,msg.params);
+    if(item){
+      observeAnswerPhase(turn,msg.method,msg.params);
+      return observeSpokenItem(turn,msg.params);
+    }
     const {threadId,turn:rpc}=msg.params||{};
     if(typeof threadId!=="string" || !/^[A-Za-z0-9_-]{1,160}$/.test(threadId) ||
        typeof rpc?.id!=="string" || !rpc.id || rpc.id.length>256)return;
     const path="/thread/"+threadId;
     if(turn.path!=="/" && turn.path!==path)return;
+    // A reconnect can replay the previous turn even after the new start.
+    // Only ignore the exact old key from this thread, never two new starts.
+    if(turn.path===path && turn.previousKey && rpc.id===turn.previousKey)return;
     const observed=turn.replies.get(path);
     if(msg.method==="turn/started"){
+      if(observed && observed.id!==rpc.id){
+        // Two different server turns on this route cannot both be the one
+        // submitted by this microphone request, even for identical prompts.
+        observed.ambiguous=true;
+        if(path===location.pathname)checkSpokenIn(turn,16);
+        return;
+      }
       if(!observed && turn.replies.size<16){
-        turn.replies.set(path,{id:rpc.id});
+        turn.replies.set(path,{id:rpc.id,started:rpc.status==="inProgress",startedAt:turn.timing?now():0,
+          excluded:new Set(),pending:new Set(),agents:new Set()});
         if(path===location.pathname)checkSpokenIn(turn,48);
       }
     }else if(observed?.id===rpc.id && observed.ended==null){
+      // Some local hosts fold the final item into the successful turn
+      // instead of sending a separate item/completed. Match the sole item
+      // to an observed start, using metadata only. Its text must still be
+      // rendered, current, unambiguous and stable before it can be spoken.
+      if(rpc.status==="completed" && rpc.error==null && Array.isArray(rpc.items) &&
+         rpc.items.length===1 && !observed.finalDone && !observed.unphasedDone){
+        const last=rpc.items[0];
+        if(last?.type==="agentMessage" && typeof last.id==="string" &&
+           ((observed.unphasedStart===last.id && last.phase==null) ||
+            (observed.finalItem===last.id && last.phase==="final_answer")) &&
+           last.moderation==null && last.questions==null){
+          observeAnswerPhase(turn,"item/completed",{threadId,turnId:rpc.id,item:last});
+        }
+      }
       observed.ended=now();
       observed.success=rpc.status==="completed";
       observed.interrupted=rpc.status==="interrupted";
+      observed.layoutWake=observed.started && observed.success && rpc.error==null &&
+        observed.agents.size===1 && !!(observed.unphasedDone || observed.finalDone);
       // Yield to the renderer first. The callback only rechecks the visible
       // turn, never reads the reply from the notification or clicks Send.
       if(path===location.pathname)checkSpokenIn(turn,16);
     }
   });
+  // The renderer supplies the text. Local notifications can only identify the
+  // current final channel, never supply speech or make a progress note final.
+  function observeAnswerPhase(turn,method,params){
+    const {threadId,turnId,item}=params||{};
+    if(typeof threadId!=="string" || typeof turnId!=="string" ||
+       typeof item?.id!=="string" || !item.id || item.id.length>256)return;
+    const path="/thread/"+threadId,reply=turn.replies.get(path);
+    if(!reply || reply.id!==turnId)return;
+    // Only an uninterrupted start/completion pair for a single unphased
+    // assistant item can shorten the wait after a successful turn. A later
+    // item (even after turn/completed) withdraws that evidence.
+    const opening=reply.unphasedStart;
+    reply.unphasedStart=reply.unphasedDone=null;
+    if(reply.ended!=null){reply.layoutWake=false;return}
+    if(reply.excluded.size+reply.pending.size>=256){
+      reply.ambiguous=true;
+      return;
+    }
+    if(item.type!=="agentMessage"){
+      if(item.type!=="userMessage" && item.type!=="reasoning"){
+        if(method==="item/started")reply.pending.add(item.id);
+        else reply.pending.delete(item.id);
+      }
+      if(reply.finalItem && method==="item/started"){
+        reply.excluded.add(reply.finalItem);
+        reply.suspended=true;
+      }
+      return;
+    }
+    if(reply.agents.size>=256 && !reply.agents.has(item.id)){reply.ambiguous=true;return}
+    const firstAgent=reply.agents.size===0;
+    if(turn.timing && firstAgent)reply.answerAt=now();
+    reply.agents.add(item.id);
+    if(turn.corrected && method==="item/started" && !reply.excluded.has(item.id) &&
+       turn.corrected.started.size<256)turn.corrected.started.add(item.id);
+    if(reply.finalItem && reply.finalItem!==item.id){
+      reply.excluded.add(reply.finalItem);
+      reply.suspended=true;
+    }
+    if((item.phase!=null && item.phase!=="final_answer") || item.delivery!=null ||
+       item.requestUserInputAsync!=null || item.structuredOutput!=null){
+      reply.excluded.add(item.id);
+      if(reply.finalItem===item.id)reply.suspended=true;
+      return;
+    }
+    if(reply.excluded.has(item.id) || !reply.started || reply.suspended || turn.correcting || reply.pending.size)return;
+    // Async questions and moderated messages can change the rendered surface,
+    // including after a final item was announced but before its row mounted.
+    if(item.questions!=null || item.moderation!=null){
+      if(item.phase==="final_answer" || reply.finalItem===item.id)reply.suspended=true;
+      return;
+    }
+    if(item.phase==null){
+      if(firstAgent && method==="item/started")reply.unphasedStart=item.id;
+      else if(method==="item/completed" && opening===item.id)reply.unphasedDone=item.id;
+      return;
+    }
+    reply.finalItem=item.id;
+    reply.finalAt??=now();
+    if(method==="item/completed")reply.finalDone=true;
+    if(path===location.pathname)checkSpokenIn(turn,16);
+  }
+
+  function explicitVoiceItem(data,path,reply){
+    return reply?.finalItem && !reply.suspended && !reply.pending.size &&
+      data?.responseUpdateHost==="local" && "/thread/"+data.responseUpdateThread===path &&
+      data.responseUpdateTurn===reply.id && data.responseUpdateItem===reply.finalItem &&
+      (data.completedResponseItem==null ? !reply.finalDone && data.finalResponse==null :
+        data.completedResponseItem===reply.finalItem && (data.finalResponse==="true" || data.finalResponse===""));
+  }
+
+  // This check is terminal only. A provider with no phase never qualifies
+  // for progress speech, even if its completed item is already visible.
+  function settledUnphasedItem(turn,reply,item,row,user,answer,path){
+    const id=reply.unphasedDone;
+    if(!id || reply.finalItem || reply.pending.size || reply.suspended || !chatVoice ||
+       turn.session!==chatVoiceId || reconnectRequired || path!==turn.path || path!==draftPath() ||
+       item.finalResponse!=null || item.responseUpdateHost!=="local" ||
+       item.responseUpdateItem!==id || item.completedResponseItem!==id ||
+       answer.closest("[data-response-update-item]")?.dataset!==item ||
+       (user.compareDocumentPosition(answer)&Node.DOCUMENT_POSITION_DISCONNECTED) ||
+       answer.querySelector(omitSpoken+",code,a,[hidden],[inert]"))return false;
+    // Also reject a newer, still growing item or a second visible mount.
+    const visibleAnswers=[...row.querySelectorAll(growingAnswer)].filter(visible);
+    return visibleAnswers.length===1 && visibleAnswers[0]===answer;
+  }
+
+  // Never speak a partial word, a decimal or an unfinished URL. Keep the
+  // original whitespace: Android reconciles this prefix with the final result.
+  function completeSpokenPrefix(text){
+    if(!text || /(?:https?:\/\/|www\.|\x60|<\/?(?:think|analysis)\b)/i.test(text))return "";
+    let end=0;
+    for(const match of text.matchAll(/[。！？!?]+[”’"」』）)]*|\.[”’")\]]*(?=\s|$)/gu)){
+      const at=match.index;
+      if(match[0][0]==="." && /(?:\b(?:[A-Z]|Mr|Mrs|Ms|Dr|Prof|St|etc)|[\d.]|\b[a-z]\.[a-z])$/i.test(text.slice(0,at)))continue;
+      end=at+match[0].length;
+    }
+    return end>0 && /[\p{L}\p{N}]/u.test(text.slice(0,end)) ? text.slice(0,end) : "";
+  }
+
+  const spokenStableMs=48;
+  function liveSpokenFinal(turn,reply,path){
+    return reply?.finalItem && reply.started && reply.ended==null && !reply.ambiguous &&
+      !reply.suspended && !reply.pending.size && !turn.correcting && !turn.inflight &&
+      !turn.corrections.length && chatVoice && turn.session===chatVoiceId && !reconnectRequired &&
+      path===draftPath() && (path===turn.path || turn.path==="/");
+  }
+  // The final channel can arrive while the user bubble still has a client key
+  // or before it mounts. Briefly recheck on the existing timer. A duplicate
+  // notification cannot extend the window or authorize an unbound row.
+  function checkSpokenRow(turn,reply,path,fallback){
+    const elapsed=!turn.prefix && liveSpokenFinal(turn,reply,path)?now()-reply.finalAt:Infinity;
+    checkSpokenIn(turn,elapsed<256?48:elapsed<1100?96:fallback);
+  }
+  function progressSpoken(turn,reply,row,user,path){
+    if(!liveSpokenFinal(turn,reply,path) || path!==turn.path || voiceKey(row)!==reply.id){
+      reply.candidate=null;
+      return false;
+    }
+    const answers=row.querySelectorAll(growingAnswer);
+    // Only the newest visible response may belong to the declared final item.
+    let answer;
+    for(let i=answers.length-1;i>=0;i--){
+      const el=answers[i];
+      if(!visible(el))continue;
+      const data=el.closest("[data-response-update-item]")?.dataset;
+      // A virtualized item can be mounted twice in the same row. Wait until
+      // exactly one copy is visible and it is the most recent response.
+      if((!answer && !explicitVoiceItem(data,path,reply)) ||
+         (answer && data?.responseUpdateItem===reply.finalItem)){
+        reply.candidate=null;
+        return true;
+      }
+      if(!answer)answer=el;
+    }
+    const order=answer && user.compareDocumentPosition(answer);
+    if(!(order&Node.DOCUMENT_POSITION_FOLLOWING) || (order&Node.DOCUMENT_POSITION_DISCONNECTED) ||
+       answer.querySelector(omitSpoken+",code,a,[hidden],[inert]")){
+      reply.candidate=null;
+      return true;
+    }
+    const value=answer.textContent?.trimStart()||"";
+    if(value.length>3500){reply.suspended=true;return false}
+    if(turn.prefix && !value.startsWith(turn.prefix)){
+      reply.suspended=true;
+      return false;
+    }
+    const proposed=completeSpokenPrefix(value);
+    if(!/[\p{L}\p{N}]/u.test(proposed.slice(turn.prefix?.length||0))){
+      reply.candidate=null;
+      return true;
+    }
+    const prior=reply.candidate;
+    if(prior && prior.answer===answer && proposed.startsWith(prior.text) &&
+       prior.text.length>(turn.prefix?.length||0) && now()-prior.at>=spokenStableMs){
+      turn.prefix=prior.text;
+      post({type:"chat-voice-progress",id:turn.id,path,text:turn.prefix});
+    }
+    if(!prior || prior.answer!==answer || !proposed.startsWith(prior.text) || prior.text===turn.prefix)
+      reply.candidate=proposed && proposed!==turn.prefix ? {answer,text:proposed,at:now()} : null;
+    return true;
+  }
   // The desktop creates a local UUID before app-server assigns a thread.
   // Keep Android on the original route until the real thread is available.
   const temporaryThread=()=>
@@ -2052,34 +2324,162 @@
     if(isEndCallAria(aria))return official?.path!==location.pathname;
     return isStopAria(aria);
   });
-  // A follow-up belongs only to the user bubble which opened this voice turn.
-  // Never replay an ambiguous request, edit a draft, or start a new turn here.
+  const followUpAria=/^(?:补充|排队|引导|转向|補充|排隊|引導|轉向|Queue\b|Steer\b)/i;
+  const trailingButtons="[data-composer-trailing-controls] button";
+  function voiceSubmitButton(allowFollowUp=false){
+    if(!current)return;
+    const buttons=[...current.querySelectorAll(trailingButtons)].filter(b=>{
+      if(b===send || b===chatBtn || b===voiceBtn || b.disabled || b.getAttribute("aria-disabled")==="true" ||
+         !visible(b) || nativeStop(b))return false;
+      const label=(b.ariaLabel||b.getAttribute("aria-label")||"").trim();
+      return followUpAria.test(label)?allowFollowUp:isSendAria(label);
+    });
+    return buttons.length===1?buttons[0]:null;
+  }
+  // A desktop commit can enable Send before the next paint or between two
+  // retries. A mutation only wakes the regular checks in a fresh task, never
+  // dispatches a click during insertion or from inside the observer.
+  function watchVoiceSend(owner,wake){
+    let live=true,timer=0;
+    const observer=new MutationObserver(changes=>{
+      if(!live || timer || current!==owner)return;
+      if(!changes.some(c=>c.type==="attributes" || [...c.addedNodes].some(n=>n.nodeType===1)))return;
+      for(const button of owner.querySelectorAll(trailingButtons)){
+        if(button===send || button===chatBtn || button===voiceBtn || button.disabled ||
+           button.getAttribute("aria-disabled")==="true" ||
+           !isSendAria((button.ariaLabel||button.getAttribute("aria-label")||"").trim()))continue;
+        const ready=changes.some(change=>change.type==="attributes"
+          ? change.target===button && (change.attributeName==="disabled"?change.oldValue!=null:change.oldValue==="true")
+          : [...change.addedNodes].some(node=>node===button || node.contains?.(button)));
+        if(!ready)continue;
+        timer=setTimeout(()=>{timer=0;if(live && current===owner)wake(button)},0);
+        break;
+      }
+    });
+    observer.observe(owner,{subtree:true,childList:true,attributes:true,attributeOldValue:true,
+      attributeFilter:["disabled","aria-disabled"]});
+    return ()=>{live=false;observer.disconnect();clearTimeout(timer)};
+  }
+  let voiceEdit=0;
+  function releaseCorrection(job){
+    if(!job)return;
+    clearTimeout(job.timer);
+    clearTimeout(job.wait);
+    job.release?.();
+    job.release=null;
+  }
+  function reportCorrection(turn,request,accepted,halt){
+    if(accepted && !halt)turn.acceptedRequest=request;
+    post({type:"chat-voice-steered",id:turn.id,request,path:location.pathname,accepted,halt});
+  }
   function finishCorrection(turn,job,accepted){
     if(turn!==spokenTurn || turn.inflight!==job)return;
-    clearTimeout(job.timer);turn.inflight=null;
+    turn.inflight=null;
+    releaseCorrection(job);
     if(!accepted || job.halt)cancelSpoken();
-    post({type:"chat-voice-steered",id:turn.id,path:location.pathname,accepted,halt:job.halt});
-    if(accepted && !job.halt && editor() && !plainText(editor()))flushCorrection(turn);
+    else{
+      const reply=turn.replies.get(turn.path);
+      // An earlier item may be offscreen or still streaming at acknowledgement.
+      // Its later completion never answers this follow-up.
+      for(const id of reply.agents)reply.excluded.add(id);
+      turn.corrected={text:job.text,priorUser:job.user,started:new Set()};
+    }
+    reportCorrection(turn,job.id,accepted,job.halt);
+    if(accepted && !job.halt){
+      checkSpokenIn(turn,16);
+      if(editor() && !plainText(editor()))flushCorrection(turn);
+    }
+  }
+  function otherEditorActive(el){
+    const target=document.activeElement?.closest?.(editableInputSelector);
+    return target && target!==el && !el?.contains(target);
+  }
+  function safeVoiceEditor(turn,el){
+    return turn===spokenTurn && chatVoice && turn.session===chatVoiceId && !active && !voiceActive &&
+      !busy && !document.hidden && !reconnectRequired && !turn.manualFocus &&
+      currentPath===turn.path && location.pathname===turn.path && draftPath()===turn.path &&
+      visible(el) && editor()===el && !composingEditor && !hasAttachments(el) &&
+      !overlay(blockers) && !restore && !quotes.some(q=>q.path===turn.path);
+  }
+  function submitVoiceButton(turn,el,button){
+    const prior=el.getAttribute("inputmode");
+    if(!turn.manualFocus)el.setAttribute("inputmode","none");
+    try{button.click()}
+    finally{
+      if(turn.timing && turn.timing.clicked==null)turn.timing.clicked=now();
+      if(!turn.manualFocus && document.activeElement===el && !composingEditor)el.blur();
+      if(prior===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",prior);
+    }
+    checkSpokenIn(turn,turn.corrections.length?16:180);
+  }
+  // A completed turn can win the race with the first paint of the follow-up
+  // control. Only an untouched request that was NEVER dispatched may be sent
+  // as a fresh turn. Keep Android's microphone id and require a new server key.
+  function startVoiceContinuation(turn,job,button){
+    if(turn!==spokenTurn || turn.inflight!==job || job.dispatched)return;
+    job.dispatched=true;
+    releaseCorrection(job);
+    clearTimeout(voiceTimer);voiceTimer=0;
+    const next=spokenTurn={
+      id:turn.id,session:turn.session,path:turn.path,text:job.text,at:now(),sent:true,
+      previous:job.user,previousKey:job.target,continuation:job.id,correcting:true,
+      replies:new Map(),corrections:turn.corrections,receipts:turn.receipts
+    };
+    try{submitVoiceButton(next,job.el,button)}catch{finishSpoken(next)}
+  }
+  function dispatchCorrection(turn,job,reply){
+    if(turn!==spokenTurn || turn.inflight!==job || job.dispatched)return;
+    const el=job.el,user=lastSpokenUser(),row=voiceRow(user);
+    if(!safeVoiceEditor(turn,el) || document.activeElement!==el || voiceEdit!==job.edit ||
+       plainText(el)!==job.written || !visible(user) ||
+       user.textContent.trim()!==job.original || voiceKey(row)!==job.target ||
+       turn.replies.get(turn.path)!==reply || reply.ambiguous || reply.id!==job.target ||
+       (reply.ended!=null && !reply.success))return finishCorrection(turn,job,false);
+    job.user=user;
+    const ended=reply.ended!=null;
+    const button=voiceSubmitButton(!ended);
+    if(!button || (ended && generatingReply())){
+      if(now()-job.prepared>1200)return finishCorrection(turn,job,false);
+      job.wait=setTimeout(()=>dispatchCorrection(turn,job,reply),32);
+      return;
+    }
+    if(ended)return startVoiceContinuation(turn,job,button);
+    // Until the editor switched from Stop to submit, composer.steer was
+    // disabled in the renderer. Only the explicit command can steer a live
+    // turn. Do not click a Queue button or try Send after an uncertain dispatch.
+    for(const selector of [answerText,growingAnswer]){
+      for(const el of row.querySelectorAll(selector)){
+        const id=el.closest("[data-response-update-item]")?.dataset.responseUpdateItem ||
+          el.closest("[data-completed-response-item]")?.dataset.completedResponseItem;
+        if(id)reply.excluded.add(id);
+      }
+    }
+    job.dispatched=true;
+    try{voiceCommand("composer.steer")}
+    catch{finishCorrection(turn,job,false)}
+    finally{job.release?.();job.release=null}
   }
   function flushCorrection(turn){
     if(turn!==spokenTurn || !turn.corrections.length || turn.inflight)return;
     const path=location.pathname, reply=turn.replies.get(path);
     const job=turn.corrections[0];
     if(document.hidden || !chatVoice || active || voiceActive || reconnectRequired ||
-       now()-job.at>4000 || reply?.ended!=null)return finishSpoken(turn);
-    if(!turn.sent || !turn.seen || !reply || path!==turn.path || path==="/")return;
+       now()-job.at>8000 || reply?.ambiguous || (reply?.ended!=null && (!reply.success || job.halt)))
+      return finishSpoken(turn);
+    if(!turn.sent || !turn.seen || !reply?.started || path!==turn.path || path==="/")return;
     const user=lastSpokenUser();
     if(!visible(user) || voiceKey(voiceRow(user))!==reply.id)return;
+    const original=user.textContent.trim();
+    if(original!==turn.text && original!==turn.corrected?.text)return finishSpoken(turn);
     const el=editor();
-    if(!visible(el) || composingEditor || plainText(el) || hasAttachments(el) ||
-       overlay(blockers) || restore || quotes.some(q=>q.path===path))return finishSpoken(turn);
+    if(!safeVoiceEditor(turn,el) || (!job.halt && (otherEditorActive(el) || plainText(el) || !emptyEditor(el))))return finishSpoken(turn);
     const stops=[...current.querySelectorAll('button[aria-label],[data-testid="stop-button"]')].filter(b=>{
       const label=b.ariaLabel||b.getAttribute("aria-label")||"";
       return b!==voiceBtn && b!==chatBtn && visible(b) && !b.disabled &&
         b.getAttribute("aria-disabled")!=="true" && !isEndCallAria(label) &&
         (b.dataset.testid==="stop-button" || isStopAria(label));
     });
-    if(stops.length!==1)return;
+    if(reply.ended==null?stops.length!==1:generatingReply())return;
     turn.corrections.shift();
     turn.inflight=job;
     job.target=reply.id;
@@ -2090,61 +2490,65 @@
       return;
     }
     const mode=el.getAttribute("inputmode");
+    job.release=()=>{
+      if(!turn.manualFocus && document.activeElement===el && !composingEditor)el.blur();
+      if(mode===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",mode);
+    };
     try{
       el.setAttribute("inputmode","none");
       protectEditorScale(el);
       el.focus({preventScroll:true});
-      if(!window.codexAppendDraft?.(job.text,el) || document.activeElement!==el ||
-         plainText(el).trim()!==job.text || !chatVoice || active || voiceActive ||
-         document.hidden || location.pathname!==path || editor()!==el ||
-         spokenTurn!==turn || turn.inflight!==job || reply.ended!=null ||
-         hasAttachments(el) || composingEditor || overlay(blockers))
+      if(document.activeElement!==el || !safeVoiceEditor(turn,el) || !emptyEditor(el) || plainText(el) ||
+         !window.codexAppendDraft?.(job.text,el) || document.activeElement!==el ||
+         !safeVoiceEditor(turn,el) || plainText(el).trim()!==job.text)
         return finishCorrection(turn,job,false);
-      // The renderer owns the running conversation and its follow-up policy.
-      // Invoke its explicit steering action once. Never press generic Send on failure.
-      job.dispatched=true;turn.steered=true;
-      voiceCommand("composer.steer");
+      Object.assign(job,{el,user,original,edit:voiceEdit,written:plainText(el),prepared:now()});
+      // execCommand updates the DOM synchronously. React installs the new
+      // submit handler on commit. Yield through paint before checking it.
+      requestAnimationFrame(()=>{
+        if(turn===spokenTurn && turn.inflight===job && !job.dispatched)
+          job.wait=setTimeout(()=>dispatchCorrection(turn,job,reply),0);
+      });
     }catch{finishCorrection(turn,job,false)}
-    finally{
-      const release=()=>{
-        if(!turn.manualFocus && document.activeElement===el && !composingEditor && !plainText(el))el.blur();
-      };
-      release();
-      if(mode===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",mode);
-      if(document.activeElement===el)requestAnimationFrame(release);
-    }
   }
   function correctSpoken(msg){
     const turn=spokenTurn;
-    if(!turn || turn.id!==msg.id || !chatVoice || !turn.sent ||
+    if(!turn || turn.id!==msg.id || !chatVoice ||
        typeof msg.request!=="string" || !/^[a-f0-9-]{36}$/.test(msg.request) ||
        spokenIds.has(msg.request))return;
     if(msg.path!==turn.path || typeof msg.text!=="string" || !msg.text.trim() ||
-       msg.text.length>4096 || document.hidden)return finishSpoken(turn);
+       msg.text.length>6000 || document.hidden)return finishSpoken(turn);
     if(turn.inflight?.halt || turn.corrections[0]?.halt)return;
+    // Steering keeps the CLI turn id. A continuation can replace an already
+    // rendered sentence, so no further provisional speech from this turn.
+    turn.correcting=true;
+    for(const reply of turn.replies.values())if(reply.finalItem)reply.excluded.add(reply.finalItem);
     spokenIds.add(msg.request);
     if(spokenIds.size>256)spokenIds.delete(spokenIds.values().next().value);
     if(msg.halt===true){
       turn.corrections.length=0;
-      clearTimeout(turn.inflight?.timer);turn.inflight=null;
+      releaseCorrection(turn.inflight);turn.inflight=null;
     }
     if(turn.corrections.length>=4)return finishSpoken(turn);
     turn.corrections.push({id:msg.request,text:msg.text.trim(),at:now(),halt:msg.halt===true});
     flushCorrection(turn);
-    if(turn.corrections.length)checkSpokenIn(turn,80);
+    if(turn.corrections.length)checkSpokenIn(turn,16);
   }
   function observeSpokenItem(turn,params){
     const {item,threadId,turnId}=params||{};
     if(item?.type!=="userMessage" || typeof item.id!=="string" || !item.id ||
        item.id.length>256 || typeof threadId!=="string" || typeof turnId!=="string" ||
        "/thread/"+threadId!==location.pathname || turn.receipts.has(item.id))return;
+    const reply=turn.replies.get(location.pathname);
+    if(!reply || reply.id!==turnId || reply.ambiguous || (reply.ended!=null && !reply.success))return;
     if(turn.receipts.size>=256)return finishSpoken(turn);
     turn.receipts.add(item.id);
     const job=turn.inflight;
     if(!job?.dispatched || job.halt || job.target!==turnId || turn.path!==location.pathname ||
        !Array.isArray(item.content) || item.content.length!==1 || item.content[0]?.type!=="text" ||
        typeof item.content[0].text!=="string" || item.content[0].text.trim()!==job.text)return;
-    finishCorrection(turn,job,!document.hidden && chatVoice);
+    finishCorrection(turn,job,!document.hidden && chatVoice && turn.session===chatVoiceId &&
+      !active && !voiceActive && !reconnectRequired && location.pathname===draftPath());
   }
   // One pending check per spoken turn. A synchronous completion during the
   // Send click must not be pushed back by the initial fallback timer.
@@ -2162,17 +2566,80 @@
     },delay);
   }
   function cancelSpoken(){
-    clearTimeout(spokenTurn?.inflight?.timer);
+    spokenTurn?.stopWatching?.();
+    releaseCorrection(spokenTurn?.inflight);
+    releaseVoiceField();
     clearTimeout(voiceTimer);voiceTimer=0;spokenTurn=null;
   }
   function finishSpoken(turn,text=""){
     if(turn!==spokenTurn)return;
     cancelSpoken();
-    post({type:"chat-voice-result",id:turn.id,path:location.pathname,text});
+    // Opt-in duration counters for the device log. No text, IDs or absolute timestamps.
+    let timing;
+    if(turn.timing){
+      const reply=turn.replies.get(location.pathname);
+      const elapsed=at=>Number.isFinite(at)?Math.max(0,Math.round(at-turn.timing.at)):-1;
+      timing={click:elapsed(turn.timing.click),clicked:elapsed(turn.timing.clicked),
+        started:elapsed(reply?.startedAt),answer:elapsed(reply?.answerAt),
+        ended:elapsed(reply?.ended),visible:elapsed(turn.changed),settled:elapsed(now()),confirmed:turn.confirmed?1:0};
+    }
+    post({type:"chat-voice-result",id:turn.id,path:location.pathname,text,
+      ...(timing?{timing}:{}),...(text && turn.acceptedRequest?{steerRequest:turn.acceptedRequest}:{})});
     schedule();
     maybeApplyPendingSystemLocale();
   }
-  function monitorSpoken(turn) {
+  // Stop and the completed item can commit in either order. Only these
+  // transitions can wake the existing frame, once each per successful turn.
+  const spokenMarkers=["data-completed-response-item","data-final-response"];
+  function noteSpokenCommit(turn,changes){
+    if(!turn.sent || !turn.seen || turn.value || turn.checkAt==null || turn.path!==location.pathname)return;
+    const reply=turn.replies.get(turn.path);
+    if(!reply?.layoutWake || reply.ambiguous || reply.suspended || reply.pending.size ||
+       turn.correcting || turn.inflight || turn.corrections.length)return;
+    const at=now();
+    if(at-reply.ended>=256){reply.layoutWake=false;return}
+    if(turn.checkAt-at<8 || (reply.itemWake && reply.stopWake))return;
+    const id=reply.finalDone?reply.finalItem:reply.unphasedDone;
+    const committed=data=>data?.completedResponseItem===id &&
+      (reply.finalDone ? explicitVoiceItem(data,turn.path,reply) :
+        data.responseUpdateItem===id && data.responseUpdateHost==="local" && data.finalResponse==null &&
+        data.responseUpdateTurn===reply.id && "/thread/"+data.responseUpdateThread===turn.path);
+    // React can insert or remove a whole wrapper. Only inspect those changed
+    // branches in the short commit window. The frame still verifies the live row.
+    const addedItem=n=>n.nodeType===1 && (committed(n.dataset) ||
+      n.isConnected && n.childElementCount && Array.prototype.some.call(
+        n.querySelectorAll("[data-completed-response-item]"),item=>committed(item.dataset)));
+    const removedStop=n=>n.nodeType===1 && !n.isConnected && (nativeStop(n) ||
+      n.childElementCount && Array.prototype.some.call(
+        n.querySelectorAll('button[aria-label],[data-testid="stop-button"]'),nativeStop));
+    for(const change of changes){
+      if(!reply.itemWake){
+        const ready=change.type==="attributes" ? spokenMarkers.includes(change.attributeName) &&
+          committed(change.target.dataset) : change.type==="childList" &&
+          Array.prototype.some.call(change.addedNodes,addedItem);
+        if(ready)reply.itemWake=turn.layoutCheck=true;
+      }
+      if(!reply.stopWake && change.type==="childList" && change.removedNodes.length &&
+         current?.contains(change.target) && Array.prototype.some.call(change.removedNodes,removedStop))
+        reply.stopWake=turn.layoutCheck=true;
+      if(reply.itemWake && reply.stopWake)break;
+    }
+    if(turn.layoutCheck)requestSync();
+  }
+  // Leave checkAt and its timer intact, even if this frame is still too early.
+  function checkSpokenLayout(turn){
+    if(!turn?.sent || !turn.seen || turn.value || turn.checkAt==null || !chatVoice ||
+       turn.session!==chatVoiceId || document.hidden || active || voiceActive || reconnectRequired ||
+       turn.correcting || turn.inflight || turn.corrections.length || turn.path!==location.pathname ||
+       turn.path!==draftPath())return;
+    const reply=turn.replies.get(turn.path);
+    if(!reply?.layoutWake || reply.ambiguous || reply.suspended || reply.pending.size)return;
+    const at=now();
+    if(at-reply.ended>=256 || turn.checkAt-at<8)return;
+    if(reply.itemWake && reply.stopWake)reply.layoutWake=false;
+    monitorSpoken(turn,true);
+  }
+  function monitorSpoken(turn,fromLayout=false) {
     if(turn!==spokenTurn)return;
     // The first reply may open a thread without a layout change. Android must
     // observe chat-path on this port before it accepts the binding or result.
@@ -2187,6 +2654,7 @@
        (path!==turn.path && !(turn.path==="/" && path===draftPath() && path!=="/")))
       return finishSpoken(turn);
     const reply=turn.replies.get(path);
+    if(reply?.ambiguous)return finishSpoken(turn);
     if(reply?.interrupted && turn.inflight?.halt)return finishCorrection(turn,turn.inflight,true);
     if(reply?.ended!=null && (!reply.success || now()-reply.ended>10000))return finishSpoken(turn);
     const user=lastSpokenUser();
@@ -2196,52 +2664,94 @@
     // Ignore the previous row even if the user speaks the same prompt again.
     const previous=user===turn.previous || (key && key===turn.previousKey);
     const visibleUser=!previous && visible(user);
-    if(visibleUser && (user.textContent.trim()===turn.text ||
-       (turn.seen && reply && key===reply.id && turn.steered))) {
+    const spokenText=visibleUser?user.textContent.trim():"";
+    const ownUser=spokenText===turn.text || (turn.seen && reply && key===reply.id &&
+      (spokenText===turn.corrected?.text || (turn.inflight?.dispatched && spokenText===turn.inflight.text)));
+    if(fromLayout && (!visibleUser || !ownUser || key!==reply.id))return;
+    if(visibleUser && ownUser && (!turn.continuation || (reply?.started && key===reply.id))) {
+      const first=!turn.seen;
       turn.seen=true;
+      if(turn.continuation && first)reportCorrection(turn,turn.continuation,true,false);
       if(turn.path!==path){turn.path=path;post({type:"chat-voice-bound",id:turn.id,path})}
+      const sent=turn.homeSubmission;
+      // Some hosts omit item/started for user messages. Only the confirmed
+      // server row in the newly bound thread can also retire this backup.
+      if(sent && sent.thread===path && reply?.started && key===reply.id &&
+         spokenText===sent.text && chatSubmissions.includes(sent)){
+        sent.receipts??=new Set();
+        sent.receipts.add(path);
+        finishHomeSubmission(sent);
+        turn.homeSubmission=null;
+      }
       flushCorrection(turn);
       if(turn!==spokenTurn)return;
-      // Once the server acknowledged this turn, no item can be read
-      // aloud until turn/completed. Periodically check the user and route,
-      // but avoid walking the growing response tree on each stream tick.
-      if(reply && reply.ended==null)return checkSpokenIn(turn,turn.corrections.length?120:1100);
+      if(reply && reply.ended==null){
+        // No token listeners. Only an explicit final channel warrants bounded
+        // DOM checks. Leave commentary and unphased providers on the slow path.
+        if(!progressSpoken(turn,reply,row,user,path))
+          return checkSpokenRow(turn,reply,path,turn.corrections.length?64:1100);
+        const candidate=reply.candidate;
+        return checkSpokenIn(turn,candidate?Math.max(1,Math.ceil(candidate.at+spokenStableMs-now())):64);
+      }
       const answers=row?.querySelectorAll(answerText);
-      let answer;
+      let answer,confirmed=false;
       for(let i=(answers?.length||0)-1;i>=0;i--){
         const el=answers[i],item=el.closest("[data-completed-response-item]")?.dataset;
-        if(!item || path!=="/thread/"+item.responseUpdateThread ||
+        if(!item || (item.responseUpdateHost!=null && item.responseUpdateHost!=="local") ||
+           (item.responseUpdateItem!=null && item.responseUpdateItem!==item.completedResponseItem) ||
+           path!=="/thread/"+item.responseUpdateThread ||
            (reply && item.responseUpdateTurn!==reply.id))continue;
         if(!(user.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) || !visible(el))continue;
         // A later visible progress item rules out reading an earlier item
         // of this turn while its final renderer is still being installed.
-        if(item.finalResponse!=="false" && (reply?.success || item.finalResponse==="true" || item.finalResponse===""))
+        if(reply?.excluded.has(item.completedResponseItem))break;
+        // A steer keeps the server's turn id. An old answer cannot be read
+        // as a response to the new words, even after a virtualized remount.
+        if(turn.corrected && (key!==reply?.id || (!turn.corrected.started.has(item.completedResponseItem) &&
+            !(spokenText===turn.corrected.text && user!==turn.corrected.priorUser))))break;
+        if(item.finalResponse!=="false" && (reply?.success || item.finalResponse==="true" || item.finalResponse==="")){
           answer=el;
+          confirmed=reply?.success && !turn.correcting && key===reply.id &&
+            ((reply.finalDone && explicitVoiceItem(item,path,reply)) ||
+             settledUnphasedItem(turn,reply,item,row,user,el,path));
+          for(let j=i-1;j>=0;j--){
+            const prior=answers[j].closest("[data-completed-response-item]")?.dataset;
+            if(prior?.completedResponseItem===item.completedResponseItem && visible(answers[j])){
+              answer=undefined;
+              break;
+            }
+          }
+        }
         break;
       }
       // A stop control can vanish before the final DOM commit. Never
       // credit time spent generating, steering or waiting for the item as
       // time the answer was stable, even if the old text didn't change.
+      if(fromLayout && !confirmed)return;
       const readable=answer && !turn.inflight && !turn.corrections.length && !generatingReply();
       const value=readable?answer.textContent?.trim()||"":"";
-      if(value!==turn.value || answer!==turn.answer || reply!==turn.settling){
-        turn.value=value;turn.answer=answer;turn.settling=reply;turn.changed=now();
+      if(fromLayout && !value)return;
+      if(value!==turn.value || answer!==turn.answer || reply!==turn.settling || confirmed!==turn.confirmed){
+        turn.value=value;turn.answer=answer;turn.settling=reply;turn.confirmed=confirmed;turn.changed=now();
       }
       if(value){
-        const remaining=(reply?.success?251:1201)-(now()-turn.changed);
+        const remaining=(confirmed?64:reply?.success?251:1201)-(now()-turn.changed);
         if(remaining>0)return checkSpokenIn(turn,Math.min(350,Math.ceil(remaining)));
-        const omit="button,pre,script,style,[aria-hidden=true]";
-        if(!answer.querySelector(omit))return finishSpoken(turn,value.slice(0,3500));
+        if(!answer.querySelector(omitSpoken))return finishSpoken(turn,value.slice(0,3500));
         const copy=answer.cloneNode(true);
-        copy.querySelectorAll(omit).forEach(el=>el.remove());
+        copy.querySelectorAll(omitSpoken).forEach(el=>el.remove());
         return finishSpoken(turn,(copy.textContent.trim()||localLabel("请查看对话中的代码")).slice(0,3500));
       }
-    }else if((turn.seen && visibleUser) ||
-             (!turn.seen && !reply && now()-turn.at>12000))return finishSpoken(turn);
-    const settling=reply?.success && now()-reply.ended<800;
-    checkSpokenIn(turn,settling?80:turn.corrections.length?120:350);
+    }else {
+      if(reply)reply.candidate=null;
+      if((turn.seen && visibleUser) || (!turn.seen && !reply && now()-turn.at>12000))return finishSpoken(turn);
+    }
+    const elapsed=reply?.success?now()-reply.ended:Infinity;
+    const committing=elapsed<256 && (reply.unphasedDone || reply.finalDone);
+    checkSpokenRow(turn,reply,path,committing?32:elapsed<800?80:turn.corrections.length?120:350);
   }
   function sendSpoken(msg) {
+    const timing=msg.timing===true?{at:now()}:null;
     // Ignore redelivery both during a turn and after its result. Sending a
     // second, empty result would make Android cancel a still-running turn.
     if(typeof msg.id!=="string" || !msg.id.trim() || msg.id.length>128 ||
@@ -2250,60 +2760,77 @@
     if(spokenIds.size>256)spokenIds.delete(spokenIds.values().next().value);
     const reject=()=>post({type:"chat-voice-result",id:msg.id,path:location.pathname,text:""});
     if(currentPath!==location.pathname)sync();
-    const el=editor(), path=location.pathname;
-    if(reconnectRequired || !chatVoice || active || voiceActive || spokenTurn || typeof msg.text!=="string" || !msg.text.trim() ||
-       msg.path!==path || path!==draftPath() ||
-       !visible(el) || document.hidden || composingEditor || busy || hasAttachments(el) ||
-       plainText(el) || overlay(blockers) || restore || quotes.some(q=>q.path===path))return reject();
-    const canSend=()=>[...current.querySelectorAll("[data-composer-trailing-controls] button")].find(b=>
-      b!==send && b!==chatBtn && b!==voiceBtn && !b.disabled && b.getAttribute("aria-disabled")!=="true" && visible(b) &&
-      !isStopAria(b.ariaLabel||b.getAttribute?.("aria-label")||"") && !isEndCallAria(b.ariaLabel||b.getAttribute?.("aria-label")||"") &&
-      isSendAria(b.ariaLabel||b.getAttribute?.("aria-label")||""));
-    if(generatingReply())return reject();
+    const el=editor(),path=location.pathname,session=chatVoiceId,channel=port;
+    if(typeof msg.text!=="string" || !msg.text.trim() || msg.path!==path || otherEditorActive(el))return reject();
+    const available=()=>chatVoice && session===chatVoiceId && !spokenTurn && !active && !voiceActive &&
+      !reconnectRequired && !busy && !document.hidden && path===location.pathname && path===draftPath() &&
+      el===editor() && visible(el) && !composingEditor && !hasAttachments(el) && !plainText(el) &&
+      emptyEditor(el) && !overlay(blockers) && !restore && !quotes.some(q=>q.path===path) && !generatingReply();
+    if(!available())return reject();
     // The desktop insertion command requires focus, but a voice turn must not
     // summon the keyboard, even when the send button mounts on a later frame.
     const mode=el.getAttribute("inputmode");
-    let appended=false;
+    let appended=false,stopWatching;
     try {
+      holdVoiceField(el);
       el.setAttribute("inputmode","none");
       protectEditorScale(el);
-      appended=window.codexAppendDraft?.(msg.text,el);
+      // A focus handler can synchronously restore a user's draft or replace
+      // this editor. Check ownership before appending anything to that draft.
+      el.focus({preventScroll:true});
+      if(document.activeElement===el && available()){
+        if(path!=="/")stopWatching=watchVoiceSend(current,sendOnce);
+        writingVoiceDraft=el;
+        appended=window.codexAppendDraft?.(msg.text,el);
+      }
     } catch {
       // Preserve any partial draft and let Android finish this turn once.
     } finally {
-      if(document.activeElement===el && !composingEditor)el.blur();
+      try{if(document.activeElement===el && !composingEditor)el.blur()}
+      finally{writingVoiceDraft=null}
       if(mode===null)el.removeAttribute("inputmode");
       else el.setAttribute("inputmode",mode);
     }
-    if(!appended)return reject();
-    const previous=lastSpokenUser();
-    const turn=spokenTurn={id:msg.id,path,text:msg.text.trim(),at:now(),replies:new Map(),corrections:[],receipts:new Set(),
+    if(!appended || port!==channel || !chatVoice || chatVoiceId!==session || spokenTurn){
+      stopWatching?.();
+      if(!spokenTurn)releaseVoiceField();
+      if(port===channel)return reject();
+      return;
+    }
+    const previous=lastSpokenUser(),edit=voiceEdit,written=plainText(el);
+    const turn=spokenTurn={id:msg.id,session,path,text:msg.text.trim(),at:now(),timing,replies:new Map(),corrections:[],receipts:new Set(),stopWatching,
       previous,previousKey:voiceKey(voiceRow(previous))};
-    function sendOnce(){
-      if(spokenTurn!==turn)return;
-      if(reconnectRequired || !chatVoice || active || voiceActive || busy || document.hidden || path!==location.pathname ||
-         el!==editor() || !visible(el) || generatingReply() ||
-         overlay(blockers) || composingEditor || hasAttachments(el) || plainText(el).trim()!==turn.text)
-        return finishSpoken(turn);
-      const button=canSend();
-      if(!button){
-        if(now()-turn.at>1200)return finishSpoken(turn);
-        voiceTimer=setTimeout(sendOnce,80);
+    function sendOnce(woken){
+      if(spokenTurn!==turn || turn.sent)return;
+      // A modal or replacement composer may precede this frame's sync().
+      if(woken || controlsDirty)layoutLayers=null;
+      if(woken && controlsDirty && findComposer()!==current)return;
+      if(otherEditorActive(el) || !safeVoiceEditor(turn,el) || generatingReply() || edit!==voiceEdit ||
+         plainText(el)!==written || written.trim()!==turn.text){
+        if(!woken)finishSpoken(turn);
         return;
       }
-      turn.sent=true;
-      // Desktop also refocuses on Send, after the draft insertion has
-      // restored the editor's input mode. Don't let that click open the IME.
-      const prior=el.getAttribute("inputmode");
-      if(!turn.manualFocus)el.setAttribute("inputmode","none");
-      try{button.click()}
-      finally{
-        if(!turn.manualFocus && document.activeElement===el && !composingEditor)el.blur();
-        if(prior===null)el.removeAttribute("inputmode");else el.setAttribute("inputmode",prior);
+      const button=voiceSubmitButton();
+      if(woken && (button!==woken || now()-turn.at>1200))return;
+      if(!button){
+        if(now()-turn.at>1200)return finishSpoken(turn);
+        voiceTimer=setTimeout(sendOnce,32);
+        return;
       }
-      checkSpokenIn(turn,250);
+      // Unlike a real tap, button.click() has isTrusted=false. Register
+      // only our validated home send; never trust general synthetic clicks.
+      if(path==="/")turn.homeSubmission=trackSubmission(el,turn.text);
+      turn.sent=true;
+      turn.stopWatching?.();
+      turn.stopWatching=null;
+      clearTimeout(voiceTimer);voiceTimer=0;
+      if(timing)timing.click=now();
+      try{submitVoiceButton(turn,el,button)}catch{
+        if(turn.homeSubmission)forgetSubmission(turn.homeSubmission);
+        finishSpoken(turn);
+      }
     }
-    requestAnimationFrame(sendOnce);
+    requestAnimationFrame(()=>sendOnce());
   }
 
   function requestReconnect(event){
@@ -2432,6 +2959,20 @@
   // the same errors can be system-error rows. Only match the final row's
   // renderer-owned aside, never quoted errors, markdown, or tool output.
   let recovery=null;
+  // The virtualized transcript can remount the final error on navigation or
+  // model changes. Keep UI actions live, but count a given turn failure once.
+  // This bounded index lives only in the current WebView, never in a report.
+  const reportedTurns=new Map();
+  function reportTurnFailure(path,turnKey,code,status){
+    const key=turnKey && turnKey.length<=256 && path.length<=512?JSON.stringify([path,turnKey]):null;
+    if(key){
+      const reason=code+"/"+status;
+      if(reportedTurns.get(key)===reason)return;
+      if(reportedTurns.size>=128 && !reportedTurns.has(key))reportedTurns.delete(reportedTurns.keys().next().value);
+      reportedTurns.set(key,reason);
+    }
+    post({type:"chat-diagnostic",code,status});
+  }
   const recoveryItem='[data-transcript-key^="system-error"]';
   const liveInterruption='[data-transcript-key^="activity-agent-activity-standalone:"]';
   const recoveryCard='aside.relative.isolate .text-pretty > span.wrap-anywhere';
@@ -2470,7 +3011,8 @@
     const item=latestError(), path=location.pathname;
     const kind=problemKind(item);
     const http=item?.getAttribute("data-codex-phone-status");
-    if(item && recovery?.item===item && recovery.path===path && recovery.button.isConnected &&
+    const turnKey=item?.closest?.("[data-turn-key]")?.getAttribute?.("data-turn-key");
+    if(item && recovery?.item===item && recovery.path===path && recovery.turnKey===turnKey && recovery.button.isConnected &&
        recovery.kind===kind && recovery.http===http && recovery.recoverable===interruptedReply(item))return;
     if(recovery && recovery.button!==recovery.diagnostics)recovery.button.remove();
     recovery?.diagnostics.remove();
@@ -2510,7 +3052,7 @@
     const status=/^[45]\d{2}$/.test(http)?Number(http):Number(/^(?:unexpected status|HTTP) ([45][0-9]{2})\b/i.exec(error)?.[1])||0;
     const code=status?"chat_http":kind==="timeout"?"chat_timeout":interruptedReply(item)?"chat_interrupted":
       /^request timed out/i.test(error)?"chat_timeout":"chat_error";
-    post({type:"chat-diagnostic",code,status});
+    reportTurnFailure(path,turnKey,code,status);
     const recoverable=latestInterruption()===item;
     // A denied request needs a model check, never a replay. Open the existing
     // native settings only for a trusted tap on the latest, unchanged card.
@@ -2526,7 +3068,7 @@
     }
     if(recoverable || configure)item.parentElement.append(button);
     item.parentElement.append(diagnostics);
-    recovery={item,path,kind,http,recoverable:interruptedReply(item),button:recoverable || configure?button:diagnostics,diagnostics};
+    recovery={item,path,turnKey,kind,http,recoverable:interruptedReply(item),button:recoverable || configure?button:diagnostics,diagnostics};
   }
   function sync(mount=true) {
     if(!port||!document.body)return;
@@ -2628,6 +3170,10 @@
       const mount=controlsDirty;
       controlsDirty=false;
       sync(mount);
+      if(spokenTurn?.layoutCheck){
+        spokenTurn.layoutCheck=false;
+        checkSpokenLayout(spokenTurn);
+      }
     });
   }
   window.addEventListener("message",event=>{
@@ -2663,6 +3209,7 @@
     port=event.ports[0];lastLayout=null;
     reflectReplyAnimation(false);
     const attached=port;
+    let lastVoiceState=null;
     port.onmessage=e=>{
       if(attached!==port)return;
       let msg;
@@ -2795,6 +3342,8 @@
           }
         }
       }else if(msg.type==="state"){
+        const phaseOnly=voicePhaseOnly(lastVoiceState,msg);
+        lastVoiceState=msg.chatVoice===true?{msg,path:location.pathname,editor:watchedEditor}:null;
         reconnectRequired=msg.reconnectRequired===true;
         statePort=attached;
         if(!reconnectRequired || msg.running || msg.chatVoice || msg.voiceActive)modelSwitch=null;
@@ -2813,8 +3362,9 @@
         chatVoice=msg.chatVoice===true;
         chatVoiceId=chatVoice?msg.chatVoiceId:"";
         if(entering && !composingEditor && document.activeElement===editor())document.activeElement?.blur();
-        if(!chatVoice)cancelSpoken();
+        if(!chatVoice || (spokenTurn && spokenTurn.session!==chatVoiceId))cancelSpoken();
         showVoiceOrb(msg.chatPhase);
+        if(phaseOnly)return;
         active=!!msg.task;target=msg.target||"";taskRunning=!!msg.running;action=msg.action||"运行";reflect();
         maybeApplyPendingSystemLocale();
       }else if(msg.type==="resolved"&&pending?.id===msg.id){
@@ -2861,8 +3411,8 @@
   },true);
   window.addEventListener("keydown",event=>{
     if(event.isTrusted)composerEnter=null;
-    if(spokenTurn && event.isTrusted && (event.key==="Tab" || watchedEditor?.contains(event.target)))
-      spokenTurn.manualFocus=true;
+    if((spokenTurn || quietVoiceField) && event.isTrusted &&
+       (event.key==="Tab" || watchedEditor?.contains(event.target)))manualVoiceField();
     if((event.key==="Enter" || event.key===" ")&&!event.isComposing)routePet(event);
     if(event.key!=="Enter"){
       if(!event.isComposing && event.keyCode!==229)committedAt=null;
@@ -3096,6 +3646,8 @@
   new MutationObserver(changes=>{
     if(pendingSystemLocale?.posted)maybeApplyPendingSystemLocale();
     if(changes.every(c=>textOnly(c)&&!isHomeHeadingMutation(c)))return;
+    if(spokenTurn)noteSpokenCommit(spokenTurn,changes);
+    if(changes.every(c=>c.type==="attributes" && spokenMarkers.includes(c.attributeName)))return;
     // One ID lookup on entry. Once mounted, only the settings workspace is watched.
     if(port && !settingsQueued && !settingsHost?.isConnected &&
        (settingsHost || document.getElementById?.("settings-search")))queueSettings();
@@ -3123,6 +3675,7 @@
         continue;
       }
       if(change.type==="attributes"){
+        if(spokenMarkers.includes(change.attributeName))continue;
         if(change.attributeName.startsWith("data-codex-phone-")){
           recoveryDirty=true;
           continue;
@@ -3149,7 +3702,7 @@
     if(recoveryDirty){
       if(restore||quotes.length)schedule();else requestSync();
     }
-  }).observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["data-theme","data-visible-attachments","data-solnext-uploading","data-codex-drawer-open","data-codex-right-open","data-sol-dirty","data-codex-phone-problem","data-codex-phone-interrupted","data-codex-phone-status",...layerAttributes]});
+  }).observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["data-theme","data-visible-attachments","data-solnext-uploading","data-codex-drawer-open","data-codex-right-open","data-sol-dirty","data-codex-phone-problem","data-codex-phone-interrupted","data-codex-phone-status",...layerAttributes,...spokenMarkers]});
   for(const name of ["popstate","pageshow","focus"])window.addEventListener(name,schedule,{passive:true});
   window.addEventListener("resize",()=>{
     if(desktop)syncDesktopViewport();
@@ -3239,7 +3792,7 @@
     if(target.closest('button,a,[role="button"],[data-composer-leading-controls],[data-composer-trailing-controls]'))return;
     const edit=target.closest(editableInputSelector);
     if(edit){
-      if(spokenTurn && target.closest(editorSelector))spokenTurn.manualFocus=true;
+      if((spokenTurn || quietVoiceField) && target.closest(editorSelector))manualVoiceField();
       // After hiding the keyboard the same field can still be focused.
       // A second tap shows the IME without firing another focusin event.
       if(event.isPrimary!==false)protectEditorScale(target);
@@ -3255,7 +3808,7 @@
     const owner=target.closest(composerSelector);
     const field=owner?.querySelector(editorSelector);
     if(field && visible(field)){
-      if(spokenTurn)spokenTurn.manualFocus=true;
+      manualVoiceField();
       if(event.isPrimary!==false)protectEditorScale(owner);
       // Empty padding is part of the composer hit area. Bind the text editor
       // before asking Android to show the keyboard, as for a direct text tap.
@@ -3290,7 +3843,7 @@
     if(target.closest('button,a,[role="button"],[data-composer-leading-controls],[data-composer-trailing-controls]'))return;
     const edit=target.closest(editableInputSelector) || target.closest(composerSelector)?.querySelector(editorSelector);
     if(edit && visible(edit)){
-      if(spokenTurn && edit.matches(editorSelector))spokenTurn.manualFocus=true;
+      if((spokenTurn || quietVoiceField) && edit.matches(editorSelector))manualVoiceField();
       if(document.activeElement!==edit){
         lastComposerFocusAt=-Infinity;
         edit.focus({preventScroll:true});
@@ -3341,6 +3894,7 @@
   });
   document.addEventListener("input",event=>{
     const target=event.target;
+    if(event.isTrusted && target && (target===watchedEditor || watchedEditor?.contains(target)))voiceEdit++;
     if(event.isTrusted && target && typeof target.closest==="function" && target.closest(editableInputSelector)){
       if(!releaseEditorScale && window.visualViewport?.scale>=4.9)protectEditorScale(target);
       notifyComposerTyping();

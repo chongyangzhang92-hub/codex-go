@@ -693,8 +693,9 @@ function layoutAvatarOverlayFrame(): void {
 function handleAvatarOverlayControl(payload: unknown): void {
   if (isAvatarOverlayFrame || !isRecord(payload)) return;
   const action = typeof payload.action === "string" ? payload.action : "";
-  if (isRecord(payload.bounds)) {
-    avatarOverlayLastBounds = payload.bounds as { x?: number; y?: number; width?: number; height?: number };
+  const prior = avatarOverlayLastBounds;
+  if (isRecord(payload.bounds) && (action === "mount" || action === "show" || action === "bounds")) {
+    avatarOverlayLastBounds = payload.bounds as typeof avatarOverlayLastBounds;
   }
   if (typeof payload.ignore === "boolean") {
     avatarOverlayIgnorePointer = payload.ignore;
@@ -706,6 +707,13 @@ function handleAvatarOverlayControl(payload: unknown): void {
   if (action === "pointer") {
     return;
   }
+  // The desktop reasserts show during each turn. An identical visible window
+  // is already positioned by its resize, viewport and scene observers. Reading
+  // innerWidth here forces chat layout and resets the parked position first.
+  const next = avatarOverlayLastBounds;
+  if (action === "show" && avatarOverlayOpen && avatarOverlayFrame && prior && next &&
+      prior.x === next.x && prior.y === next.y &&
+      prior.width === next.width && prior.height === next.height) return;
   if (action === "close") {
     presentAvatarOverlay(false);
     stopAvatarLayout?.();

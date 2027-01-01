@@ -85,6 +85,72 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+/** A launch is transient. A late result must never update a new owner of the same slot. */
+internal class VoiceLaunchLease<D : Any>(
+    val display: D, val pkg: String, val label: String, private val epoch: Long, private val owner: Any?,
+) {
+    fun owns(active: VoiceLaunchLease<D>?, currentDisplay: D?, currentEpoch: Long, currentOwner: Any?,
+             manual: Boolean, worker: Boolean): Boolean =
+        this === active && display === currentDisplay && epoch == currentEpoch &&
+            owner === currentOwner && !manual && !worker
+
+    companion object {
+        fun occupied(requested: String, pending: String?, worker: String?, live: String, cached: String,
+                     held: Boolean): Boolean =
+            requested.isNotBlank() && (requested.equals(pending, true) || requested.equals(worker, true) ||
+                held && (requested.equals(live, true) || requested.equals(cached, true)))
+    }
+}
+
+/** One reservation per display, guarded by the pool lock. Manual starts must
+ * exclude competing launches without changing the preview used to authorize them. */
+internal class SlotLaunchReservations<D : Any> {
+    class Manual(val pkg: String)
+    private var manual: Manual? = null
+    var voice: VoiceLaunchLease<D>? = null
+        private set
+    val pendingPackage: String? get() = voice?.pkg ?: manual?.pkg
+    // Invalidate even a probe which straddles an entire start and cancellation.
+    var revision = 0L
+        private set
+
+    fun reserveVoice(ticket: VoiceLaunchLease<D>): Boolean {
+        if (pendingPackage != null) return false
+        voice = ticket
+        revision++
+        return true
+    }
+
+    fun releaseVoice(ticket: VoiceLaunchLease<D>): Boolean {
+        if (voice !== ticket) return false
+        voice = null
+        return true
+    }
+
+    fun ownsManual(ticket: Manual?) = voice == null && manual === ticket
+
+    suspend fun <R : Any> withManual(
+        lock: Any, pkg: String, eligible: () -> Boolean, dispatch: suspend (Manual) -> R,
+    ): R? {
+        val context = currentCoroutineContext()
+        val ticket = synchronized(lock) {
+            context.ensureActive()
+            if (pkg.isBlank() || pendingPackage != null || !eligible()) return null
+            Manual(pkg).also {
+                manual = it
+                revision++
+            }
+        }
+        return try {
+            dispatch(ticket)
+        } finally {
+            synchronized(lock) {
+                if (manual === ticket) manual = null
+            }
+        }
+    }
+}
+
 /** One live shared-screen observation. Node bounds and actions use [width] x [height] pixels. */
 internal data class SharedScreen(
     val nodes: String,
@@ -258,6 +324,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
     ) {
         val chatFrames = VirtualScreenFeed()
         var dockVoice: DockVoiceLease<SolVirtualDisplay>? = null
+        val launches = SlotLaunchReservations<SolVirtualDisplay>()
         val touchHold = SlotTouchHold()
         val conversation = MobileScreenLease {
             chatFrames.clear()
@@ -267,10 +334,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         var humanTakeover: Boolean
             get() = pause.manual
             set(value) {
-                if (value) {
-                    chatFrames.clear()
-                    conversation.clear()
-                }
+                if (value) chatFrames.clear()
                 pause.manual = value
             }
         var controlEpoch = 0L
@@ -303,6 +367,10 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
 
         fun toView(): SlotView {
             val activeVd = vd
+            // Represent loading only in the view. Cancellation or hang-up cannot strand the
+            // underlying worker status in "running" and prevent the next call from attaching.
+            val opening = launches.voice?.takeIf { it.owns(launches.voice, activeVd, controlEpoch,
+                dockVoice?.ticket, humanTakeover, job?.isCompleted == false) }
             val displayState = activeVd?.displayState?.value
             // ZERO Binder IPC inside synchronized(lock) on ANY thread!
             // `cachedGeomWidth`/`cachedGeomHeight` are reactively kept live via `vd.viewportFlow`.
@@ -324,9 +392,10 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
                 appPkg = appPkg,
                 displayId = activeVd?.displayId ?: -index,
                 backendMode = if (activeVd != null) "shell_vd" else "worker_screen",
-                status = status,
+                status = if (opening == null) status else "running",
                 humanTakeover = humanTakeover,
-                lastStep = SlotPreviewPolicy.step(displayState, activeVd?.displayId ?: -index, lastStep),
+                lastStep = SlotPreviewPolicy.step(displayState, activeVd?.displayId ?: -index,
+                    opening?.let { "正在打开 ${it.label}" } ?: lastStep),
                 resultSummary = resultSummary,
                 frameVersion = frameVersionGen.get(),
                 logVersion = logVersionGen.get(),
@@ -812,23 +881,35 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
 
     private fun currentScreenAccount() = app.auth.account.value?.let { "${it.uid}@${it.loggedInAtMs}" }
 
-    private fun LiveSlot.busyForLease() = dockVoice != null || job?.isCompleted == false || (humanTakeover && computerEpoch == controlEpoch) ||
+    private fun LiveSlot.busyForLease() = dockVoice != null || launches.pendingPackage != null ||
+        job?.isCompleted == false || (humanTakeover && computerEpoch == controlEpoch) ||
         chatFrames.active(android.os.SystemClock.uptimeMillis())
 
     private fun LiveSlot.screenOwner() = conversation.current(android.os.SystemClock.elapsedRealtime(),
         busyForLease(), currentScreenAccount())
 
-    private fun LiveSlot.available(owner: MobileScreenOwner?) = dockVoice == null && conversation.available(owner,
+    private fun LiveSlot.available(owner: MobileScreenOwner?) = dockVoice == null && launches.pendingPackage == null && conversation.available(owner,
         android.os.SystemClock.elapsedRealtime(), busyForLease(), currentScreenAccount())
 
-    private fun LiveSlot.bindOwner(owner: MobileScreenOwner?) = dockVoice == null && conversation.bind(owner,
+    private fun LiveSlot.bindOwner(owner: MobileScreenOwner?) = dockVoice == null && launches.pendingPackage == null && conversation.bind(owner,
         android.os.SystemClock.elapsedRealtime(), busyForLease(), currentScreenAccount())
 
     internal fun availableToConversation(slotId: String, owner: MobileScreenOwner?): Boolean =
         synchronized(lock) { slots[slotId]?.available(owner) == true }
 
+    // Cached identity is sufficient for ranking only. claimDirect and each new command
+    // still check the live display and require a fresh input ticket.
+    private fun LiveSlot.handoffPackage(): String? {
+        val display = vd ?: return null
+        return appPkg.takeIf { it.isNotBlank() && display.aliveCached && !display.isSecureProtected &&
+            display.cachedTopPackage() == it && display.belongsTo(app.bgHelper.currentShell()) }
+    }
+
     internal fun preferredConversationSlot(owner: MobileScreenOwner): String? = synchronized(lock) {
-        slots.values.filter { it.screenOwner() == owner }.maxByOrNull { it.conversation.lastUse }?.id
+        val now = android.os.SystemClock.elapsedRealtime()
+        val account = currentScreenAccount()
+        slots.values.filter { it.conversation.prefers(owner, now, it.busyForLease(), account, it.handoffPackage()) }
+            .maxByOrNull { it.conversation.lastUse }?.id
     }
 
     private fun LiveSlot.claimDirect(owner: MobileScreenOwner?): Pair<String, SolVirtualDisplay>? {
@@ -912,7 +993,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
     internal fun openChatFeed(id: String, vd: SolVirtualDisplay, owner: MobileScreenOwner?,
                               feedOwner: Any, operation: Boolean = false): Pair<VirtualScreenFeed, Long>? = synchronized(lock) {
         val slot = slots[id] ?: return null
-        if (slot.dockVoice != null || slot.job?.isCompleted == false || slot.screenOwner() != owner) return null
+        if (slot.dockVoice != null || slot.launches.pendingPackage != null || slot.job?.isCompleted == false || slot.screenOwner() != owner) return null
         val feed = chatFeed(id, vd) ?: return null
         feed to feed.open(feedOwner, android.os.SystemClock.uptimeMillis(), vd.frameEpoch, operation)
     }
@@ -935,18 +1016,117 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         scheduleCaptureThrottlingAndWake(vd)
     }
 
-    /** Updates live slot status/app/log in the Virtual Screen Wall & PiP during Skydive execution. */
-    internal fun claimSkydiveLaunch(id: String, display: SolVirtualDisplay, pkg: String): Boolean = synchronized(lock) {
-        val slot = slots[id] ?: return false
-        if (pkg.isBlank() || !ownsSkydiveDisplay(id, display) || slot.job?.isCompleted == false) return false
-        if (slots.values.any { peer ->
-                peer !== slot && peer.appPkg == pkg && peer.vd?.aliveCached == true &&
-                    (peer.humanTakeover || peer.busyForLease() || peer.screenOwner() != null)
-            }) return false
-        slot.appPkg = pkg
-        true
+    private fun LiveSlot.blocksLaunch(pkg: String) = vd?.aliveCached == true && VoiceLaunchLease.occupied(
+        pkg, launches.pendingPackage, launchingPackage.takeIf { job?.isActive == true },
+        vd?.cachedTopPackage().orEmpty(), appPkg,
+        humanTakeover || busyForLease() || screenOwner() != null,
+    )
+
+    private fun LiveSlot.conflictsWithLaunch(pkg: String, except: LiveSlot? = null) =
+        slots.values.any { it !== this && it !== except && it.blocksLaunch(pkg) }
+
+    private data class LaunchSnapshot(
+        val slot: LiveSlot, val display: SolVirtualDisplay, val epoch: Long, val preview: Long,
+        val owner: MobileScreenOwner?, val lastUse: Long, val status: String, val job: Job?,
+        val ticket: Any?, val app: String, val top: String, val launchRevision: Long,
+    )
+    private fun LiveSlot.launchSnapshot(display: SolVirtualDisplay) = LaunchSnapshot(
+        this, display, controlEpoch, previewEpoch, screenOwner(), conversation.lastUse, status, job,
+        dockVoice?.ticket, appPkg, display.cachedTopPackage(), launches.revision,
+    )
+
+    /** Only an idle, still leased chat display can have a stale package hint.
+     * An in-flight launch, live chat feed, human or worker is never displaced. */
+    private fun LiveSlot.idleClaim(): LaunchSnapshot? {
+        val display = vd ?: return null
+        if (humanTakeover || busyForLease() || pendingQuestions != 0 || launchingPackage.isNotEmpty() ||
+            status !in RECLAIMABLE_STATUSES || !display.aliveCached || display.isSecureProtected ||
+            !display.belongsTo(app.bgHelper.currentShell()) || screenOwner() == null) return null
+        return launchSnapshot(display)
     }
 
+    // The normal path is a single critical section and performs no IPC. A
+    // possible conflict needs a *complete* task inventory, not just a change
+    // of the top window. A proof expires on any change of display or lease.
+    private suspend inline fun <T : Any> claimLaunchIfFree(
+        id: String, display: SolVirtualDisplay, pkg: String,
+        eligible: (LiveSlot) -> Boolean, claim: (LiveSlot) -> T,
+    ): T? {
+        val (source, peer) = synchronized(lock) {
+            val slot = slots[id] ?: return null
+            if (pkg.isBlank() || !app.bgHelper.connected.value || !display.belongsTo(app.bgHelper.currentShell()) ||
+                !ownsSkydiveDisplay(id, display) || slot.job?.isCompleted == false ||
+                slot.launches.pendingPackage != null || !eligible(slot)) return null
+            val other = slots.values.firstOrNull { it !== slot && it.blocksLaunch(pkg) }
+                ?: return claim(slot)
+            val idle = other.idleClaim() ?: return null
+            if (slot.conflictsWithLaunch(pkg, except = other)) return null
+            slot.launchSnapshot(display) to idle
+        }
+        val absent = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            peer.display.provesPackageAbsent(pkg) && !foregroundOnPhone(pkg)
+        }
+        if (android.util.Log.isLoggable("SolVoiceFlow", android.util.Log.VERBOSE))
+            android.util.Log.v("SolVoiceFlow", "idle_app_absent=$absent")
+        if (!absent) return null
+        currentCoroutineContext().ensureActive()
+        return synchronized(lock) {
+            val slot = slots[id] ?: return null
+            if (!app.bgHelper.connected.value || !display.belongsTo(app.bgHelper.currentShell()) ||
+                slot !== source.slot || !ownsSkydiveDisplay(id, display) || slot.launches.pendingPackage != null ||
+                slot.job?.isCompleted == false || !eligible(slot) || source != slot.launchSnapshot(display) ||
+                slots[peer.slot.id] !== peer.slot || peer.slot.idleClaim() != peer ||
+                slot.conflictsWithLaunch(pkg, except = peer.slot)) return null
+            claim(slot)
+        }
+    }
+
+    internal suspend fun claimSkydiveLaunch(id: String, display: SolVirtualDisplay, pkg: String): Boolean =
+        claimLaunchIfFree(id, display, pkg, eligible = { it.dockVoice == null }) { slot ->
+            slot.appPkg = pkg
+            true
+        } == true
+
+    internal suspend fun reserveVoiceLaunch(id: String, vd: SolVirtualDisplay, pkg: String, label: String,
+                                           docked: Boolean): VoiceLaunchLease<SolVirtualDisplay>? {
+        val launch = claimLaunchIfFree(id, vd, pkg, eligible = { slot ->
+            val lease = slot.dockVoice
+            slot.pendingQuestions == 0 && docked == (lease != null) &&
+                if (lease == null) !slot.busyForLease() && slot.screenOwner() == null
+                else lease.owns(lease.ticket, vd, slot.screenOwner(), slot.controlEpoch)
+        }) { slot ->
+            VoiceLaunchLease(vd, pkg, label, slot.controlEpoch, slot.dockVoice?.ticket)
+                .takeIf { slot.launches.reserveVoice(it) } ?: return null
+        } ?: return null
+        publishSnapshot()
+        return launch
+    }
+
+    /** Synchronous so cancellation cannot suspend between releasing the claim and publishing the slot. */
+    internal fun finishVoiceLaunch(id: String, launch: VoiceLaunchLease<SolVirtualDisplay>, confirmed: Boolean): Boolean {
+        val applied = synchronized(lock) {
+            val slot = slots[id] ?: return false
+            if (slot.launches.voice !== launch) return false
+            val lease = slot.dockVoice
+            val owned = launch.owns(slot.launches.voice, slot.vd, slot.controlEpoch, lease?.ticket,
+                slot.humanTakeover, slot.job?.isCompleted == false) && ownsSkydiveDisplay(id, launch.display) &&
+                app.bgHelper.connected.value && launch.display.belongsTo(app.bgHelper.currentShell()) &&
+                (lease == null || lease.owns(lease.ticket, slot.vd, slot.screenOwner(), slot.controlEpoch))
+            slot.launches.releaseVoice(launch)
+            if (owned && confirmed) {
+                slot.appPkg = launch.pkg
+                recordHostedPackage(launch.pkg)
+                slot.lastStep = "已打开 ${launch.label}"
+                slot.nextFrameVersion()
+                slot.updatedAtMs = System.currentTimeMillis()
+            }
+            owned && confirmed
+        }
+        publishSnapshot()
+        return applied
+    }
+
+    /** Updates live slot status/app/log in the Virtual Screen Wall & PiP during Skydive execution. */
     internal fun updateSkydiveSlotProgress(
         slotId: String,
         step: String,
@@ -1088,7 +1268,9 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
 
     /** A preview click must still target its original screen before dispatch. The launch itself
      * advances previewEpoch as frames arrive. Ownership and task checks remain in force. */
-    internal class AppLaunchTarget(private val before: SlotView, private val fromPreview: Boolean) {
+    internal class AppLaunchTarget(
+        private val before: SlotView, private val fromPreview: Boolean, val launchRevision: Long = 0L,
+    ) {
         fun accepts(now: SlotView, dispatched: Boolean): Boolean {
             if (before.backendMode != "shell_vd" || now.backendMode != before.backendMode || now.displayId <= 0 ||
                 before.isSecureProtected || now.isSecureProtected || before.taskActive != now.taskActive ||
@@ -1100,17 +1282,20 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         }
     }
 
-    fun launchAppOnSlot(slotId: String, appQuery: String): Pair<Boolean, String> =
+    suspend fun launchAppOnSlot(slotId: String, appQuery: String): Pair<Boolean, String> =
         launchAppOnSlot(slotId, appQuery, null)
 
-    fun launchAppOnSlot(slotId: String, appQuery: String, expected: SlotView?): Pair<Boolean, String> {
+    suspend fun launchAppOnSlot(slotId: String, appQuery: String, expected: SlotView?): Pair<Boolean, String> {
+        val context = currentCoroutineContext()
+        context.ensureActive()
         val clean = appQuery.trim()
         if (clean.isEmpty()) return false to "请提供要打开的 App 名称"
         val changed = false to "虚拟屏、任务或连接已变化，或画面受保护。请核对当前屏幕。"
         val (slot, vd, target) = synchronized(lock) {
             val s = slots[slotId] ?: return false to "未找到虚拟屏 $slotId"
+            if (s.dockVoice != null || s.launches.pendingPackage != null) return changed
             val before = s.toView()
-            val request = AppLaunchTarget(expected ?: before, fromPreview = expected != null)
+            val request = AppLaunchTarget(expected ?: before, fromPreview = expected != null, launchRevision = s.launches.revision)
             if (expected != null && !request.accepts(before, dispatched = false)) return changed
             Triple(s, s.vd, request)
         }
@@ -1123,9 +1308,13 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         val label = resolved?.second ?: clean
         if (vd != null && vd.isAlive()) {
             // Local identity checks only. Never probe Binder while holding the pool lock.
-            fun ownsLocked(dispatched: Boolean = false) = slots[slotId] === slot && slot.vd === vd &&
+            fun ownsLocked(ticket: SlotLaunchReservations.Manual? = null, dispatched: Boolean = false) =
+                slots[slotId] === slot && slot.vd === vd && slot.dockVoice == null && slot.launches.ownsManual(ticket) &&
+                (ticket != null || slot.launches.revision == target.launchRevision) &&
+                !(slot.job?.isActive == true && slot.launchingPackage.isNotEmpty()) &&
                 vd.aliveCached && app.bgHelper.connected.value && vd.belongsTo(app.bgHelper.currentShell()) &&
                 target.accepts(slot.toView(), dispatched)
+            context.ensureActive()
             if (pkg.isNullOrBlank()) {
                 synchronized(lock) {
                     if (!ownsLocked()) return changed
@@ -1136,23 +1325,12 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
                 publishSnapshot(forceVisible = true)
                 return false to "未检测到已安装的「$clean」"
             }
-            val d0Fg = SolOsAccessibilityService.instance?.foregroundPackageOnDefaultDisplay()
-                ?.takeIf { it.isNotBlank() } ?: SolOsAccessibilityService.foregroundPkg.value
-            if (d0Fg.equals(pkg, ignoreCase = true)) {
-                synchronized(lock) {
-                    if (!ownsLocked()) return changed
-                    slot.lastStep = "「$label」正在主屏前台使用，已避免抢占"
-                    slot.nextFrameVersion()
-                    slot.updatedAtMs = System.currentTimeMillis()
-                }
-                publishSnapshot(forceVisible = true)
-                return false to "「$label」正在主屏前台运行，切回 Sol 后即可在虚拟屏打开"
-            }
             // Cross-slot duplicate-package guard: copy candidates under lock and check isAlive() strictly OUTSIDE lock!
             val siblingCandidates = synchronized(lock) {
                 slots.values.mapNotNull { candidate ->
                     val candidateVd = candidate.vd
-                    if (candidate.id != slotId && candidateVd != null && candidate.appPkg.equals(pkg, ignoreCase = true)) {
+                    if (candidate.id != slotId && candidateVd != null && (candidate.appPkg.equals(pkg, ignoreCase = true) ||
+                            candidate.launches.pendingPackage.equals(pkg, true))) {
                         candidate to candidateVd
                     } else null
                 }
@@ -1161,66 +1339,87 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
             if (sibling != null) {
                 return false to "「$label」已在 ${slotDisplayLabel(sibling)} 运行，请先切至该屏或关闭后再在当前屏打开"
             }
-            if (!synchronized(lock) { ownsLocked() }) return changed
-            val ok = runCatching { if (cloned) vd.startWechatClone() else vd.startApp(pkg) }.getOrDefault(false)
-            if (pkg == VirtualWechat.PKG && !ok) return false to
-                if (cloned) VirtualWechat.UNAVAILABLE else VirtualWechat.UNVERIFIED
-            // Bounded poll (10 × 150ms) so cold-starting apps have time to commit their window onto this VirtualDisplay!
-            var verifiedFg = ""
-            if (ok) {
-                for (attempt in 0 until 10) {
-                    if (!synchronized(lock) { ownsLocked(dispatched = true) }) return changed
-                    val shellTop = runCatching { vd.topPackage().trim() }.getOrDefault("")
-                    val a11yTop = runCatching {
-                        SolOsAccessibilityService.foregroundPackageForDisplay(vd.displayId).trim()
-                    }.getOrDefault("")
-                    verifiedFg = when {
-                        shellTop.equals(pkg, ignoreCase = true) -> shellTop
-                        a11yTop.equals(pkg, ignoreCase = true) -> a11yTop
-                        shellTop.isNotBlank() -> shellTop
-                        else -> a11yTop
-                    }
-                    if (verifiedFg.equals(pkg, ignoreCase = true)) break
-                    if (attempt < 9) {
-                        runCatching { Thread.sleep(150L) }
+            // Check and reserve in the same critical section. Keep the ticket until the
+            // foreground receipt or failure has been applied to this exact display.
+            return slot.launches.withManual(lock, pkg, eligible = {
+                ownsLocked() && !slot.conflictsWithLaunch(pkg)
+            }) { ticket ->
+                val phoneBusy = foregroundOnPhone(pkg)
+                synchronized(lock) {
+                    context.ensureActive()
+                    if (!ownsLocked(ticket) || slot.conflictsWithLaunch(pkg)) return@withManual changed
+                    if (phoneBusy) {
+                        slot.lastStep = "「$label」正在主屏前台使用，已避免抢占"
+                        slot.nextFrameVersion()
+                        slot.updatedAtMs = System.currentTimeMillis()
                     }
                 }
-            }
-            if (pkg == VirtualWechat.PKG && !matchesWechat(vd, cloned)) return false to VirtualWechat.UNVERIFIED
-            if (ok && verifiedFg.equals(pkg, ignoreCase = true)) {
-                val isGame = SolGameRuntimeClassifier.isStaticGamePackage(app, verifiedFg)
+                if (phoneBusy) {
+                    publishSnapshot(forceVisible = true)
+                    return@withManual false to "「$label」正在主屏前台运行，切回 Sol 后即可在虚拟屏打开"
+                }
+                val ok = runCatchingNonFatal { if (cloned) vd.startWechatClone() else vd.startApp(pkg) }.getOrDefault(false)
+                context.ensureActive()
+                if (pkg == VirtualWechat.PKG && !ok) return@withManual false to
+                    if (cloned) VirtualWechat.UNAVAILABLE else VirtualWechat.UNVERIFIED
+                // Bounded poll (10 × 150ms) so cold-starting apps have time to commit their window onto this VirtualDisplay!
+                var verifiedFg = ""
+                if (ok) {
+                    for (attempt in 0 until 10) {
+                        context.ensureActive()
+                        if (!synchronized(lock) { ownsLocked(ticket, dispatched = true) }) return@withManual changed
+                        val shellTop = runCatchingNonFatal { vd.topPackage().trim() }.getOrDefault("")
+                        val a11yTop = runCatchingNonFatal {
+                            SolOsAccessibilityService.foregroundPackageForDisplay(vd.displayId).trim()
+                        }.getOrDefault("")
+                        verifiedFg = when {
+                            shellTop.equals(pkg, ignoreCase = true) -> shellTop
+                            a11yTop.equals(pkg, ignoreCase = true) -> a11yTop
+                            shellTop.isNotBlank() -> shellTop
+                            else -> a11yTop
+                        }
+                        if (verifiedFg.equals(pkg, ignoreCase = true)) break
+                        if (attempt < 9) delay(150L)
+                    }
+                }
+                if (pkg == VirtualWechat.PKG && !matchesWechat(vd, cloned)) return@withManual false to VirtualWechat.UNVERIFIED
+                if (ok && verifiedFg.equals(pkg, ignoreCase = true)) {
+                    val isGame = SolGameRuntimeClassifier.isStaticGamePackage(app, verifiedFg)
+                    val displayLabel = synchronized(lock) {
+                        context.ensureActive()
+                        if (!ownsLocked(ticket, dispatched = true)) return@withManual changed
+                        slot.appPkg = verifiedFg
+                        slot.task = "已打开 $label"
+                        slot.lastStep = "已启动「$label」· 屏ID #${vd.displayId}"
+                        slot.appendLog("打开 App：$label ($verifiedFg)")
+                        slot.lastExecutionStatus = if (slot.job?.isActive == true) "running" else "idle"
+                        slot.status = if (slot.humanTakeover) "human_takeover" else slot.lastExecutionStatus
+                        slot.nextFrameVersion()
+                        slot.updatedAtMs = System.currentTimeMillis()
+                        slotDisplayLabel(slot)
+                    }
+                    app.dualDriver.syncDisplayGameVetoAsync(vd.displayId, isGame)
+                    SolOsAccessibilityService.registerVirtualDisplayGeometry(vd.displayId, vd.width, vd.height)
+                    if (SolDualDisplayDriver.SAFE_PACKAGE_REGEX.matches(verifiedFg)) {
+                        scope.launch { runCatching { app.bgHelper.runShellCommand("__sol_antifreeze_keepalive__:$verifiedFg") } }
+                    }
+                    if (!BuildConfig.SOL_CODEX_MOBILE) vd.setPreviewVisible(true)
+                    vd.requestImmediateFrame()
+                    publishSnapshot(forceVisible = true)
+                    syncCaptureThrottling()
+                    return@withManual true to "✓ 已在 $displayLabel 打开「$label」"
+                }
                 val displayLabel = synchronized(lock) {
-                    if (!ownsLocked(dispatched = true)) return changed
-                    slot.appPkg = verifiedFg
-                    slot.task = "已打开 $label"
-                    slot.lastStep = "已启动「$label」· 屏ID #${vd.displayId}"
-                    slot.appendLog("打开 App：$label ($verifiedFg)")
-                    slot.lastExecutionStatus = if (slot.job?.isActive == true) "running" else "idle"
-                    slot.status = if (slot.humanTakeover) "human_takeover" else slot.lastExecutionStatus
+                    context.ensureActive()
+                    if (!ownsLocked(ticket, dispatched = true)) return@withManual changed
+                    slot.lastStep = "无法在虚拟屏启动「$label」"
                     slot.nextFrameVersion()
                     slot.updatedAtMs = System.currentTimeMillis()
                     slotDisplayLabel(slot)
                 }
-                app.dualDriver.syncDisplayGameVetoAsync(vd.displayId, isGame)
-                SolOsAccessibilityService.registerVirtualDisplayGeometry(vd.displayId, vd.width, vd.height)
-                if (SolDualDisplayDriver.SAFE_PACKAGE_REGEX.matches(verifiedFg)) {
-                    scope.launch { runCatching { app.bgHelper.runShellCommand("__sol_antifreeze_keepalive__:$verifiedFg") } }
-                }
-                if (!BuildConfig.SOL_CODEX_MOBILE) vd.setPreviewVisible(true)
-                vd.requestImmediateFrame()
                 publishSnapshot(forceVisible = true)
-                syncCaptureThrottling()
-                return true to "✓ 已在 $displayLabel 打开「$label」"
-            }
-            val displayLabel = synchronized(lock) {
-                if (!ownsLocked(dispatched = true)) return changed
-                slot.lastStep = "无法在虚拟屏启动「$label」"
-                slot.nextFrameVersion()
-                slot.updatedAtMs = System.currentTimeMillis()
-                slotDisplayLabel(slot)
-            }
-            publishSnapshot(forceVisible = true)
-            return false to "无法在 $displayLabel 启动「$label」（目标应用未能在虚拟屏前台就绪，可能正在主屏使用或被系统限制）"
+                false to "无法在 $displayLabel 启动「$label」（目标应用未能在虚拟屏前台就绪，可能正在主屏使用或被系统限制）"
+            } ?: changed
         }
         return false to "${slotDisplayLabel(slot)} 尚未连接独立屏，无法打开「$label」。"
     }
@@ -1337,12 +1536,14 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         if (!alreadyOpen && foregroundOnPhone(pkg)) return phoneBusy
         val job = slot.job ?: return changed
         fun owned() = slots[slot.id] === slot && slot.vd === vd && slot.job === job && job.isActive &&
-            slot.displayBinding?.current === vd && !slot.humanTakeover && app.bgHelper.connected.value
+            slot.displayBinding?.current === vd && slot.launches.pendingPackage == null &&
+            !slot.humanTakeover && app.bgHelper.connected.value && vd.belongsTo(app.bgHelper.currentShell())
         fun busy(other: LiveSlot) = "「$pkg」正在 ${slotDisplayLabel(other)} 使用或启动，已避免跨屏冲突。"
         val others = synchronized(lock) {
             if (!owned()) return changed
             val siblings = slots.values.filter { it !== slot }
-            siblings.firstOrNull { it.job?.isActive == true && it.launchingPackage.equals(pkg, true) }
+            siblings.firstOrNull { it.launches.pendingPackage.equals(pkg, true) ||
+                it.job?.isActive == true && it.launchingPackage.equals(pkg, true) }
                 ?.let { return busy(it) }
             slot.launchingPackage = pkg
             // No task move or start for an app already verified on this display.
@@ -1361,7 +1562,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
                     others.none { (owner, screen) -> owner === s && screen === s.vd } }) return unknown
                 others.forEachIndexed { i, (other, screen) ->
                     if (slots[other.id] === other && other.vd === screen &&
-                        SlotLaunchPolicy.occupied(pkg, other.launchingPackage.takeIf { other.job?.isActive == true }.orEmpty(),
+                        SlotLaunchPolicy.occupied(pkg, other.launches.pendingPackage ?: other.launchingPackage.takeIf { other.job?.isActive == true }.orEmpty(),
                             tops[i], other.appPkg)) return busy(other)
                 }
                 keep = true
@@ -2552,6 +2753,12 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
             }
             var wake = takeover
             if (takeover) {
+                if (!computer && !slot.humanTakeover && slot.dockVoice == null &&
+                    slot.launches.pendingPackage == null && slot.job?.isCompleted != false) {
+                    val pkg = slot.handoffPackage()?.takeIf { expected == null || expected.appPkg == it }
+                    slot.conversation.releaseForManual(android.os.SystemClock.elapsedRealtime(),
+                        slot.busyForLease(), currentScreenAccount(), pkg)
+                } else slot.conversation.clear()
                 slot.takeoverGeneration.incrementAndGet()
                 if (!slot.humanTakeover && slot.job?.isActive == true) {
                     slot.worker?.bus?.invalidateObservation()
@@ -3406,7 +3613,10 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
     internal fun controlSlot(slotId: String, action: String, expected: SlotView?): Boolean {
         val act = action.lowercase()
         if (act !in setOf("back", "home", "to_main", "open_app")) return false
-        val input = manualInput(slotId, takeover = false, expected = expected, moveToMain = act == "to_main") ?: return false
+        // Back and Home are manual input even when a direct chat/voice turn has
+        // no worker job. Revoke its input permit before dispatch to this display.
+        val input = manualInput(slotId, takeover = act == "back" || act == "home",
+            expected = expected, moveToMain = act == "to_main") ?: return false
         val slot = input.slot
         val vd = input.vd
         val pkgSnapshot = input.lease.target.appPkg
@@ -3642,6 +3852,7 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
             val idleIds = order.filter { id ->
                 val s = slots[id] ?: return@filter false
                 id != focusedId && id != pipPreview?.id && s.wallCollectors == 0 &&
+                    s.dockVoice == null && s.launches.pendingPackage == null &&
                     s.status != "running" && !s.humanTakeover && s.job?.isCompleted != false &&
                     s.launchingPackage.isBlank() && s.vd?.hostsExternalApp(s.appPkg) != true
             }

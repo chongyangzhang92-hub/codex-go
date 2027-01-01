@@ -47,6 +47,68 @@ class DockInteractionTest {
             assertFalse(panel.sameControls(s))
     }
 
+    @Test fun directEditorNeverRoutesMutedOrBusyInputToChatOrWorker() {
+        val target=first.copy(active=false,guidance=false)
+        val live=DockSkydiveState(active=true,target=target,session=DockVoiceSession(false))
+        val state=panel.copy(monitor=target,screens=listOf(target),liveVoice=live)
+        for(voice in listOf(live,live.copy(muted=true),live.copy(busy=true),live.copy(busy=true,muted=true))) {
+            val now=state.copy(liveVoice=voice)
+            assertTrue(now.liveEditor)
+            assertTrue(now.canSubmitEditor)
+            assertFalse(now.canSubmitFromKeyboard)
+            assertNull(now.guideFromEditor())
+            assertTrue(now.protectPanel(true))
+            assertFalse(now.showMonitor)
+            assertTrue(now.copy(options=true).showMonitor)
+            assertFalse(now.sameControls(now.copy(options=true)))
+            assertFalse(now.copy(open=false).canSubmitEditor)
+            assertFalse(now.copy(grid=false).canSubmitEditor)
+            for(replaced in listOf(first,second,target.copy(generation=9),target.copy(manual=true),
+                target.copy(waiting=true),target.copy(shielded=true),target.copy(revision=18)))
+                assertFalse(now.copy(screens=listOf(replaced)).canSubmitEditor)
+        }
+        val worker=panel.copy(liveVoice=live.copy(target=first,session=DockVoiceSession(true,worker=true)))
+        assertTrue(worker.canSubmitEditor)
+        assertTrue(worker.showMonitor)
+        assertFalse(worker.copy(screens=listOf(first.copy(guidance=false))).canSubmitEditor)
+        assertNull(worker.guideFromEditor())
+    }
+
+    @Test fun foldingOrRejectingLiveTextPreservesAllThreeDraftsWithoutCrossingThreads() {
+        val editor=DockDrafts()
+        val scope=Any()
+        val voice=DockSkydiveState(active=true,target=first,session=DockVoiceSession(true,true,scope))
+        assertEquals("",editor.switch(first,both){"chat"})
+        assertEquals("",editor.switch(first,both,voice){"ordinary guidance"})
+        editor.edited()
+        val sent=editor.version
+        assertNull(editor.switch(null,both,voice.copy(muted=true)){error("read folded draft")})
+        assertNull(editor.switch(first,both,voice.copy(busy=true)){error("read working draft")})
+        assertEquals("ordinary guidance",editor.switch(first,both){"live correction"})
+        assertEquals("chat",editor.switch(null,both){"ordinary guidance"})
+        val sameThread=voice.copy(session=DockVoiceSession(true,true,scope))
+        assertEquals("live correction",editor.switch(first,both,sameThread){"chat"})
+        editor.edited()
+        assertFalse(editor.delivered(sent))
+        val otherThread=voice.copy(session=DockVoiceSession(true,true,Any()))
+        assertEquals("",editor.switch(first,both,otherThread){"edited correction"})
+        assertEquals("",editor.switch(second,both,otherThread.copy(target=second)){"another thread"})
+        editor.reset()
+        assertEquals("",editor.switch(first,both,voice){""})
+    }
+
+    @Test fun imeSendCannotFollowEndOfCallOwnerChangeOrAReusedSlot() {
+        val voice=DockSkydiveState(active=true,target=first,session=DockVoiceSession(true,true))
+        val owner=panel.copy(liveVoice=voice).editorOwner()
+        assertEquals(owner,panel.copy(liveVoice=voice.copy(muted=true,busy=true)).editorOwner())
+        assertEquals(owner,panel.copy(liveVoice=voice.copy(target=first.copy(generation=8))).editorOwner())
+        assertNotEquals(owner,panel.editorOwner())
+        assertNotEquals(owner,DockState(open=true).editorOwner())
+        assertNotEquals(owner,panel.copy(liveVoice=voice.copy(session=DockVoiceSession(true,true))).editorOwner())
+        for(change in listOf(second,first.copy(manual=true),first.copy(revision=12),first.copy(display=15)))
+            assertNotEquals(owner,panel.copy(liveVoice=voice.copy(target=change)).editorOwner())
+    }
+
     @Test fun switchingWorkersNeverCopiesChatOrTheOtherDraft() {
         val editor = DockDrafts()
         assertEquals("", editor.switch(first, both) { "chat" })

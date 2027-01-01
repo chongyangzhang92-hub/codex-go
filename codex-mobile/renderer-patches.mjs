@@ -351,6 +351,29 @@ export const mobileSystemError = `function mobileSystemError(jsx, className, par
     const resume = (key === "upstream" && [500,502,503].includes(status)) || key === "network";
     return present(kind, resume, i18n?.errorLabel?.(key));
   }
+  // NativeStreamFailure reports SSE failures after a successful HTTP response.
+  // Match entire reasons before generic stop/tool detection. Only a recoverable
+  // interruption may offer the existing user-initiated follow-up draft.
+  if (!status) {
+    const stream = [
+      ["模型服务已取消本次回复。请核对任务进度，未自动重发。", "stopped", "providerCancelled"],
+      ["模型返回的单条事件过大。请核对进度后缩小输出范围，未自动重发。", "size", "frameLimit", true],
+      ["已拦截本轮不允许的工具调用。请核对任务进度，未自动重发。", "tool", "blockedTool"],
+      ["模型服务返回了错误。请核对进度后继续，未自动重发。", "service", "streamError", true],
+      ["身份验证失败，请检查模型设置中的账号和密钥。", "auth"],
+      ["模型服务可用额度不足，请检查服务余额或切换模型。", "quota"],
+      ["模型服务触发限流，请稍后再试。", "limit"],
+      ["模型服务未开放当前模型，请检查所选模型。", "model", "unavailableModel"],
+      ["本次输入过长，请缩小附件或分段发送。", "size"],
+      ["当前地区不可用。请查看模型服务的开放地区或切换模型。", "region"],
+      ["模型服务的访问或内容策略拒绝了本次请求。请检查服务规则。", "policy"],
+      ["当前模型暂无可用通道。请稍后再试或切换模型。", "channel"],
+    ].find(([message]) => message === reason);
+    if (stream) {
+      const [,kind,key=kind,resume=false] = stream;
+      return present(kind, resume, i18n?.errorLabel?.(key));
+    }
+  }
   if (/\\b(?:cancelled|canceled|aborted|turn_ended|stopped by user)\\b|已停止|已取消|用户中止/i.test(reason))
     return present("stopped", false, undefined);
   // Only exact local diagnostics have a known delivery state.
@@ -474,14 +497,16 @@ export function patchReplyAnimation(source, desktop = currentDesktop) {
   // must never be interpreted as the pinned conversation renderer.
   if (source.includes(fadeMobile) && !source.includes(chatMobile))
     throw Error("Unexpected chat renderer " + chatAsset);
-  // A trusted 1125 package already contains the previous error component.
-  // Migrate only that exact function. The complete unpatched renderer must
+  // Trusted 1125 and 1130 packages already contain an error component.
+  // Migrate only those exact functions. The complete unpatched renderer must
   // still match the pinned desktop digest below.
   if (desktop === currentDesktop && !source.includes(mobileSystemError)) {
     const begin = source.indexOf("function mobileSystemError(");
     const end = source.indexOf(")(r.jsx,n,e,H.content,h.useState),M[80]", begin);
-    if (begin >= 0 && end > begin && createHash("sha256").update(source.slice(begin,end)).digest("hex") ===
-        "2373bbc444e29102a44081ee45173f61daccf34020b28522874ecd98e5f67661") {
+    if (begin >= 0 && end > begin && [
+      "2373bbc444e29102a44081ee45173f61daccf34020b28522874ecd98e5f67661",
+      "ce2a7a0fb6662cfafcfd51929510fb2e000f00f23c1c5b4b26c8c5ee9f07e952",
+    ].includes(createHash("sha256").update(source.slice(begin,end)).digest("hex"))) {
       source = source.slice(0,begin) + mobileSystemError + source.slice(end);
     }
   }

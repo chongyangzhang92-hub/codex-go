@@ -119,4 +119,64 @@ class ManagedMediaPreviewTest {
         assertEquals(video, draft.automatic["video"])
         assertFalse(draft.sameSelectionAs(allPaused))
     }
+
+    @Test fun explicitReplacementUsesOnlyTheCheckedManualSlotAndChosenAvailableModel() {
+        val other = image.copy(id = "go-other-image", recommended = false)
+        val manual = setOf("image", "video", "speech")
+        val catalog = offers.values + other
+        val draft = mapOf("image" to other.id, "video" to video.id)
+        val shown = ManagedMediaPreview(offers, manual, emptyMap(), catalog, draft,
+            replaceManual = setOf("image", "speech", "transcription", "music"))
+        assertEquals(manual, shown.manual)
+        assertEquals(setOf("image"), shown.replacing)
+        assertEquals(mapOf("image" to other, "transcription" to asr), shown.automatic)
+        assertTrue(shown.needsConsent)
+        val fresh = ManagedMediaPreview(offers, manual, emptyMap(), catalog.reversed(), draft,
+            replaceManual = setOf("image"))
+        assertTrue(shown.sameSelectionAs(fresh))
+        assertFalse(shown.sameSelectionAs(ManagedMediaPreview(offers, manual, emptyMap(), catalog, draft)))
+    }
+
+    @Test fun checkedSlotsCannotReplaceMissingPausedOrInvalidOffersOrManualVoice() {
+        val paused = video.copy(available = false, priceUsd = "0")
+        for (models in listOf(offers - "image", offers + ("image" to image.copy(priceUsd = "unknown")))) {
+            val shown = ManagedMediaPreview(models + ("video" to paused), offers.keys, emptyMap(),
+                draft = offers.mapValues { it.value.id }, replaceManual = offers.keys)
+            assertEquals(listOf(paused), shown.options["video"])
+            assertTrue(shown.replacing.isEmpty())
+            assertTrue(shown.automatic.isEmpty())
+            assertFalse(shown.needsConsent)
+        }
+    }
+
+    @Test fun replacingSavedImageAndVideoRequiresSeparateConsentEvenWhenBothModelsMatch() {
+        val slots = setOf("image", "video")
+        val saved = offers.filterKeys { it in slots }
+        val shown = ManagedMediaPreview(saved, slots, saved, draft = saved.mapValues { it.value.id },
+            replaceManual = slots)
+        assertEquals(slots, shown.replacing)
+        assertEquals(saved, shown.automatic)
+        assertTrue(shown.needsConsent)
+        assertNull(shown.forChat(true))
+        assertNull(shown.revalidatedForChat(shown))
+        val automatic = ManagedMediaPreview(saved, emptySet(), saved, replaceManual = slots)
+        assertTrue(automatic.replacing.isEmpty())
+        assertFalse(automatic.needsConsent)
+        assertFalse(shown.sameSelectionAs(automatic))
+    }
+
+    @Test fun chatCannotApproveAManualSlotChangeEvenIfTheAutomaticModelsAreIdentical() {
+        val models = offers - "speech"
+        val proposal = requireNotNull(ManagedMediaPreview(models, emptySet(), emptyMap()).forChat(true))
+        val manualVoice = ManagedMediaPreview(models, setOf("speech"), emptyMap())
+        val replaceVideo = ManagedMediaPreview(models, setOf("video"), emptyMap(),
+            draft = mapOf("video" to video.id), replaceManual = setOf("video"))
+        for (fresh in listOf(manualVoice, replaceVideo)) {
+            assertEquals(proposal.automatic, fresh.automatic)
+            assertFalse(proposal.sameSelectionAs(fresh))
+            assertNull(proposal.revalidatedForChat(fresh))
+        }
+        assertNull(replaceVideo.revalidatedForChat(replaceVideo)?.get("video"))
+        assertNull(replaceVideo.forChat(true)?.automatic?.get("video"))
+    }
 }

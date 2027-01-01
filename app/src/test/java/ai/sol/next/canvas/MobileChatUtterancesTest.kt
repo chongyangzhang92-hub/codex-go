@@ -25,6 +25,19 @@ class MobileChatUtterancesTest {
         assertTrue(chat.current(chat.generation))
     }
 
+    @Test fun rapidDuplicateFinalIsIgnoredOnlyInsideItsOwnTurn() {
+        val turns = MobileChatUtterances()
+        assertFalse(turns.hasDelivered)
+        assertTrue(turns.accept("继续", 1_000))
+        assertTrue(turns.hasDelivered)
+        assertFalse(turns.accept("继续", 1_020))
+        turns.finishTurn()
+        assertTrue(turns.accept("继续", 1_100))
+        assertFalse(turns.accept("继续", 1_130))
+        assertTrue(turns.accept("换下一条", 1_150))
+        assertTrue(turns.accept("换下一条", 2_350))
+    }
+
     @Test fun lateFinalIsConsumedBeforeNewSpeechWithoutAffectingPlayback() {
         val chat = MobileChatUtterances()
         chat.started()

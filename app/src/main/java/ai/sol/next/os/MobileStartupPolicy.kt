@@ -1,6 +1,7 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 package ai.sol.next.os
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,7 +48,15 @@ internal class MobileStartupPolicy {
                 // Do not unpack the desktop, launch CLI probes or scan installed apps
                 // on the sign-in screen. Signing out cancels a pending quiet interval.
                 // Explicit opens use their own readiness paths, independent of this job.
-                workspaceReady().distinctUntilChanged().transformLatest { ready ->
+                val access = try {
+                    workspaceReady()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The UI owns store recovery. Skip this warmup and retry on the next resume.
+                    return@launch
+                }
+                access.distinctUntilChanged().transformLatest { ready ->
                     if (ready) {
                         do {
                             val observed = interaction

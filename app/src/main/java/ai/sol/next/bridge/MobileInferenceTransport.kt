@@ -35,6 +35,15 @@ import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
 import okio.BufferedSink
 
+/** Opt-in timings only. No path, model, request body, headers or exception messages. */
+internal inline fun inferenceStage(label: () -> String) {
+    runCatching {
+        if (android.util.Log.isLoggable("SolVoiceFlow", android.util.Log.VERBOSE)) {
+            android.util.Log.v("SolVoiceFlow", label())
+        }
+    }
+}
+
 /**
  * Resilient mobile inference transport.
  *
@@ -58,6 +67,36 @@ internal class MobileInferenceTransport(
 
     private val http1FallbackUntilNs = ConcurrentHashMap<String, Long>()
     private val nonPersistentUntilNs = ConcurrentHashMap<String, Long>()
+    // A short-lived HTTP/1 socket may be closed while the user listens or
+    // thinks. A newer connection to the same origin cannot renew this one.
+    private val leases = java.util.WeakHashMap<Connection, Long>()
+    private class ExpiredLease : IOException()
+
+    private fun checkLease(connection: Connection?) {
+        if (connection?.protocol() != Protocol.HTTP_1_1) return
+        val until = synchronized(leases) { leases[connection] } ?: return
+        if (nanoTime() - until >= 0L) throw ExpiredLease()
+    }
+
+    private fun rememberLease(connection: Connection?, response: Response) {
+        if (connection == null || response.protocol != Protocol.HTTP_1_1) return
+        val advertised = response.headers.values("Keep-Alive").asSequence()
+            .flatMap { it.splitToSequence(',', ';') }
+            .filter { it.substringBefore('=').trim().equals("timeout", ignoreCase = true) }
+            .mapNotNull {
+                it.substringAfter('=', "").trim().removeSurrounding("\"").toLongOrNull()?.takeIf { n -> n >= 0 }
+            }.minOrNull()
+        // Plain loopback SSE relays also commonly omit the timeout entirely.
+        // Leave remote connections without an advertised deadline alone.
+        val url = response.request.url
+        val seconds = advertised ?: if (!url.isHttps &&
+            (url.host == "127.0.0.1" || url.host == "::1" || url.host == "localhost")) 5L else return
+        // Headers are a conservative lower bound for the last wire activity.
+        // Avoid depending on how late the caller reads or closes a streamed body.
+        val ttlMs = (seconds.coerceAtMost(300) * 1000 - 250).coerceAtLeast(0)
+        val until = nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs)
+        synchronized(leases) { leases[connection] = until }
+    }
 
     fun clearProtocolFallbacks() {
         http1FallbackUntilNs.clear()
@@ -117,8 +156,10 @@ internal class MobileInferenceTransport(
                     // Last interceptor, immediately BEFORE CallServerInterceptor.requestHeadersStart.
                     // Fence off even a follow-up inside the same Call.
                     checkCurrent(chain.call())
+                    val connection = chain.connection()
+                    checkLease(connection)
                     if (!committed.compareAndSet(false, true)) throw ProtocolException("Inference already sent")
-                    chain.proceed(chain.request())
+                    chain.proceed(chain.request()).also { rememberLease(connection, it) }
                 }
 
             // Slow reasoning may leave a quiet interval before the first valid SSE frame.
@@ -161,6 +202,7 @@ internal class MobileInferenceTransport(
                 checkCurrent(call)
                 val response = call.execute()
                 try {
+                    inferenceStage { "gateway_headers=${response.code} reused=${probe.reusedConnection} attempt=$attempt" }
                     checkCurrent(call)
                     if (response.protocol == Protocol.HTTP_1_0 &&
                         response.headers.values("Connection").none { it.equals("keep-alive", true) }) {
@@ -172,6 +214,22 @@ internal class MobileInferenceTransport(
                     throw failure
                 }
             } catch (failure: IOException) {
+                // A failed HTTP/1 network interceptor retires that exchange.
+                // Give the shared pool one chance to keep a replacement warm.
+                // If it offers another expired lease, isolate the next attempt.
+                if (failure is ExpiredLease && !committed.get() && !probe.requestHeadersStarted &&
+                    !probe.requestBodyStarted && !useFreshPool && attempt < MAX_TOTAL_ATTEMPTS) {
+                    checkCurrent(call)
+                    inferenceStage { "gateway_refresh=expired" }
+                    useFreshPool = attempt > 1
+                    continue
+                }
+                inferenceStage {
+                    "gateway_io=${failure.javaClass.simpleName} cause=${failure.cause?.javaClass?.simpleName} " +
+                        "reused=${probe.reusedConnection} headers=${probe.requestHeadersStarted} " +
+                        "body=${probe.requestBodyStarted} response=${probe.responseHeadersReceived} " +
+                        "canceled=${call.isCanceled()} attempt=$attempt"
+                }
                 if (call.isCanceled() || Thread.currentThread().isInterrupted || !current()) {
                     throw failure
                 }

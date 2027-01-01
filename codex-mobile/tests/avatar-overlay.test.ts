@@ -64,6 +64,39 @@ test("Mini has a measurable transparent layout before attach and waits for Elect
   expect(f.frames).toHaveLength(1);
 });
 
+test("Mini ignores repeated desktop shows without resetting its parked position or losing pointer changes", () => {
+  const f = fixture();
+  let reads = 0, width = 414;
+  Object.defineProperty(f.window, "innerWidth", {get() { reads++; return width; }});
+  const bounds = {x:0, y:0, width:677, height:900};
+  f.control({action:"show", bounds});
+  const frame = f.frames[0];
+  frame.style.clipPath = "inset(2px)";
+  frame.style.top = "132px";
+  const initial = reads;
+  for(let i=0; i<31; ++i) f.control({action:"show", bounds:{...bounds}, ignore:true, forward:false});
+  expect(reads).toBe(initial);
+  expect(frame.style).toMatchObject({top:"132px",pointerEvents:"none"});
+  f.control({action:"show", bounds, ignore:true, forward:true});
+  expect(frame.style.pointerEvents).toBe("auto");
+  expect(reads).toBe(initial);
+  width = 360;
+  f.handlers.get("resize")!();
+  expect(frame.style.width).toBe("344px");
+  f.control({action:"show",bounds:{...bounds,x:35,y:87,width:215,height:232}});
+  expect(frame.style).toMatchObject({width:"215px",height:"232px",left:"35px",top:"87px"});
+  f.control({action:"show",bounds:{x:40,y:100,width:215,height:232}});
+  expect(frame.style).toMatchObject({left:"40px",top:"100px"});
+  f.control({action:"hide"});
+  f.control({action:"show",bounds:{x:40,y:100,width:215,height:232}});
+  expect(frame.style.opacity).toBe("1");
+  expect(frame.inert).toBe(false);
+  f.control({action:"close"});
+  f.control({action:"show",bounds:{x:40,y:100,width:215,height:232}});
+  expect(f.frames).toHaveLength(1);
+  expect(f.frames[0]).not.toBe(frame);
+});
+
 test("Mini hides without stealing focus or accepting pointer updates, then reopens and closes", () => {
   const f = fixture();
   f.control({action:"show",bounds:{width:420,height:320}});

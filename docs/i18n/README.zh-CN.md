@@ -44,17 +44,17 @@
 
 <a name="release"></a>
 
-## 下载 · v0.3.9 · ARM64 Build 1130
+## 下载 · v0.4.0 · ARM64 Build 1131
 
 虚拟屏任务仅支持 Android 10–17。已有正式版可直接覆盖安装，保留原有数据。
 
-- 【新增】悬浮窗可为每个虚拟屏分别保留草稿，按回车即可补充指令。
-- 【优化】拖动和预览更流畅，虚拟屏操作响应更快，手动接管更及时。
-- 【修复】修复悬浮窗键盘偶尔不弹出、切屏误触及部分操作重复执行的问题。
+- 【新增】可在悬浮窗里直接语音对话。手动配置的图片和视频生成服务可分别切回内置模型，原配置会保留。
+- 【优化】语音回复等待更短，打字更流畅。滚动列表时，助手能更准确地勾选指定项目，跳过无关项。
+- 【修复】修复了使用部分中转服务时误判回复结束、部分内置模型无法使用，以及连接 GitHub 时输入不稳定的问题。
 
-[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130)
+[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131)
 
-- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1130-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1130/Sol-Next-v0.3.9-build.1130-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
+- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
 - [旧版通用安装包](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)支持 ARM64 与 x86_64，停留在 Build 1059，仅手动更新。
 - [iOS 与鸿蒙安装指南](../../README.zh-CN.md#platforms) · [全部下载方式](../../README.zh-CN.md#release)
 

@@ -12,6 +12,22 @@ import org.junit.Test
 import kotlin.math.abs
 
 class SolPipLayoutAndPhysicsTest {
+    @Test fun activeChatOrVoiceCanTakeOverWithoutInjectingAPreviewTouch() {
+        assertTrue(SolPipSizing.showHandoff(false, false, false, true, 1, 7))
+        assertTrue(SolPipSizing.showHandoff(true, false, false, true, null, null))
+        assertTrue(SolPipSizing.showHandoff(false, true, false, false, 1, null))
+    }
+
+    @Test fun aMirrorOrMissingChatDisplayCannotExposeANewInputControl() {
+        for (sharing in listOf(true, false)) for (interactive in listOf(true, false)) {
+            for (screen in listOf(null, 1)) for (display in listOf(null, -1, 0, 7)) {
+                val expected = !sharing && interactive && screen == 1 && display == 7
+                assertEquals(expected, SolPipSizing.showHandoff(false, false, sharing, interactive, screen, display))
+            }
+        }
+        assertEquals(false, SolPipSizing.showHandoff(true, true, true, true, 1, 7))
+    }
+
     @Test fun repeatedStationarySamplesDoNotInvalidateTheTouchOverlay() {
         val state = SolMultiTouchFeedbackState()
         val anchor = Offset(10f, 8f)

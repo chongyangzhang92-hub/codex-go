@@ -1500,9 +1500,7 @@ class SolCanvasActivity : ComponentActivity() {
             pendingMobileTouch = false
             mobileTouchRefresh?.cancelGesture()
         } else if (ai.sol.next.BuildConfig.SOL_CODEX_MOBILE) {
-            (application as? SolNextApp)?.let { app ->
-                ai.sol.next.canvas.orbit.SolImeFocusHelper.recoverPendingWebImeOnWindowFocus(app)
-            }
+            ai.sol.next.canvas.orbit.SolImeFocusHelper.recoverPendingWebImeOnWindowFocus(window.decorView)
         }
     }
 

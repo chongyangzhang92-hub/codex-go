@@ -280,11 +280,11 @@ private fun Modifier.workspaceImeInsets(): Modifier =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DismissUnfocusedVoiceIme(view: WebView?, speech: CodexConversationVoice) {
-    if (view == null || !speech.active || speech.phase == CodexConversationVoice.Phase.DESKTOP) return
+    if (view == null || !speech.active || speech.keyboardEditing || speech.phase == CodexConversationVoice.Phase.DESKTOP) return
     val keyboard = LocalSoftwareKeyboardController.current
     val showing = WindowInsets.isImeVisible
     LaunchedEffect(view, showing) {
-        if (showing && speech.active && view.isAttachedToWindow && !view.hasFocus()) {
+        if (showing && speech.active && !speech.keyboardEditing && view.isAttachedToWindow && !view.hasFocus()) {
             SolImeFocusHelper.cancelPendingIme(view)
             keyboard?.hide()
         }
@@ -881,10 +881,13 @@ internal fun CodexMobileRoot(
             }
         }
     }
-    fun closeComposerForSpeech() {
+    fun closeComposerForSpeech(desktop: Boolean) {
         web?.let { SolImeFocusHelper.cancelPendingIme(it) }
         keyboard?.hide()
-        web?.clearFocus()
+        // Keep the chat WebView focused. Otherwise Chromium can refocus the
+        // new thread's editor without firing DOM focus, bringing back the IME
+        // before the mobile bridge can suppress that automatic focus.
+        if (desktop) web?.clearFocus()
     }
     fun acceptsComposerInput() = visible && !speech.active &&
         voicePermission.isEmpty() && voiceReady.isEmpty() && retryVoicePath.isEmpty() && !micDenied
@@ -894,7 +897,7 @@ internal fun CodexMobileRoot(
         voicePermission = ""
     }
     fun requestConversationMic(desktop: Boolean) {
-        closeComposerForSpeech()
+        closeComposerForSpeech(desktop)
         desktopVoiceRequest = desktop
         if (SolPermissionBootstrap.hasMicrophonePermission(app)) {
             voiceReady = chatPath
@@ -908,7 +911,7 @@ internal fun CodexMobileRoot(
         if (!allowSpeech || retryVoicePath != chatPath) retryVoicePath = ""
         if (voiceReady.isNotEmpty() && lifecycle.value == Lifecycle.State.RESUMED) {
             if (allowSpeech && chatPath == voiceReady) {
-                closeComposerForSpeech()
+                closeComposerForSpeech(desktopVoiceRequest)
                 if (desktopVoiceRequest) speech.startDesktop(chatPath) else speech.start(chatPath)
             } else Toast.makeText(app, voiceUnavailable, Toast.LENGTH_SHORT).show()
             desktopVoiceRequest = false
@@ -924,17 +927,9 @@ internal fun CodexMobileRoot(
             .onFailure { Toast.makeText(context, browserMissing, Toast.LENGTH_SHORT).show() }
     }
     var explainOverlay by remember { mutableStateOf(false) }
-    val overlayHint = solTr(
-        "系统设置或授权页可能暂时隐藏悬浮窗。若未显示，请在虚拟屏中退出该页面。",
-        "Android may hide overlays while Settings or a permission page is open. Leave that page on the virtual screen to restore the overlay.",
-    )
     val openFloating = rememberFloatingWindowRequest(app) {
         if (visible && request == null && scheduleConsent == null && dock.ownsSession()) {
-            dock.show()
-            if (app.vscreenPool.snapshot.value.slots.any { it.displayId > 0 &&
-                    (it.isSecureProtected || it.appPkg == "com.android.settings" || it.appPkg.endsWith(".permissioncontroller")) }) {
-                Toast.makeText(app, overlayHint, Toast.LENGTH_LONG).show()
-            }
+            dock.showFromApp()
         }
     }
     LaunchedEffect(alertRequest, native, permissions, community, request, lifecycle.value, account) {
@@ -1006,6 +1001,7 @@ internal fun CodexMobileRoot(
     val documentTabs = tabs
     DisposableEffect(documentTabs) { onDispose { documentTabs.dispose() } }
     fun replaceDocument() {
+        web?.let { SolImeFocusHelper.cancelPendingIme(it) }
         if (owner != null) app.computerUseShare.stop(owner)
         desktopLayout = false
         resetWebLocaleDocumentState()
@@ -1049,6 +1045,7 @@ internal fun CodexMobileRoot(
         }
     }
     fun blur() {
+        web?.let { SolImeFocusHelper.cancelPendingIme(it) }
         keyboard?.hide()
         web?.clearFocus()
     }
@@ -1217,7 +1214,7 @@ internal fun CodexMobileRoot(
             "official-voice-ended", "official-voice-mic" -> speech.desktopEvent(event)
             "chat-voice-end" -> if (speech.conversationId.isNotEmpty() &&
                 speech.conversationId == event.optString("id")) speech.stop()
-            "chat-voice-result", "chat-voice-bound", "chat-voice-steered" -> speech.receive(event, chatPath)
+            "chat-voice-progress", "chat-voice-result", "chat-voice-bound", "chat-voice-steered" -> speech.receive(event, chatPath)
             "replyAnimation" -> if (owner != null && account === app.auth.account.value && event.opt("enabled") is Boolean) {
                 val choice = event.optBoolean("enabled")
                 replyAnimation = choice
@@ -1750,8 +1747,8 @@ internal fun CodexMobileRoot(
                         CodexLaunchMark(visible)
                         // A slow restore still needs diagnostic progress. Avoid flashing text
                         // for ordinary warm starts and do not delay the first usable frame.
-                        var explain by remember(epoch) { mutableStateOf(false) }
-                        LaunchedEffect(epoch) { delay(4500); explain = true }
+                        var explain by remember(owner) { mutableStateOf(false) }
+                        LaunchedEffect(owner) { delay(4500); explain = true }
                         if (explain) {
                             Spacer(Modifier.height(16.dp))
                             val runtime by app.runtimeInstall.status.collectAsState()
@@ -1799,7 +1796,13 @@ internal fun CodexMobileRoot(
             DismissUnfocusedVoiceIme(web, speech)
             ConversationVoiceBar(speech, webDark)
         }
-        if (voiceActive && visible && interactive && failure == null) {
+        if (owner != null && visible && interactive && failure == null && !applyRoute && !tasks &&
+            (!voiceActive || DockSkydiveVoice.reserved()) && request == null && scheduleConsent == null && lifecycle.value == Lifecycle.State.RESUMED) {
+            DockInAppControls(dock, webDark)
+        }
+        // A dock-owned conversation already has its own mute and stop surface.
+        // A second panel underneath it can intercept the first tap on "End".
+        if (voiceActive && visible && interactive && failure == null && !DockSkydiveVoice.reserved()) {
             SkydiveLiveStatusOverlay(
                 app = app,
                 officialActive = officialSkydiveActive,
@@ -1923,8 +1926,17 @@ internal fun CodexMobileRoot(
 // waiting for its first editor, so check visibility before removing the cover.
 private val editorReadyScript = """
     (() => {
-      const r=document.querySelector('[contenteditable=true][role=textbox],main [role=dialog],main textarea')?.getBoundingClientRect();
-      if(!r || r.width<1 || r.height<1 || r.bottom<=0 || r.top>=innerHeight) return 0;
+      let ready=false;
+      for (const el of document.querySelectorAll('[contenteditable=true][role=textbox],main [role=dialog],main textarea')) {
+        const r=el.getBoundingClientRect();
+        if (r.width<1 || r.height<1 || r.bottom<=0 || r.top>=innerHeight || r.right<=0 || r.left>=innerWidth ||
+            el.closest('[hidden],[inert],[aria-hidden=true]')) continue;
+        const style=getComputedStyle(el);
+        if (style.visibility!=='visible' || style.display==='none' || style.opacity==='0') continue;
+        ready=true;
+        break;
+      }
+      if (!ready) return 0;
       const theme = document.documentElement.dataset.theme;
       if (theme === "light" || theme === "dark") return theme === "dark" ? 2 : 1;
       return sessionStorage.getItem("solnext.systemTheme") === "dark" ? 2 : 1;
@@ -1942,80 +1954,18 @@ private fun androidx.compose.foundation.layout.BoxScope.SkydiveLiveStatusOverlay
     onRevealScreen: () -> Unit,
     onSyncToChat: () -> Unit = {},
 ) {
-    val stateFlow = remember(officialActive) {
-        (if (officialActive) ai.sol.next.skydive.SolOfficialSkydiveService.state
-            .map { SkydiveStatus(it.statusText, it.muted) }
-        else ai.sol.next.skydive.SolUniversalSkydiveService.state
-            .map { SkydiveStatus(it.statusText, it.muted) }).distinctUntilChanged()
-    }
-    val initialStatus = if (officialActive) {
-        val state = ai.sol.next.skydive.SolOfficialSkydiveService.state.value
-        SkydiveStatus(state.statusText, state.muted)
-    } else {
-        val state = ai.sol.next.skydive.SolUniversalSkydiveService.state.value
-        SkydiveStatus(state.statusText, state.muted)
-    }
-    val status by stateFlow.collectAsState(initial = initialStatus)
-    Surface(
-        onClick = onRevealScreen,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-        color = if (dark) Color(0xEA1E222B) else Color(0xF2FFFFFF),
-        shadowElevation = 6.dp,
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = 56.dp, start = 16.dp, end = 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    Box(Modifier.align(Alignment.TopCenter)) {
+        LiveScreenVoiceControls(app, officialActive, dark) {
             SkydiveLiveWaveformLeaf(officialActive, blue)
-            Text(
-                text = status.text.ifBlank { solTr("虚拟屏实时语音运行中…", "Virtual-screen live voice active…") },
-                color = foreground,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            TextButton(
-                onClick = onSyncToChat,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    solTr("转对话", "To chat"),
-                    color = blue,
-                    fontSize = 12.5.sp,
-                )
+            TextButton(onClick = onRevealScreen, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(solTr("显示画面", "Show screen"), color = foreground, fontSize = 13.sp)
             }
-            TextButton(
-                onClick = {
-                    if (officialActive) ai.sol.next.skydive.SolOfficialSkydiveService.setMuted(!status.muted)
-                    else ai.sol.next.skydive.SolUniversalSkydiveService.setMuted(!status.muted)
-                },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    if (status.muted) solTr("开麦", "Unmute") else solTr("静音", "Mute"),
-                    color = if (status.muted) blue else foreground.copy(alpha = 0.78f),
-                    fontSize = 12.5.sp,
-                )
-            }
-            TextButton(
-                onClick = {
-                    ai.sol.next.skydive.SolOfficialSkydiveService.stop(app)
-                    ai.sol.next.skydive.SolUniversalSkydiveService.stop(app)
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            ) {
-                Text(solTr("结束", "Stop"), color = red, fontSize = 12.5.sp)
+            TextButton(onClick = onSyncToChat, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(solTr("转对话", "To chat"), color = blue, fontSize = 13.sp)
             }
         }
     }
 }
-
-internal data class SkydiveStatus(val text: String, val muted: Boolean)
 
 internal fun skydiveActiveProjection(state: ai.sol.next.skydive.SolOfficialSkydiveState) = state.active
 internal fun skydiveActiveProjection(state: ai.sol.next.skydive.SolUniversalSkydiveState) = state.active
@@ -2355,6 +2305,7 @@ internal fun PhoneBrowser(
             }
         },
         refresh={ view ->
+            if (!visible || covered) SolImeFocusHelper.cancelPendingIme(view)
             val visibility = if (covered) View.INVISIBLE else View.VISIBLE
             if (view.visibility != visibility) {
                 view.visibility = visibility

@@ -216,7 +216,7 @@ internal class NativeScreenResponse private constructor(
 
     private fun prepare(frame: Buffer, terminal: Terminal?, out: OutputStream): Boolean {
         val mapped = try { replacement(frame) } catch (_: ToolChoiceViolation) {
-            (terminal ?: Terminal(out)).fail(invalidTool = true)
+            (terminal ?: Terminal(out)).fail(NativeStreamFailure.TOOL)
             return false
         }
         if (mapped != null) {
@@ -269,26 +269,115 @@ internal class NativeScreenResponse private constructor(
             return true
         }
 
-        enum class State { MORE, END, INVALID }
+        enum class State { MORE, END, INVALID, REPLAY }
+
+        // Only output_item.done dispatches a complete tool. An added event and
+        // the final response.output snapshot may legitimately repeat its id.
+        private val delivered = mutableMapOf<String, okio.ByteString>()
+        private fun observeTool(item: JsonObject): State {
+            val id = item.string("call_id")?.takeIf { it.isNotBlank() && it.length <= 1024 }
+                ?: return reject(NativeStreamFailure.TOOL)
+            val fingerprint = item.toString().encodeUtf8().sha256()
+            val prior = delivered[id]
+            if (prior != null) return if (prior == fingerprint) State.REPLAY else reject(NativeStreamFailure.TOOL)
+            if (delivered.size >= 1024) return reject(NativeStreamFailure.OVERSIZE)
+            delivered[id] = fingerprint
+            return State.MORE
+        }
 
         var completed = false
             private set
 
+        private var issue = NativeStreamFailure.MISSING
+        private fun reject(reason: NativeStreamFailure): State {
+            issue = reason
+            return State.INVALID
+        }
+
         fun inspect(frame: Buffer): State {
             // Deltas (by far the common case) stay on the byte path.
-            if (markers.none { frame.indexOf(it) >= 0 }) return State.MORE
+            if (markers.none { frame.indexOf(it) >= 0 } &&
+                (frame.indexOf(outputTextDelta) < 0 || frame.indexOf(typedTextDelta) >= 0)) return State.MORE
+            issue = NativeStreamFailure.INVALID
             val raw = try {
                 frame.clone().readByteArray().decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
             } catch (_: java.nio.charset.CharacterCodingException) {
                 return State.INVALID
             }
+            // A bare or empty event resets the SSE name to message. Discarding
+            // that reset before comparing names could synthesize a stale success.
+            val labels = raw.lineSequence().filter { it == "event" || it.startsWith("event:") }
+                .map { it.substringAfter(':', "").trim().ifEmpty { "message" } }
+                .distinct().take(2).toList()
+            val label = labels.singleOrNull()?.takeUnless { it == "message" }
+            val errorLabel = label == "error" || label == "response.error"
             val data = raw.lineSequence().filter { it.startsWith("data:") }
                 .joinToString("\n") { it.substring(5).removePrefix(" ") }
-            if (data.trim() == "[DONE]") return State.INVALID
-            val event = try { Json.parseToJsonElement(data) as? JsonObject }
-                catch (_: IllegalArgumentException) { null } ?: return State.MORE
-            val type = event.string("type")
+            if (errorLabel && (data.isBlank() || data.trim() == "[DONE]")) return reject(NativeStreamFailure.SERVICE)
+            if (data.trim() == "[DONE]") return reject(NativeStreamFailure.MISSING)
+            if (data.isBlank()) return if (labels.any { it in terminalTypes }) State.INVALID else State.MORE
+            // A duplicate JSON key can change the status, identity or type seen by
+            // another parser. Bound the depth before parsing even escaped spellings.
+            val event = try {
+                ChatCompletionValidation.requireUniqueObject(data, MAX_NATIVE_EVENT.toInt())
+            } catch (_: IllegalArgumentException) {
+                return if (errorLabel) reject(NativeStreamFailure.SERVICE) else State.INVALID
+            }
+            val explicit = event.string("type")
+            if (errorLabel) return reject(NativeStreamFailure.provider(event))
+            if (labels.size > 1 || label != null && "type" in event && label != explicit) {
+                val item = event["item"] as? JsonObject
+                if (item?.string("type") in toolKinds)
+                    return reject(NativeStreamFailure.TOOL)
+                return State.INVALID
+            }
+            val type = explicit ?: label.takeIf { "type" !in event }
+            if (type == "response.cancelled" || type == "response.canceled")
+                return reject(NativeStreamFailure.CANCELLED)
+            if (type == "error" || type == "response.error" ||
+                type != "response.failed" && type != "response.incomplete" && (event["error"] ?: JsonNull) != JsonNull)
+                return reject(NativeStreamFailure.provider(event))
+            // Some relays omit response.created. In that case the first explicit
+            // response_id still binds later deltas, tools and the final receipt.
+            if ((event["response_id"] ?: JsonNull) != JsonNull) {
+                val supplied = event.string("response_id")?.takeIf { it.isNotBlank() && it.length <= 512 }
+                    ?: return State.INVALID
+                if (responseId != null && supplied != responseId) return State.INVALID
+                responseId = supplied
+            }
+            // The CLI dispatches by the JSON type. Never turn an untyped item
+            // into an executable call just because its SSE label looks plausible.
+            if (type in outputItems) {
+                val item = event["item"] as? JsonObject ?: return State.INVALID
+                if (item.string("type").isNullOrBlank()) return State.INVALID
+                if (explicit == null) {
+                    if (!isAssistantMessage(event, item)) return State.INVALID
+                    writeTypedFrame(frame, checkNotNull(type), event)
+                }
+                if (type == "response.output_item.done" && item.string("type") in toolKinds)
+                    return observeTool(item)
+            }
+            if (type == "response.output_text.delta" && explicit == null) {
+                if (event.string("delta") == null || event.keys.any { it !in textDeltaFields } ||
+                    stringFields.any { (event[it] ?: JsonNull) != JsonNull && event.string(it) == null } ||
+                    deltaIndexes.any { key ->
+                        val n = event[key] ?: return@any false
+                        n !is JsonPrimitive || n.isString || (n.content.toLongOrNull() ?: -1L) < 0
+                    })
+                    return State.INVALID
+                writeTypedFrame(frame, type, event)
+            }
             if (type !in terminalTypes && type != "response.created") return State.MORE
+            // Codex dispatches on the JSON type, not the event: line. Some relays
+            // send the type ONLY on that line. Accept a missing type only with
+            // independent status evidence, and forward the repaired JSON itself.
+            val response = event["response"] as? JsonObject
+                ?: return if (type == "response.failed") reject(NativeStreamFailure.provider(event)) else State.INVALID
+            if (explicit == null) {
+                val status = response.string("status")
+                if (type == "response.created" && status !in setOf("in_progress", "queued") ||
+                    type != "response.created" && status != type?.removePrefix("response.")) return State.INVALID
+            }
             // The CLI ignores the entire event on a top-level type mismatch.
             // Never close on a terminal its ResponsesStreamEvent cannot decode.
             if (stringFields.any { key ->
@@ -297,16 +386,17 @@ internal class NativeScreenResponse private constructor(
                     val field = event[key] ?: return@any false
                     field != JsonNull && (field !is JsonPrimitive || field.isString || field.content.toLongOrNull() == null)
                 }) return State.INVALID
-            if (raw.lineSequence().filter { it.startsWith("event:") }
-                    .map { it.substring(6).trim() }.any { it.isNotEmpty() && it != "message" && it != type })
-                return State.INVALID
-            if (type == "error" || type == "response.cancelled") return State.INVALID
-            val response = event["response"] as? JsonObject ?: return State.INVALID
             val id = response.string("id")?.takeIf { it.isNotBlank() && it.length <= 512 }
             if ((event["response_id"] ?: JsonNull) != JsonNull && event.string("response_id") != id)
                 return State.INVALID
             if (responseId != null && id != null && id != responseId) return State.INVALID
+            fun repairLabel() {
+                if (explicit != null) return
+                writeTypedFrame(frame, checkNotNull(type), event)
+            }
             if (type == "response.created") {
+                if (explicit == null && id == null) return State.INVALID
+                repairLabel()
                 if (id != null) responseId = id
                 return State.MORE
             }
@@ -316,25 +406,57 @@ internal class NativeScreenResponse private constructor(
                     (event["error"] ?: JsonNull) != JsonNull || (response["error"] ?: JsonNull) != JsonNull ||
                     (event["incomplete_details"] ?: JsonNull) != JsonNull ||
                     (response["incomplete_details"] ?: JsonNull) != JsonNull)) return State.INVALID
+            if (type == "response.completed" && response["output"] is JsonArray) {
+                val seen = mutableSetOf<String>()
+                for (part in response["output"] as JsonArray) {
+                    val item = part as? JsonObject ?: continue
+                    if (item.string("type") !in toolKinds) continue
+                    val call = item.string("call_id")
+                    if (call.isNullOrBlank() || !seen.add(call)) return reject(NativeStreamFailure.TOOL)
+                }
+            }
+            repairLabel()
             completed = type == "response.completed"
             return State.END
         }
 
-        fun fail(timeout: Boolean = false, invalidTool: Boolean = false) {
-            if (stopIfCancelled()) return
-            val (code, message) = when {
-                invalidTool -> "invalid_tool_choice" to "已拦截本轮不允许的工具调用。"
-                timeout -> "upstream_timeout" to "等待模型回复超时。"
-                else -> "upstream_disconnected" to "模型未返回有效的结束标记。"
+        // A relay may put the envelope type solely on the event: line. A
+        // positively identified assistant message is safe to restore there.
+        private fun isAssistantMessage(event: JsonObject, item: JsonObject): Boolean {
+            if (item.string("type") != "message" || item.string("role") != "assistant" ||
+                item.string("id").isNullOrBlank() || event.keys.any { it !in messageEnvelopeFields } ||
+                "status" in item && item.string("status") !in messageStatuses) return false
+            if (deltaIndexes.any { key ->
+                    val n = event[key] ?: return@any false
+                    n !is JsonPrimitive || n.isString || (n.content.toLongOrNull() ?: -1L) < 0
+                }) return false
+            val content = item["content"] as? JsonArray ?: return false
+            return content.all { part ->
+                val value = part as? JsonObject ?: return@all false
+                when (value.string("type")) {
+                    "output_text" -> value.string("text") != null
+                    "refusal" -> value.string("refusal") != null
+                    else -> false
+                }
             }
+        }
+
+        private fun writeTypedFrame(frame: Buffer, type: String, event: JsonObject) {
+            val normalized = JsonObject(event + ("type" to JsonPrimitive(type)))
+            frame.clear()
+            frame.writeUtf8("event: $type\ndata: $normalized\n\n")
+        }
+
+        fun fail(reason: NativeStreamFailure = issue) {
+            if (stopIfCancelled()) return
             val failure = buildJsonObject {
                 put("type", "response.failed")
                 put("response", buildJsonObject {
-                    responseId?.let { put("id", it) }
+                    responseId?.takeIf(safeId::matches)?.let { put("id", it) }
                     put("status", "failed")
                     put("error", buildJsonObject {
-                        put("code", code)
-                        put("message", message + "请核对任务进度，未自动重发。")
+                        put("code", reason.code)
+                        put("message", reason.reason)
                     })
                 })
             }
@@ -346,8 +468,17 @@ internal class NativeScreenResponse private constructor(
             private val stringFields = listOf("item_id", "call_id", "delta", "text", "response_id")
             private val indexFields = listOf("summary_index", "content_index")
             private val terminalTypes = setOf("response.completed", "response.failed", "response.incomplete",
-                "response.cancelled", "error")
-            private val markers = (terminalTypes + listOf("response.created", "[DONE]", "\\u")).map { it.encodeUtf8() }
+                "response.cancelled", "response.canceled", "response.error", "error")
+            private val toolKinds = setOf("function_call", "custom_tool_call")
+            private val outputItems = setOf("response.output_item.added", "response.output_item.done")
+            private val outputTextDelta = "response.output_text.delta".encodeUtf8()
+            private val typedTextDelta = "\"type\":\"response.output_text.delta\"".encodeUtf8()
+            private val deltaIndexes = listOf("content_index", "output_index", "sequence_number")
+            private val textDeltaFields = setOf("delta", "content_index", "output_index", "item_id",
+                "response_id", "sequence_number", "logprobs", "obfuscation")
+            private val messageEnvelopeFields = setOf("output_index", "sequence_number", "response_id", "item", "obfuscation")
+            private val messageStatuses = setOf("in_progress", "completed", "incomplete")
+            private val markers = (terminalTypes + outputItems + listOf("response.created", "\"response_id\"", "[DONE]", "\\u")).map { it.encodeUtf8() }
         }
     }
 
@@ -370,7 +501,7 @@ internal class NativeScreenResponse private constructor(
             // Catch only upstream reads. A failed downstream write must leave immediately.
             val countRead = try { source.read(chunk, 8192L) } catch (e: IOException) {
                 if (terminal == null) throw e
-                terminal.fail(e is java.net.SocketTimeoutException)
+                terminal.fail(if (e is java.net.SocketTimeoutException) NativeStreamFailure.TIMEOUT else NativeStreamFailure.DISCONNECTED)
                 return
             }
             if (terminal?.stopIfCancelled() == true) return
@@ -400,12 +531,16 @@ internal class NativeScreenResponse private constructor(
                 // Do not expose the prefix of a pending tool frame: appending an
                 // error after a partial frame could itself dispatch that tool.
                 if ((terminal != null || allowed != null) && frame.size > MAX_NATIVE_EVENT)
-                    return (terminal ?: Terminal(out)).fail()
+                    return (terminal ?: Terminal(out)).fail(NativeStreamFailure.OVERSIZE)
                 if (frame.size > MAX_EVENT && terminal == null && allowed == null) bypass = true
                 if (!end && !bypass) continue
                 val state = terminal?.inspect(frame)
                 if (terminal?.stopIfCancelled() == true) return
                 if (state == Terminal.State.INVALID) return terminal.fail()
+                if (state == Terminal.State.REPLAY) {
+                    frame.clear()
+                    continue
+                }
                 if ((allowed != null || !bypass && frame.size <= MAX_EVENT && aliases.isNotEmpty()) &&
                     !prepare(frame, terminal, out)) return
                 val last = state == Terminal.State.END
@@ -430,7 +565,11 @@ internal class NativeScreenResponse private constructor(
         }
         // Only clean EOF can repair a missing blank line, and only for an
         // actual terminal event. Never infer completion from text, tools or [DONE].
-        if (terminal != null && terminal.inspect(frame) != Terminal.State.END) return terminal.fail()
+        if (terminal != null) when (terminal.inspect(frame)) {
+            Terminal.State.END -> Unit
+            Terminal.State.MORE, Terminal.State.REPLAY -> return terminal.fail(NativeStreamFailure.MISSING)
+            Terminal.State.INVALID -> return terminal.fail()
+        }
         if (frame.size > 0) {
             if ((allowed != null || terminal != null && aliases.isNotEmpty() && frame.size <= MAX_EVENT) &&
                 !prepare(frame, terminal, out)) return

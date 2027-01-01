@@ -723,9 +723,7 @@ internal fun VirtualPhoneOverlayContent(
                     },
                     onBack = {
                         if (slot != null) {
-                            val ok = currentSlot() != null && (slot.humanTakeover || !slot.taskActive ||
-                                pool.setHumanTakeover(slot.id, true, slot).first)
-                            if (!ok || !pool.controlSlot(slot.id, "back")) emitToast("虚拟屏已变化，请确认后再操作")
+                            if (!pool.controlSlot(slot.id, "back", slot)) emitToast("虚拟屏已变化，请确认后再操作")
                         } else if (isTouchInteractive) {
                             autoTakeoverOnHumanTouch()
                             app.session.backVirtualPhone()
@@ -758,7 +756,7 @@ internal fun VirtualPhoneOverlayContent(
                     },
                     onBringToFront = {
                         if (slot != null) {
-                            if (currentSlot() != null && pool.controlSlot(slot.id, "to_main")) expand(false)
+                            if (pool.controlSlot(slot.id, "to_main", slot)) expand(false)
                             else emitToast("当前虚拟屏无法移至主屏")
                         } else if (!canMoveToMain) {
                             emitToast("当前虚拟屏暂无可移至主屏的独立应用")
@@ -1792,8 +1790,11 @@ private fun FloatingVirtualPhonePip(
 
                 // Controls stay outside the live surface, including during human takeover.
                 if (expanded) {
-                    val handoff = isTaskRunning || isHumanTakeover
-                    val controls = SolPipSizing.controls(w.value, handoff, density.fontScale)
+                    val handoff = SolPipSizing.showHandoff(
+                        isTaskRunning, isHumanTakeover, sharing, isTouchInteractive && frameLabel == null,
+                        slotNumber, pointerDisplayId,
+                    )
+                    val controls = SolPipSizing.controls(w.value, handoff || sharing, density.fontScale)
                     var menu by remember(previewSource, slotNumber, handoff) { mutableStateOf(false) }
                     val muteLabel = when {
                         virtualAudioMuted -> "解除静音"
@@ -1887,7 +1888,7 @@ private fun FloatingVirtualPhonePip(
                                         onClick = { menu = false; run() },
                                     )
                                 }
-                                if (handoff && onNextScreen != null) item("切换虚拟屏", "sol-pip-switch", onNextScreen)
+                                if ((handoff || sharing) && onNextScreen != null) item("切换虚拟屏", "sol-pip-switch", onNextScreen)
                                 if (onShare != null) item(
                                     if (sharing) solTr("停止向聊天共享", "Stop sharing with chat")
                                     else solTr("共享至当前聊天", "Share with current chat"),

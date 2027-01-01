@@ -5,7 +5,6 @@
 
 package ai.sol.next.skydive
 
-import ai.sol.next.R
 import ai.sol.next.os.SolOsAccessibilityService
 import ai.sol.next.os.SolScreenInkOverlay
 import ai.sol.next.os.SolSkydiveBubble
@@ -18,6 +17,9 @@ import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.RectShape
+import android.graphics.drawable.shapes.Shape
 import android.os.Build
 import android.os.PowerManager
 import android.text.TextUtils
@@ -35,7 +37,6 @@ import android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALW
 import android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.TextView
 import org.json.JSONObject
 import kotlin.math.PI
@@ -121,7 +122,7 @@ internal class SolSkydiveAnnouncement(
 ) : FrameLayout(context) {
     private val d = resources.displayMetrics.density
     private val words = TextView(context).apply {
-        setTextColor(Color.WHITE)
+        setTextColor(SolSkydiveBubble.TEXT_COLOR)
         textSize = SolSkydiveBubble.TEXT_SIZE
         typeface = SolSkydiveBubble.typeface
         maxLines = if (besideCursor) 3 else 4
@@ -187,15 +188,13 @@ internal class SolSkydiveAnnouncement(
     }
 }
 
-/**
- * Animated gliding pointer + edge-flipping + Overshoot press bounce + pulse ring + beside-cursor
- * connecting/greeting bubble (aligned 1-to-1 with Joyride's SkydivePointer).
- */
+/** All transformations pivot around the physical coordinate supplied by the action. */
 internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
     private val d = resources.displayMetrics.density
     private val glide = PathInterpolator(0.2f, 0f, 0.15f, 1f)
     private val pressOvershoot = android.view.animation.OvershootInterpolator(2f)
-    private val ink = 0xff161522.toInt()
+    private val unit = d * SkydiveInkGeometry.CURSOR_UNIT
+    private val hotspot = 4f * d
     private var destination: PointF? = null
     private var available = false
     private var greeting: SolSkydiveAnnouncement? = null
@@ -205,11 +204,11 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
     private var greetingText = "你好，直接说想让我做什么"
     private val idle = SolCursorIdle()
 
-    private val cursor = ImageView(context).apply {
-        setImageResource(R.drawable.ic_sol_skydive_cursor)
-        setLayerType(LAYER_TYPE_SOFTWARE, Paint().apply {
-            setShadowLayer(2.5f * d, 0f, 1f * d, 0xbd10142c.toInt())
-        })
+    private val cursor = object : View(context) {
+        private val painter = SkydivePointerPainter()
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            painter.draw(canvas, hotspot, hotspot, unit)
+        }
     }
     private val rocking = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = SolCursorIdle.PERIOD_MS
@@ -219,12 +218,12 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
     private val pulse = object : View(context) {
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         override fun onDraw(canvas: android.graphics.Canvas) {
-            pen.color = ink
-            pen.strokeWidth = 5 * d
-            canvas.drawCircle(width / 2f, height / 2f, 27 * d, pen)
+            pen.color = 0x770b0d12
+            pen.strokeWidth = 2 * d
+            canvas.drawCircle(width / 2f, height / 2f, 10 * d, pen)
             pen.color = Color.WHITE
-            pen.strokeWidth = 3 * d
-            canvas.drawCircle(width / 2f, height / 2f, 27 * d, pen)
+            pen.strokeWidth = d
+            canvas.drawCircle(width / 2f, height / 2f, 10 * d, pen)
         }
     }.apply { alpha = 0f }
 
@@ -232,10 +231,10 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         clipChildren = false
         layoutDirection = LAYOUT_DIRECTION_LTR
-        addView(pulse, (62 * d).toInt(), (62 * d).toInt())
-        addView(cursor, (44 * d).toInt(), (44 * d).toInt())
-        cursor.pivotX = 4 * d
-        cursor.pivotY = 4 * d
+        addView(pulse, (24 * d).roundToInt(), (24 * d).roundToInt())
+        addView(cursor, (27 * d).roundToInt(), (27 * d).roundToInt())
+        cursor.pivotX = hotspot
+        cursor.pivotY = hotspot
         cursor.alpha = 0f
         targetChanged(false)
     }
@@ -287,6 +286,7 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
 
     fun targetChanged(isAvailable: Boolean) {
         available = isAvailable
+        if (!isAvailable) destination = null
         pulse.animate().cancel()
         pulse.alpha = 0f
         if (isAvailable || connecting) {
@@ -310,6 +310,8 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
         if (oldw > 0 && oldh > 0) {
             cursor.animate().cancel()
             cursor.alpha = 0f
+            pulse.animate().cancel()
+            pulse.alpha = 0f
             destination = null
             if (connecting) greetingPending = true else dismissGreeting()
         }
@@ -320,7 +322,8 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
         super.onLayout(changed, l, t, r, b)
         val bubble = greeting ?: return
         if (bubble.visibility == VISIBLE) {
-            val top = (cursor.y + 17 * d - bubble.height / 2f).roundToInt()
+            val top = (cursor.y + 13 * d - bubble.height / 2f).roundToInt()
+                .coerceIn(0, (height - bubble.height).coerceAtLeast(0))
             bubble.offsetTopAndBottom(top - bubble.top)
         }
     }
@@ -330,7 +333,7 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
         if (cursor.alpha == 0f) {
             val last = destination
             val startX = width * 0.38f - cursor.measuredWidth / 2f + cursor.pivotX
-            val startY = height / 3f - 17 * d + cursor.pivotY
+            val startY = height / 3f - 13 * d + cursor.pivotY
             move(last?.x ?: startX, last?.y ?: startY, press = false, travelMs = 0L)
         }
         val bubble = greeting ?: return
@@ -342,12 +345,17 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
             return
         }
         val params = bubble.layoutParams as LayoutParams
-        params.leftMargin = (cursor.x + cursor.width + 8 * d).roundToInt()
+        params.leftMargin = (cursor.x + cursor.measuredWidth + 4 * d).roundToInt()
+            .coerceIn(0, (width - (128 * d).roundToInt()).coerceAtLeast(0))
+        bubble.layoutParams = params
         val text = if (connecting) connectingText else greetingText
         greetingPending = !bubble.show(text, persistent = connecting)
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100L) {
+        if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f ||
+            (width > 0 && x >= width) || (height > 0 && y >= height)
+        ) return
         if (!available) targetChanged(true)
         dismissGreeting()
         move(x, y, press, travelMs)
@@ -362,13 +370,14 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
         }
         val left = x - cursor.pivotX
         val top = y - cursor.pivotY
-        val sx = if (x + 41 * d > width) -1f else 1f
-        val sy = if (y + 41 * d > height) -1f else 1f
-        if (moved || cursor.alpha == 0f) {
+        val sx = SkydiveInkGeometry.direction(x, 0f, width.toFloat(), unit)
+        val sy = SkydiveInkGeometry.direction(y, 0f, height.toFloat(), unit)
+        if (moved || press || cursor.alpha == 0f) {
             cursor.animate().cancel()
             cursor.scaleX = sx
             cursor.scaleY = sy
-            if (cursor.alpha == 0f || travelMs <= 0L) {
+            // A press can arrive before a glide to the same coordinate finishes.
+            if (press || cursor.alpha == 0f || travelMs <= 0L || !ValueAnimator.areAnimatorsEnabled()) {
                 cursor.translationX = left
                 cursor.translationY = top
                 cursor.alpha = 1f
@@ -381,14 +390,14 @@ internal class SolSkydivePointer(context: Context) : FrameLayout(context) {
                     .start()
             }
         }
-        if (!press) return
+        if (!press || !ValueAnimator.areAnimatorsEnabled()) return
         pulse.animate().cancel()
-        pulse.translationX = x - 31 * d
-        pulse.translationY = y - 31 * d
-        pulse.alpha = 1f
+        pulse.translationX = x - pulse.measuredWidth / 2f
+        pulse.translationY = y - pulse.measuredHeight / 2f
+        pulse.alpha = 0.7f
         pulse.scaleX = 0.25f
         pulse.scaleY = 0.25f
-        pulse.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(310L).start()
+        pulse.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(210L).start()
         cursor.scaleX = sx * 0.82f
         cursor.scaleY = sy * 0.74f
         cursor.animate()
@@ -448,6 +457,8 @@ internal class SolSkydiveOverlays(
     }
 
     private val banner = SolSkydiveAnnouncement(ax, announcementMs)
+    private var liveControls: SolSkydiveControlWindow? = null
+    val editingLiveText get() = liveControls?.editing == true
     private val ink = SolScreenInkOverlay(ax)
     private val pointer = SolSkydivePointer(ax)
     private val layer = FrameLayout(ax).apply {
@@ -468,6 +479,32 @@ internal class SolSkydiveOverlays(
         wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
     }
 
+    fun installLiveControls(
+        voice: Boolean, muted: Boolean,
+        submit: (String) -> Boolean, stop: () -> Boolean, clear: () -> Boolean, onMute: (Boolean) -> Unit,
+    ) {
+        if (liveControls != null) return
+        liveControls = SolSkydiveControlWindow(ax, wm, voice, muted, submit, stop, clear, onMute) { bottom ->
+            val layout = banner.layoutParams as FrameLayout.LayoutParams
+            layout.topMargin = topInset + bottom + dp(3)
+            banner.layoutParams = layout
+        }
+    }
+
+    fun updateControlsMuted(muted: Boolean) = liveControls?.updateMuted(muted)
+
+    fun blocksGesture(x: Float, y: Float, toX: Float = x, toY: Float = y) =
+        liveControls?.blocked(x, y, toX, toY) == true
+
+    fun clearLiveInk(): Boolean {
+        if (!layer.isAttachedToWindow) return false
+        ink.clear()
+        pointer.dismissGreeting()
+        pointer.targetChanged(false)
+        banner.dismiss()
+        return true
+    }
+
     fun connected(voice: Boolean, greeting: String = "你好，直接说想让我做什么") {
         if (voice) pointer.greet(greeting) else pointer.finishConnecting()
     }
@@ -477,6 +514,7 @@ internal class SolSkydiveOverlays(
     fun announce(value: String): Boolean = banner.show(value).also { if (it) pointer.dismissGreeting() }
 
     fun voicePhase(phase: SkydiveVoicePhase, headset: Boolean) {
+        if (liveControls != null) return // The main-screen capsule already follows this phase.
         if (phase == SkydiveVoicePhase.CONTINUING || phase == SkydiveVoicePhase.RECONNECTING ||
             phase == SkydiveVoicePhase.SPEAKING_USER || phase == SkydiveVoicePhase.THINKING
         ) announce(if (headset) "耳机 · " + phase.zh else phase.zh)
@@ -484,11 +522,7 @@ internal class SolSkydiveOverlays(
 
     fun draw(params: JSONObject, width: Int, height: Int): Boolean {
         if (!layer.isAttachedToWindow) return false
-        if (params.optBoolean("clear")) {
-            ink.clear()
-            banner.dismiss()
-            return true
-        }
+        if (params.optBoolean("clear")) return clearLiveInk()
         return ink.add(params, width, height).also { if (it) pointer.dismissGreeting() }
     }
 
@@ -509,26 +543,28 @@ internal class SolSkydiveOverlays(
             kg?.isKeyguardLocked == true || pm?.isInteractive == false
         ) return false
         close()
-        val icon = ax.getDrawable(R.drawable.ic_sol_skydive_cursor)?.apply {
-            setBounds(0, 0, dp(18), dp(18))
-        }
+        val icon = object : ShapeDrawable(RectShape()) {
+            private val painter = SkydivePointerPainter()
+            override fun onDraw(shape: Shape, canvas: android.graphics.Canvas, paint: Paint) {
+                val unit = shape.width / 22f
+                painter.draw(canvas, 3f * unit, 3f * unit, unit)
+            }
+        }.apply { setBounds(0, 0, dp(20), dp(20)) }
         val notice = TextView(ax).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             background = GradientDrawable().apply {
-                setColor(0xff101014.toInt())
+                setColor(SolSkydiveBubble.BACKGROUND_COLOR)
                 cornerRadius = dp(32).toFloat()
-                setStroke(maxOf(1, dp(1)), 0x55ffffff)
+                setStroke(maxOf(1, dp(1)), 0x16000000)
             }
             text = message
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.WHITE)
+            setTextColor(SolSkydiveBubble.TEXT_COLOR)
             includeFontPadding = false
             gravity = Gravity.CENTER
-            if (icon != null) {
-                setCompoundDrawables(icon, null, null, null)
-                compoundDrawablePadding = dp(7)
-            }
+            setCompoundDrawables(icon, null, null, null)
+            compoundDrawablePadding = dp(7)
             setPadding(dp(17), dp(8), dp(17), dp(8))
             minimumHeight = dp(36)
         }
@@ -545,6 +581,8 @@ internal class SolSkydiveOverlays(
     }
 
     override fun close() {
+        liveControls?.close()
+        liveControls = null
         targetChanged(false)
         if (layer.parent != null) runCatching { wm.removeViewImmediate(layer) }
     }

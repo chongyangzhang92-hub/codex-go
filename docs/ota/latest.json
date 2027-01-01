@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.3.9-build.1130",
-  "versionName": "0.3.9",
-  "versionCode": 1130,
-  "version_code": 1130,
-  "publishedAt": "2026-12-31T17:34:54Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130",
+  "tag": "v0.4.0-build.1131",
+  "versionName": "0.4.0",
+  "versionCode": 1131,
+  "version_code": 1131,
+  "publishedAt": "2027-01-01T13:52:13Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131",
   "mirrors": [],
-  "tag_name": "v0.3.9-build.1130",
-  "name": "codex go 0.3.9 · Build 1130",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130",
-  "published_at": "2026-12-31T17:34:54Z",
+  "tag_name": "v0.4.0-build.1131",
+  "name": "codex go 0.4.0 · Build 1131",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131",
+  "published_at": "2027-01-01T13:52:13Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.3.9-build.1130-arm64.apk",
-      "size": 599477008,
-      "digest": "sha256:040b3963fed5d338bb152e9c3e032bdcedbc40c2541c560554d774b6e73ae701",
-      "sha256": "040b3963fed5d338bb152e9c3e032bdcedbc40c2541c560554d774b6e73ae701",
-      "browser_download_url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1130-arm64.apk",
+      "name": "Sol-Next-v0.4.0-build.1131-arm64.apk",
+      "size": 600050448,
+      "digest": "sha256:db6472959bd8cc4adf649cf426b3d1941db7412f0b8fb01e2a76f18c5fa7fc57",
+      "sha256": "db6472959bd8cc4adf649cf426b3d1941db7412f0b8fb01e2a76f18c5fa7fc57",
+      "browser_download_url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1130-arm64.apk",
-  "arm64SizeBytes": 599477008,
-  "arm64Sha256": "040b3963fed5d338bb152e9c3e032bdcedbc40c2541c560554d774b6e73ae701",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1130/Sol-Next-v0.3.9-build.1130-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk",
+  "arm64SizeBytes": 600050448,
+  "arm64Sha256": "db6472959bd8cc4adf649cf426b3d1941db7412f0b8fb01e2a76f18c5fa7fc57",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1130.sidx",
-      "size": 1698808,
-      "sha256": "dbf776a1cfb9c16a201159017f159179ae802217dcc8037bc4646c048bd8494d"
+      "name": "arm64-1131.sidx",
+      "size": 1704108,
+      "sha256": "fffc49f33bb0060806a934a76f30ee4838fe62447f44c2b02ff89980b3376da4"
     },
     "from": [
       {
-        "versionCode": 1129,
-        "baseSha256": "ac8e35b14327c58a9f5a1caa393364e2b76d24d06fd9c386a8a0a5a2b2165a60",
-        "name": "arm64-1129-1130.snd.gz",
-        "size": 35747224,
-        "sha256": "487dfa7e4135a5f824114328f4ce79e07be2535393de0efc3a8140b921031f01"
+        "versionCode": 1130,
+        "baseSha256": "040b3963fed5d338bb152e9c3e032bdcedbc40c2541c560554d774b6e73ae701",
+        "name": "arm64-1130-1131.snd.gz",
+        "size": 135174431,
+        "sha256": "04f07c6eb26e442dadeef3e838d5f237a537acd5b3222e9282e1b9fadb5701b6"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】悬浮窗可为每个虚拟屏分别保留草稿，按回车即可补充指令。\n【优化】拖动和预览更流畅，虚拟屏操作响应更快，手动接管更及时。\n【修复】修复悬浮窗键盘偶尔不弹出、切屏误触及部分操作重复执行的问题。\n\n[Added] Keep a separate draft for each virtual screen in the floating window. Press Enter to send a follow-up.\n[Improved] Smoother dragging and previews, faster virtual screen controls and more responsive manual takeover.\n[Fixed] Fixed keyboard focus issues, accidental taps when switching screens and some actions running twice.",
-  "body": "## codex go 0.3.9 · Build 1130\n\n【新增】悬浮窗可为每个虚拟屏分别保留草稿，按回车即可补充指令。\n\n【优化】拖动和预览更流畅，虚拟屏操作响应更快，手动接管更及时。\n\n【修复】修复悬浮窗键盘偶尔不弹出、切屏误触及部分操作重复执行的问题。\n\n[Added] Keep a separate draft for each virtual screen in the floating window. Press Enter to send a follow-up.\n\n[Improved] Smoother dragging and previews, faster virtual screen controls and more responsive manual takeover.\n\n[Fixed] Fixed keyboard focus issues, accidental taps when switching screens and some actions running twice.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1130` · Android 10+\n\n- [Sol-Next-v0.3.9-build.1130-arm64.apk](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1130-arm64.apk) · 599,477,008 bytes (571.7 MiB)\n- SHA-256 `040b3963fed5d338bb152e9c3e032bdcedbc40c2541c560554d774b6e73ae701`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.3.9-build.1130.zip)\n"
+  "notes": "【新增】可在悬浮窗里直接语音对话。手动配置的图片和视频生成服务可分别切回内置模型，原配置会保留。\n【优化】语音回复等待更短，打字更流畅。滚动列表时，助手能更准确地勾选指定项目，跳过无关项。\n【修复】修复了使用部分中转服务时误判回复结束、部分内置模型无法使用，以及连接 GitHub 时输入不稳定的问题。\n\n[Added] Talk directly in the floating window. Switch image and video generation back to built-in models separately while keeping your manual settings.\n[Improved] Voice replies start sooner and typing is smoother. When scrolling through a list, the assistant is better at checking the requested items and skipping unrelated ones.\n[Fixed] Fixed issues with detecting the end of replies through some relay services, accessing certain built-in models and entering text when connecting to GitHub.",
+  "body": "## codex go 0.4.0 · Build 1131\n\n【新增】可在悬浮窗里直接语音对话。手动配置的图片和视频生成服务可分别切回内置模型，原配置会保留。\n\n【优化】语音回复等待更短，打字更流畅。滚动列表时，助手能更准确地勾选指定项目，跳过无关项。\n\n【修复】修复了使用部分中转服务时误判回复结束、部分内置模型无法使用，以及连接 GitHub 时输入不稳定的问题。\n\n[Added] Talk directly in the floating window. Switch image and video generation back to built-in models separately while keeping your manual settings.\n\n[Improved] Voice replies start sooner and typing is smoother. When scrolling through a list, the assistant is better at checking the requested items and skipping unrelated ones.\n\n[Fixed] Fixed issues with detecting the end of replies through some relay services, accessing certain built-in models and entering text when connecting to GitHub.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1131` · Android 10+\n\n- [Sol-Next-v0.4.0-build.1131-arm64.apk](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk) · 600,050,448 bytes (572.3 MiB)\n- SHA-256 `db6472959bd8cc4adf649cf426b3d1941db7412f0b8fb01e2a76f18c5fa7fc57`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1131.zip)\n"
 }

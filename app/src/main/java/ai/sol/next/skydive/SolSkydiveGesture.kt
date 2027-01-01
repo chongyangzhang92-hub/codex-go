@@ -83,6 +83,10 @@ internal class SolSkydiveGesture(
         val phase = p.optString("phase")
         val id = p.optLong("gesture_id", -1L)
         val touch = held
+        if (method != "skydive_cursor" && overlay.blocksGesture(x, y, touch?.x ?: x, touch?.y ?: y)) {
+            if (touch != null) cancel(touch.id)
+            return done(false)
+        }
         if (touch != null && (touch.pending || touch.cancelled || method != "drag" ||
                 id != touch.id || id <= 0 || (phase != "move" && phase != "up"))
         ) return done(false)
@@ -108,6 +112,9 @@ internal class SolSkydiveGesture(
                 val plan = ComplexTouchGeometry.buildPinchPlan(
                     x, y, screen.width(), screen.height(), scale, 320L,
                 ) ?: return done(false)
+                if (listOf(plan.finger0, plan.finger1).any { path ->
+                    path.zipWithNext().any { (a, b) -> overlay.blocksGesture(a.x, a.y, b.x, b.y) }
+                }) return done(false)
                 fun finger(points: List<ComplexTouchGeometry.TimedPoint>): StrokeDescription {
                     val path = at(points.first().x, points.first().y)
                     for (i in 1 until points.size) path.lineTo(points[i].x, points[i].y)
@@ -137,6 +144,7 @@ internal class SolSkydiveGesture(
                 "" -> {
                     val endX = p.getInt("to_x") * sx
                     val endY = p.getInt("to_y") * sy
+                    if (overlay.blocksGesture(x, y, endX, endY)) return done(false)
                     val path = at(x, y).apply { lineTo(endX, endY) }
                     overlay.point(endX, endY, false, 200L)
                     dispatch(StrokeDescription(path, 0, 200L), done)

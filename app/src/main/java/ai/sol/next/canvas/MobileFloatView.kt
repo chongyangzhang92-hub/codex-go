@@ -10,6 +10,10 @@ package ai.sol.next.canvas
 import ai.sol.next.bg.SolMultiVirtualScreenPool.SlotView
 import ai.sol.next.canvas.orbit.overviewStatus
 import ai.sol.next.i18n.SolLabels
+import ai.sol.next.skydive.SkydivePace
+import ai.sol.next.skydive.SkydiveControlStatus
+import ai.sol.next.skydive.SkydiveLiveHead
+import ai.sol.next.skydive.SkydiveLiveMark
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
@@ -58,14 +62,17 @@ internal data class DockState(
     val monitor:DockScreen?=null,
     val tracked:DockScreen?=null,
     val liveVoice:DockSkydiveState=DockSkydiveState(),
+    val options:Boolean=false,
+    val pace:SkydivePace=SkydivePace.FAST,
 ) {
     val voiceActive get()=listening || preparingVoice || liveVoice.active
     val canStartSkydive get()=open && !confirm && !control && !working && !sharing && !voiceActive &&
         !speaking && (!grid || monitor?.let { !it.manual && !it.waiting && !it.shielded }==true)
     val compactLabel get()=when {
         liveVoice.active -> SolLabels.show(when {
-            liveVoice.muted -> "已静音"
             liveVoice.speaking -> "正在说话"
+            liveVoice.busy -> "正在操作"
+            liveVoice.muted -> "已静音"
             liveVoice.listening -> "正在听"
             else -> "实时语音"
         })
@@ -81,7 +88,18 @@ internal data class DockState(
     }
 }
 
-internal enum class DockAction { OPEN,FOLD,DISMISS,INPUT,VOICE,STOP,SEND,SHARE,CONTROL,SCREENS,CHAT,READ,TASK,FREEFALL,SKYDIVE,MUTE,HANGUP }
+internal fun DockState.liveStatus() = when {
+    liveVoice.speaking || speaking -> SkydiveControlStatus.SPEAKING
+    liveVoice.busy || control || tracked?.active == true -> SkydiveControlStatus.ACTING
+    liveVoice.muted -> SkydiveControlStatus.MUTED
+    liveVoice.listening || listening -> SkydiveControlStatus.LISTENING
+    working -> SkydiveControlStatus.THINKING
+    liveVoice.active || preparingVoice -> SkydiveControlStatus.STARTING
+    else -> SkydiveControlStatus.READY
+}
+
+internal enum class DockAction { OPEN,FOLD,DISMISS,INPUT,VOICE,STOP,SEND,SHARE,CONTROL,SCREENS,CHAT,READ,TASK,
+    FREEFALL,SKYDIVE,MUTE,HANGUP,LIVE_SEND,OPTIONS,CLEAR_INK,FAST,BALANCED,DELIBERATE }
 internal enum class DockPhase { IDLE, LISTENING, THINKING, WORKING, WAITING, PAUSED, ERROR, DONE }
 internal enum class DockVoiceMode { DICTATE, SHARE, STEER }
 
@@ -93,6 +111,7 @@ internal fun DockState.voiceMode(draft:CharSequence?) = when {
 }
 
 internal fun DockState.micLabel(draft:CharSequence?) = when {
+    liveVoice.active -> SolLabels.show(if(liveVoice.muted)"取消静音" else "静音")
     preparingVoice -> SolLabels.show("取消连接")
     listening -> SolLabels.show("结束语音")
     voiceMode(draft) == DockVoiceMode.DICTATE -> SolLabels.show("听写")
@@ -100,6 +119,7 @@ internal fun DockState.micLabel(draft:CharSequence?) = when {
 }
 
 internal val DockState.phase:DockPhase get() = when {
+    liveVoice.active && liveVoice.busy -> DockPhase.WORKING
     liveVoice.active && liveVoice.muted -> DockPhase.PAUSED
     liveVoice.active && liveVoice.listening -> DockPhase.LISTENING
     liveVoice.active -> DockPhase.WORKING
@@ -145,14 +165,14 @@ private fun Int.opacity(alpha:Float)=(this and 0x00ffffff) or ((alpha.coerceIn(0
 
 private class DockTheme(val dark:Boolean) {
     private fun tone(day:Int,night:Int)=Color.BLACK or if(dark) night else day
-    val accent=tone(0x365ce5,0x89a6ff)
+    val accent=tone(0x135cce,0x8ebdff)
     val hold=tone(0xf2a600,0xffbb2e)
-    val cutaway=tone(0xe3365a,0xff5577)
+    val cutaway=tone(0xb3213a,0xff8095)
     val landed=tone(0x1fa971,0x38c98b)
     val ink=tone(0x15171c,0xf3f4f7)
     val ink2=tone(0x5a606c,0xa4a9b5)
-    val surface=tone(0xffffff,0x1d1f26)
-    val sunken=tone(0xf2f3f5,0x15171c)
+    val surface=tone(0xfdfefe,0x1d2128)
+    val sunken=tone(0xf1f5fa,0x15191f)
     val hairline=tone(0x15171c,0xffffff).opacity(if(dark).09f else .1f)
     fun dot(state:DockPhase)=when(state){
         DockPhase.PAUSED,DockPhase.WAITING -> hold
@@ -171,6 +191,12 @@ private class DockGlyph(c:Context,kind:String):View(c) {
     private var phase=DockPhase.IDLE
     private var readyIdle=false
     private var started=SystemClock.uptimeMillis()
+    private val glow by lazy { RadialGradient(0f,0f,21f,
+        intArrayOf(0x9a8dc5ff.toInt(),0x5478c2ff,0x0078c2ff),
+        floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP) }
+    private val pearl by lazy { RadialGradient(-3.6f,-5f,17f,
+        intArrayOf(0xfff6ffff.toInt(),0xffa6e6ff.toInt(),0xff5aa8ff.toInt(),0xff4378ed.toInt()),
+        floatArrayOf(.02f,.31f,.7f,1f),Shader.TileMode.CLAMP) }
     fun bind(theme:DockTheme,state:DockPhase,ready:Boolean=false){
         if(phase==state && palette===theme && readyIdle==ready)return
         if(phase!=state)started=SystemClock.uptimeMillis()
@@ -203,9 +229,26 @@ private class DockGlyph(c:Context,kind:String):View(c) {
         }
         c.scale(d/44,d/44)
         when(symbol){
-            "mic","wave" -> {
+            "orb" -> {
+                // Animate only this small glyph. No frame or microphone data is drawn here.
+                val animate=motion && phase!=DockPhase.PAUSED && phase!=DockPhase.ERROR
+                val active=phase==DockPhase.LISTENING || phase==DockPhase.WORKING || phase==DockPhase.THINKING
+                val t=if(animate)time*(if(active)4.2 else 1.8) else 0.0
+                val pulse=sin(t).toFloat()
+                val size=1f + pulse*(if(active).09f else .035f)
+                c.scale(size,size)
+                c.drawCircle(0f,0f,21f,paint(Color.WHITE).apply { shader=glow })
+                c.translate(cos(t*.71).toFloat()*1.3f,pulse*1.25f)
+                c.drawCircle(0f,0f,10.7f,paint(Color.WHITE).apply { shader=pearl })
+                brush.shader=null
+                c.drawCircle(0f,0f,10.7f,paint(Color.WHITE.opacity(.78f),.8f))
+                c.drawArc(-8.2f,-8.2f,8.2f,8.2f,202f+7f*pulse,55f,false,paint(Color.WHITE.opacity(.86f),1.7f))
+                if(animate)postInvalidateDelayed(if(active)34L else 76L)
+            }
+            "mic","wave","muted" -> {
                 val listening=symbol=="wave"
-                c.drawCircle(0f,0f,14f,paint(p.accent,if(listening)0f else 1.25f))
+                val tint=if(symbol=="muted")p.cutaway else p.accent
+                c.drawCircle(0f,0f,14f,paint(tint,if(listening)0f else 1.25f))
                 if(listening){
                     // The voice service exposes listening state, not microphone samples.
                     for(i in 0..3){
@@ -215,14 +258,16 @@ private class DockGlyph(c:Context,kind:String):View(c) {
                     }
                     if(motion)postInvalidateDelayed(40)
                 } else {
-                    c.drawRoundRect(-2.6f,-7f,2.6f,2f,3f,3f,paint(p.accent))
-                    c.drawArc(-5f,-5f,5f,5f,0f,180f,false,paint(p.accent,1.5f))
+                    c.drawRoundRect(-2.6f,-7f,2.6f,2f,3f,3f,paint(tint))
+                    c.drawArc(-5f,-5f,5f,5f,0f,180f,false,paint(tint,1.5f))
                     c.drawLine(0f,5f,0f,7f,brush)
+                    if(symbol=="muted")c.drawLine(-7f,-7f,7f,7f,paint(tint,1.9f))
                 }
             }
             "stop" -> {
-                c.drawCircle(0f,0f,14f,paint(p.cutaway.opacity(.15f)))
-                c.drawRoundRect(-4.8f,-4.8f,4.8f,4.8f,2f,2f,paint(p.cutaway))
+                c.drawCircle(0f,0f,16f,paint(0xff101114.toInt()))
+                if(p.dark)c.drawCircle(0f,0f,16f,paint(Color.WHITE.opacity(.65f),1f))
+                c.drawRoundRect(-5.4f,-5.4f,5.4f,5.4f,1.6f,1.6f,paint(Color.WHITE))
             }
             "send" -> {
                 c.drawCircle(0f,0f,14f,paint(p.accent))
@@ -230,7 +275,12 @@ private class DockGlyph(c:Context,kind:String):View(c) {
                 c.drawLine(-5f,-1f,0f,-6f,brush);c.drawLine(0f,-6f,5f,-1f,brush)
             }
             "fold" -> {
-                c.drawLine(-5f,-2f,0f,3f,paint(p.ink2,1.8f));c.drawLine(0f,3f,5f,-2f,brush)
+                c.drawLine(-5.5f,-5.5f,5.5f,5.5f,paint(p.ink2,1.8f))
+                c.drawLine(-5.5f,5.5f,5.5f,-5.5f,brush)
+            }
+            "more","less" -> {
+                if(symbol=="less")c.drawCircle(0f,0f,16f,paint(p.accent.opacity(.12f)))
+                for(i in -1..1)c.drawCircle(i*6f,0f,1.65f,paint(if(symbol=="less")p.accent else p.ink2))
             }
         }
     }
@@ -291,28 +341,35 @@ internal class MobileFloatView(
             }
     }
     private val compact=column().apply {gravity=Gravity.CENTER_HORIZONTAL}
-    private val launcher=ImageView(context).apply {
-        scaleType=ImageView.ScaleType.FIT_CENTER
-        // Same circular mask as the launcher, even when the day/night icon
-        // bitmap includes its full square background. Keep the full hit area.
-        outlineProvider=object:ViewOutlineProvider() {
-            override fun getOutline(view:View, outline:Outline) {
-                outline.setOval(0, 0, view.width, view.height)
-            }
-        }
-        clipToOutline=true
-        contentDescription=SolLabels.show("展开 codex go 悬浮窗，拖动可移动")
-        press(DockAction.OPEN)
-        setOnTouchListener(drag)
-    }
+    private val launcher=DockGlyph(context,"orb").apply {importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO}
     private val badge=row().apply {
-        elevation=dp(4).toFloat();setPadding(dp(10),0,dp(3),0)
+        elevation=dp(5).toFloat();setPadding(dp(3),0,dp(4),0)
         press(DockAction.OPEN)
         setOnTouchListener(drag)
     }
-    private val dot=DockGlyph(context,"dot")
-    private val caption=line("",12f).apply {maxWidth=dp(84)}
-    private val smallStop=DockGlyph(context,"stop").apply {press(DockAction.STOP)}
+    private val caption=line("",13f).apply {maxWidth=dp(114)}
+    private val smallMute=DockGlyph(context,"mic").apply {press(DockAction.MUTE)}
+    private var pressingCallControl=false
+    private fun View.trackCallControl() {
+        setOnTouchListener { _, event ->
+            if(event.actionMasked==MotionEvent.ACTION_DOWN)pressingCallControl=state.liveVoice.active
+            false
+        }
+    }
+    private val smallStop=DockGlyph(context,"stop").apply {press(DockAction.STOP);trackCallControl()}
+    private val liveHead=SkydiveLiveHead(context).apply {
+        press(DockAction.OPEN)
+        setOnTouchListener(drag)
+        stop.press(DockAction.STOP)
+        stop.trackCallControl()
+        visibility=GONE
+    }
+    private val resting=SkydiveLiveMark(context).apply {
+        press(DockAction.OPEN)
+        setOnTouchListener(drag)
+        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES
+        visibility=GONE
+    }
     private val panel=column().apply {
         setPadding(dp(12),dp(2),dp(12),dp(10));elevation=dp(5).toFloat()
     }
@@ -320,11 +377,12 @@ internal class MobileFloatView(
         press(DockAction.FOLD);setOnTouchListener(drag)
         contentDescription=SolLabels.show("收起，拖动可移动")
     }
-    private val title=line("codex go",13f).apply {
+    private val title=line("Skydive",15f).apply {
         gravity=Gravity.START or Gravity.CENTER_VERTICAL
         setPadding(dp(4),0,0,0)
     }
-    private val headerDot=DockGlyph(context,"dot")
+    private val headerDot=DockGlyph(context,"orb")
+    private val more=DockGlyph(context,"more").apply {press(DockAction.OPTIONS)}
     private val label=line("",11f).apply { maxWidth=dp(70);setPadding(dp(5),0,dp(3),0) }
     private val fold=DockGlyph(context,"fold").apply {
         contentDescription=SolLabels.show("收起，拖动可移动");press(DockAction.FOLD);setOnTouchListener(drag)
@@ -334,7 +392,7 @@ internal class MobileFloatView(
     private val send=DockGlyph(context,"send").apply {
         setOnClickListener { submitEditor() }
     }
-    private val stop=DockGlyph(context,"stop").apply {press(DockAction.STOP)}
+    private val stop=DockGlyph(context,"stop").apply {press(DockAction.STOP);trackCallControl()}
     private val answer=line("",13.5f).apply {
         gravity=Gravity.START;setSingleLine(false);setTextIsSelectable(true)
         setPadding(dp(12),dp(9),dp(12),dp(9))
@@ -344,8 +402,7 @@ internal class MobileFloatView(
         scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription=SolLabels.show("本次共享画面中的位置提示")
     }
     private val liveStart=action("",DockAction.SKYDIVE)
-    private val liveMute=action("",DockAction.MUTE)
-    private val liveEnd=action("",DockAction.HANGUP)
+    private val liveEnd=action("",DockAction.HANGUP).apply {trackCallControl()}
     private val liveSummary=line("",12f).apply {
         gravity=Gravity.CENTER_VERTICAL or Gravity.START
         setSingleLine(false)
@@ -360,10 +417,9 @@ internal class MobileFloatView(
     private val voiceStrip=row().apply {
         setPadding(dp(2),dp(2),dp(2),dp(2))
         addView(liveWave,cell(36,44))
-        addView(liveSummary,weight(48))
+        addView(liveSummary,weight(maxOf(48,(resources.configuration.fontScale*34).roundToInt())))
         addView(liveStart,weight(44))
-        addView(liveMute,cell(58,44))
-        addView(liveEnd,cell(58,44))
+        addView(liveEnd,cell(80,48))
     }
     private fun updateVoiceStrip(s:DockState) {
         val voice=s.liveVoice
@@ -376,16 +432,14 @@ internal class MobileFloatView(
         liveWave.bind(theme,s.phase)
         liveStart.show(!active)
         liveSummary.show(active)
-        liveMute.show(active)
-        liveEnd.show(active)
+        liveWave.show(!active)
         liveStart.text="Skydive ${SolLabels.show("实时语音")}  ·  $destination"
         liveStart.setTextColor(theme.accent)
         liveSummary.setTextColor(theme.ink)
-        liveSummary.text="Skydive · $destination\n${if(voice.muted)SolLabels.show("已静音") else voice.statusText.ifBlank { s.compactLabel }}"
-        liveMute.text=SolLabels.show(if(voice.muted)"取消静音" else "静音")
-        liveMute.setTextColor(theme.accent)
-        liveEnd.text=SolLabels.show("结束")
-        liveEnd.contentDescription=SolLabels.show("结束语音")
+        val mode=if(voice.session?.worker==true)SolLabels.show("虚拟屏任务") else "Skydive"
+        liveSummary.text="$mode · $destination\n${voice.statusText.ifBlank { s.compactLabel }}"
+        liveEnd.text=SolLabels.show("结束会话")
+        liveEnd.contentDescription=liveEnd.text
         liveEnd.setTextColor(theme.cutaway)
         voiceStrip.background=box(theme.accent.opacity(.08f),16,theme.accent.opacity(.19f))
     }
@@ -433,9 +487,8 @@ internal class MobileFloatView(
         }
         if(screen.active && !screen.manual)button("接管",theme.accent){onMonitor?.invoke(DockMonitorAction.TAKE,screen)}
         else button("打开虚拟屏",theme.accent){select(screen)}
-        if(screen.active)button("停止任务",theme.cutaway){onMonitor?.invoke(DockMonitorAction.STOP,screen)}
-        if(state.liveVoice.active)button("收起",theme.ink2){act(DockAction.FOLD)}
-        else button("返回列表",theme.ink2){onMonitor?.invoke(DockMonitorAction.BACK,screen)}
+        if(screen.active && !state.liveVoice.active)button("停止任务",theme.cutaway){onMonitor?.invoke(DockMonitorAction.STOP,screen)}
+        if(!state.liveVoice.active)button("返回列表",theme.ink2){onMonitor?.invoke(DockMonitorAction.BACK,screen)}
     }
     // Only the drag handle, handback and fold controls must stay pinned. On a
     // short landscape window even the notice and the action rows may need to scroll.
@@ -451,6 +504,49 @@ internal class MobileFloatView(
     }
     private val screens=action("虚拟屏",DockAction.SCREENS)
     private val close=action("隐藏",DockAction.DISMISS)
+    private val clearInk=action("清除标记",DockAction.CLEAR_INK)
+    private val paceTitle=line("",12f).apply {gravity=Gravity.START or Gravity.CENTER_VERTICAL}
+    private val quick=action("快速",DockAction.FAST)
+    private val balanced=action("均衡",DockAction.BALANCED)
+    private val careful=action("审慎",DockAction.DELIBERATE)
+    private val paceRow=row().apply {
+        addView(quick,weight(46));addView(balanced,weight(46));addView(careful,weight(46))
+    }
+    private val options=column().apply {
+        setPadding(dp(5),dp(3),dp(5),dp(3))
+        addView(paceTitle,LinearLayout.LayoutParams(full,dp(28)))
+        addView(paceRow,LinearLayout.LayoutParams(full,wrap))
+        addView(clearInk,LinearLayout.LayoutParams(full,dp(46)))
+        addView(close,LinearLayout.LayoutParams(full,dp(46)))
+    }
+    private fun bindOptions(s:DockState) {
+        val direct=s.liveVoice.session?.worker!=true
+        val pace=direct && !s.sharing && !s.confirm && !s.control
+        val canHide=!s.needsStop && !s.confirm && s.monitor==null
+        val ink=s.liveVoice.active && direct
+        more.show(pace || canHide || ink || (s.monitor==null && !s.liveVoice.active))
+        more.symbol=if(s.options)"less" else "more"
+        more.contentDescription=SolLabels.show(if(s.options)"收起更多操作" else "更多操作")
+        more.isSelected=s.options
+        options.show(s.options && (pace || canHide || ink))
+        if(!s.options)return
+        options.background=box(theme.sunken,16)
+        paceTitle.show(pace);paceRow.show(pace)
+        paceTitle.text=SolLabels.show("操作节奏");paceTitle.setTextColor(theme.ink2)
+        fun option(view:TextView,label:String,value:SkydivePace) {
+            val selected=s.pace==value
+            view.text=SolLabels.show(label)
+            view.isSelected=selected
+            view.setTextColor(if(selected)theme.accent else theme.ink2)
+            view.background=box(if(selected)theme.surface else Color.TRANSPARENT,12,
+                if(selected)theme.accent.opacity(.25f) else Color.TRANSPARENT)
+        }
+        option(quick,"快速",SkydivePace.FAST)
+        option(balanced,"均衡",SkydivePace.BALANCED)
+        option(careful,"审慎",SkydivePace.DELIBERATE)
+        clearInk.show(ink);clearInk.text=SolLabels.show("清除标记");clearInk.setTextColor(theme.accent)
+        close.show(canHide);close.text=SolLabels.show("隐藏悬浮窗")
+    }
     private val read=action("朗读",DockAction.READ)
     private val status=line("",12f).apply {
         gravity=Gravity.START;setSingleLine(false);ellipsize=null
@@ -466,7 +562,13 @@ internal class MobileFloatView(
         override fun onCreateInputConnection(outAttrs:EditorInfo):android.view.inputmethod.InputConnection? {
             val connection=super.onCreateInputConnection(outAttrs) ?: return null
             outAttrs.imeOptions=outAttrs.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION.inv()
-            return connection
+            val owner=state.editorOwner()
+            return object : android.view.inputmethod.InputConnectionWrapper(connection,false) {
+                override fun performEditorAction(actionCode:Int):Boolean {
+                    if(owner!=state.editorOwner())return true
+                    return super.performEditorAction(actionCode)
+                }
+            }
         }
     }.apply {
         background=null;textSize=14f;typeface=Typeface.DEFAULT
@@ -520,17 +622,23 @@ internal class MobileFloatView(
     }
     private fun submitEditor() {
         if(!state.open || !canSend() || !input.isShown)return
-        if(state.grid) {
+        if(state.liveVoice.active) act(DockAction.LIVE_SEND)
+        else if(state.grid) {
             state.guideFromEditor()?.let { onMonitor?.invoke(DockMonitorAction.GUIDE,it) }
         } else if(state.monitor==null) act(DockAction.SEND)
     }
-    private fun canSend():Boolean=!input.text.isNullOrBlank() && !state.voiceActive &&
-        (!state.working || state.control) && (!state.grid || state.monitor?.guidance==true)
+    private fun canSend():Boolean=!input.text.isNullOrBlank() && if(state.liveVoice.active)state.canSubmitEditor
+        else !state.voiceActive && (!state.working || state.control) && (!state.grid || state.monitor?.guidance==true)
     private fun buttons(){
         send.show(canSend())
         updateMicLabel(input.text)
-        stop.show(state.needsStop || state.monitor?.active==true);smallStop.show(state.needsStop || state.tracked!=null)
+        liveEnd.show(state.liveVoice.active)
+        stop.show(state.needsStop || state.monitor?.active==true)
+        smallMute.show(state.liveVoice.active)
+        smallMute.contentDescription=state.micLabel(null)
+        smallStop.show(state.needsStop || state.tracked!=null)
         send.contentDescription=when {
+            state.liveVoice.active -> SolLabels.show("发送到当前会话")
             state.monitor!=null -> "${SolLabels.show("补充指令")} · ${SolLabels.show("屏")} ${state.monitor?.number}"
             state.confirm && state.freefall -> SolLabels.show("确认仅接管当前应用")
             state.confirm -> SolLabels.show("确认接管")
@@ -539,7 +647,7 @@ internal class MobileFloatView(
             else -> SolLabels.show("带入对话")
         }
         val stopLabel=when {
-            state.liveVoice.active -> SolLabels.show("结束语音")
+            state.liveVoice.active -> SolLabels.show("停止当前任务")
             state.monitor?.active==true && !state.needsStop -> "${SolLabels.show("停止任务")} · ${SolLabels.show("屏")} ${state.monitor?.number}"
             state.tracked!=null && !state.needsStop -> "${SolLabels.show("停止任务")} · ${SolLabels.show("屏")} ${state.tracked?.number}"
             state.control -> SolLabels.show("立即接回控制权")
@@ -548,17 +656,14 @@ internal class MobileFloatView(
             state.listening -> SolLabels.show("结束听写")
             else -> SolLabels.show("停止")
         }
-        stop.contentDescription=stopLabel;smallStop.contentDescription=stopLabel
+        stop.contentDescription=stopLabel;smallStop.contentDescription=stopLabel;liveHead.stop.contentDescription=stopLabel
     }
     private fun updateField() {
         bar.background=box(theme.sunken,17,if(input.hasFocus())theme.accent.opacity(.6f) else theme.hairline)
     }
     private fun refreshTheme(){
-        // Sample the existing day/night 1024 px launcher artwork once per theme.
-        val iconOptions=BitmapFactory.Options().apply { inSampleSize=if(dp(70)<=256) 4 else 2 }
-        launcher.setImageBitmap(BitmapFactory.decodeResource(resources,ai.sol.next.R.drawable.codex_go,iconOptions))
-        panel.background=box(theme.surface,22)
-        badge.background=box(theme.surface,22)
+        panel.background=box(theme.surface,25)
+        badge.background=box(theme.surface,26)
         tools.background=box(theme.sunken,15)
         answer.background=box(theme.sunken,10)
         for(view in listOf(caption,title,answer,share,control,screens,read))view.setTextColor(theme.ink)
@@ -572,27 +677,28 @@ internal class MobileFloatView(
     }
     init {
         setPadding(dp(6),dp(6),dp(6),dp(8))
-        for(handle in listOf(launcher,badge,header,fold))handle.accessibilityDelegate=handleAccessibility
-        compact.addView(launcher,cell(54,54))
-        badge.addView(dot,cell(6,6).apply {rightMargin=dp(7)})
-        badge.addView(caption);badge.addView(smallStop,cell(44,44))
-        compact.addView(badge,LinearLayout.LayoutParams(wrap,dp(44)))
+        for(handle in listOf(badge,header,fold,liveHead,resting))handle.accessibilityDelegate=handleAccessibility
+        badge.addView(launcher,cell(44,44))
+        badge.addView(caption);badge.addView(smallMute,cell(46,48));badge.addView(smallStop,cell(48,48))
+        compact.addView(badge,LinearLayout.LayoutParams(wrap,dp(50)))
+        compact.addView(liveHead,LinearLayout.LayoutParams(wrap,wrap))
+        compact.addView(resting,cell(54,54))
         addView(compact,LayoutParams(wrap,wrap,Gravity.CENTER_HORIZONTAL))
-        header.addView(title,weight(40))
-        header.addView(headerDot,cell(6,6));header.addView(label)
-        header.addView(read,cell(42,42));header.addView(stop,cell(44,44))
-        header.addView(close,cell(44,44));header.addView(fold,cell(44,44))
-        panel.addView(header,LinearLayout.LayoutParams(full,dp(44)))
-        bar.addView(mic,cell(44,44));bar.addView(input,weight(44));bar.addView(send,cell(44,44))
-        body.addView(bar,LinearLayout.LayoutParams(full,dp(46)))
+        header.addView(headerDot,cell(38,44));header.addView(title,weight(44));header.addView(label)
+        header.addView(read,cell(48,48));header.addView(stop,cell(48,48))
+        header.addView(more,cell(48,48));header.addView(fold,cell(48,48))
+        panel.addView(header,LinearLayout.LayoutParams(full,dp(48)))
+        bar.addView(mic,cell(48,48));bar.addView(input,weight(48));bar.addView(send,cell(48,48))
+        body.addView(bar,LinearLayout.LayoutParams(full,dp(48)))
         body.addView(voiceStrip,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(6)})
         body.addView(status,LinearLayout.LayoutParams(full,wrap))
-        body.addView(monitorCard,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
         firstRow.addView(share,weight(44));firstRow.addView(control,weight(44))
         firstRow.addView(freefall,weight(44,1.1f));firstRow.addView(screens,weight(44))
         tools.addView(firstRow,LinearLayout.LayoutParams(full,wrap))
         tools.addView(secondRow,LinearLayout.LayoutParams(full,wrap))
         body.addView(tools,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
+        body.addView(options,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
+        body.addView(monitorCard,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
         body.addView(grid,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
         body.addView(mark,LinearLayout.LayoutParams(full,dp(158)).apply {topMargin=dp(8)})
         body.addView(answer,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
@@ -625,6 +731,7 @@ internal class MobileFloatView(
     override fun onDetachedFromWindow(){
         removeCallbacks(checkArea)
         pressState=null
+        pressingCallControl=false
         if(Build.VERSION.SDK_INT<30)viewTreeObserver.removeOnGlobalLayoutListener(legacyLayout)
         unregisterBack()
         super.onDetachedFromWindow()
@@ -663,14 +770,14 @@ internal class MobileFloatView(
     }
 
     fun measureWithin(area:DockArea){
-        val w=min(dp(if(state.open)364 else 188),(area.width-dp(6)).coerceAtLeast(1))
+        val w=min(dp(if(state.open)364 else 278),(area.width-dp(6)).coerceAtLeast(1))
         val short=area.height<dp(128)
         setPadding(dp(6),dp(if(short)2 else 6),dp(6),dp(if(short)2 else 8))
         if(state.open){
             val pad=dp(if(w<dp(220))6 else 12)
             panel.setPadding(pad,dp(2),pad,dp(if(short)2 else 10))
             val inside=w-paddingLeft-paddingRight-2*pad
-            val fixed=listOf(fold,stop,read,close).filter{it.visibility==VISIBLE}.sumOf{it.layoutParams.width}
+            val fixed=listOf(fold,stop,more,read).filter{it.visibility==VISIBLE}.sumOf{it.layoutParams.width}
             // A landscape keyboard can leave less room than two rows. Keep
             // the fold and stop targets beside, instead of above, the editor.
             val beside=area.height<dp(108) && inside-fixed>=dp(158)
@@ -678,16 +785,16 @@ internal class MobileFloatView(
             panel.orientation=if(beside)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             val headerWidth=if(beside)handle else full
             if(header.layoutParams.width!=headerWidth){
-                header.layoutParams=LinearLayout.LayoutParams(headerWidth,dp(44))
+                header.layoutParams=LinearLayout.LayoutParams(headerWidth,dp(48))
                 scroll.layoutParams=if(beside)LinearLayout.LayoutParams(0,wrap,1f)
                     else LinearLayout.LayoutParams(full,wrap)
             }
-            title.show(!beside)
             val content=if(beside)inside-handle else inside
-            val remaining=if(beside)0 else content-fixed-dp(6)
-            headerDot.show(remaining>0)
-            label.show(remaining>=dp(48))
-            label.maxWidth=remaining.coerceIn(1,dp(70))
+            val remaining=if(beside)0 else content-fixed
+            headerDot.show(remaining>=dp(38))
+            title.show(!beside && remaining>=dp(106))
+            label.show(remaining>=dp(158) || remaining in dp(82)..dp(105))
+            label.maxWidth=(remaining-dp(if(title.visibility==VISIBLE)106 else 38)).coerceIn(1,dp(86))
             val row=if(content<dp(238))secondRow else firstRow
             if(freefall.parent!==row){
                 for(button in listOf(freefall,screens)){
@@ -699,21 +806,20 @@ internal class MobileFloatView(
         } else {
             val room=(w-paddingLeft-paddingRight).coerceAtLeast(1)
             val hasStop=state.needsStop || state.tracked!=null
-            val hasStatus=state.compactLabel.isNotEmpty()
-            // One unobtrusive row, with an independent stop target even on a short display.
-            val horizontal=short || room>=dp(146)
-            val showText=hasStatus && (!horizontal || room>=dp(if(hasStop)146 else 104))
-            compact.orientation=if(horizontal)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            compact.gravity=Gravity.CENTER
-            badge.show(hasStop || showText)
-            dot.show(showText);caption.show(showText)
-            badge.setPadding(if(showText)dp(10) else 0,0,if(showText)dp(3) else 0,0)
-            val icon=if(horizontal && (showText || hasStop))44 else 54
-            val reserved=if(horizontal)icon else 0
-            caption.maxWidth=(room-dp(reserved+if(hasStop)70 else 36)).coerceIn(1,dp(94))
-            val side=minOf(dp(icon),area.height-paddingTop-paddingBottom,
-                room-if(horizontal && hasStop)dp(44) else 0).coerceAtLeast(1)
-            if(launcher.layoutParams.width!=side)launcher.layoutParams=LinearLayout.LayoutParams(side,side)
+            val showLive=(state.liveVoice.active || state.needsStop) && room>=liveHead.minimumWidth && area.height>=dp(118)
+            val showResting=!hasStop && state.compactLabel.isBlank() && room>=dp(54) && area.height>=dp(62)
+            liveHead.show(showLive)
+            resting.show(showResting)
+            badge.show(!showLive && !showResting)
+            // Always reserve the Stop hit target. Thin split screens can unmute after expanding.
+            val micShown=state.liveVoice.active && room>=dp(148)
+            smallMute.show(micShown)
+            val reserved=dp(7 + (if(hasStop)48 else 0) + (if(micShown)46 else 0))
+            val side=(room-reserved).coerceIn(1,dp(44))
+            if(launcher.layoutParams.width!=side)launcher.layoutParams=LinearLayout.LayoutParams(side,dp(44))
+            val textRoom=room-reserved-side
+            caption.show(textRoom>=dp(42))
+            caption.maxWidth=textRoom.coerceIn(1,dp(114))
         }
         measure(MeasureSpec.makeMeasureSpec(w,if(state.open)MeasureSpec.EXACTLY else MeasureSpec.AT_MOST),
             MeasureSpec.makeMeasureSpec(min(area.height,dp(540)),MeasureSpec.AT_MOST))
@@ -753,13 +859,16 @@ internal class MobileFloatView(
     override fun dispatchTouchEvent(ev:MotionEvent):Boolean {
         if(ev.actionMasked==MotionEvent.ACTION_DOWN) {
             multiTouchCancelled=false
+            pressingCallControl=false
             pressState=state
         }
+        if(ev.actionMasked==MotionEvent.ACTION_CANCEL)pressingCallControl=false
         if(multiTouchCancelled && ev.actionMasked!=MotionEvent.ACTION_OUTSIDE)return true
         if(ev.actionMasked==MotionEvent.ACTION_POINTER_DOWN ||
-            (ev.actionMasked==MotionEvent.ACTION_UP && pressState?.sameControls(state)!=true)) {
+            (ev.actionMasked==MotionEvent.ACTION_UP && pressState?.acceptsControlPress(state,pressingCallControl)!=true)) {
             // Cancel before a ViewGroup can split a second finger onto Stop or Send.
             multiTouchCancelled=true
+            pressingCallControl=false
             val cancel=MotionEvent.obtain(ev)
             cancel.action=MotionEvent.ACTION_CANCEL
             try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
@@ -798,11 +907,12 @@ internal class MobileFloatView(
     }
     fun bind(s:DockState) {
         val before=state
-        if(!before.sameControls(s)) {
+        if(!before.acceptsControlPress(s,pressingCallControl)) {
             // View posts some clicks after UP. Discard them if the target has changed.
             cancelPendingInputEvents()
             editorRevision++
             pressState=null
+            pressingCallControl=false
         }
         state=s
         if(before.open!=s.open)updateBackHandler()
@@ -811,23 +921,28 @@ internal class MobileFloatView(
         if(retint){theme=DockTheme(night);refreshTheme()}
         val phase=s.phase
         val readyIdle=phase==DockPhase.IDLE && s.answer.isBlank()
-        dot.bind(theme,phase);headerDot.bind(theme,phase,ready=readyIdle)
+        launcher.bind(theme,phase);headerDot.bind(theme,phase,ready=readyIdle)
+        more.bind(theme,phase);smallMute.bind(theme,phase)
+        smallMute.symbol=if(s.liveVoice.muted)"muted" else "mic"
         mic.bind(theme,phase);fold.bind(theme,phase);send.bind(theme,phase)
         stop.bind(theme,phase);smallStop.bind(theme,phase)
-        launcher.contentDescription=SolLabels.show("展开 codex go 悬浮窗，拖动可移动")
-        val foldDesc=SolLabels.show("收起，拖动可移动")
+        val foldDesc=SolLabels.show("最小化，拖动可移动")
         header.contentDescription=foldDesc;fold.contentDescription=foldDesc
         mark.contentDescription=SolLabels.show("本次共享画面中的位置提示")
         compact.show(!s.open);panel.show(s.open)
         if(before.marked!==s.marked)mark.setImageBitmap(s.marked)
         buttons()
         if(!s.open){
-            caption.text=s.compactLabel;badge.show(s.compactLabel.isNotEmpty())
-            badge.contentDescription=s.compactLabel
+            caption.text=s.compactLabel.ifBlank { "Skydive" }
+            badge.contentDescription="${caption.text} · ${SolLabels.show("展开 codex go 悬浮窗，拖动可移动")}"
+            liveHead.display(s.liveStatus(),s.liveVoice.muted)
+            liveHead.contentDescription=badge.contentDescription
+            resting.contentDescription=badge.contentDescription
             badge.accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
             caption.setPadding(0,0,if(s.needsStop || s.tracked!=null)0 else dp(10),0)
             return
         }
+        bindOptions(s)
         updateVoiceStrip(s)
         val active=s.voiceActive||s.sharing||s.control||s.speaking
         val notice=s.dockNotice
@@ -848,12 +963,18 @@ internal class MobileFloatView(
         headerDot.contentDescription=labelText
         label.text=labelText
         input.hint=when {
+            s.liveVoice.active -> SolLabels.show(if(s.liveVoice.busy || s.liveVoice.session?.worker==true)"补充或纠正指令" else "输入指令")
             s.control -> SolLabels.show("补充指令")
             s.confirm -> SolLabels.show("输入要执行的操作")
             active -> SolLabels.show("说话或打字")
             else -> SolLabels.show("你想做什么？")
         }
-        mic.symbol=if(s.voiceActive)"wave" else "mic"
+        mic.symbol=when {
+            s.liveVoice.active && s.liveVoice.muted -> "muted"
+            s.liveVoice.active && !s.liveVoice.listening -> "mic"
+            s.voiceActive -> "wave"
+            else -> "mic"
+        }
         share.text=if(s.sharing) SolLabels.show("停止共享") else SolLabels.show("共享屏幕")
         share.show(!s.control && !s.confirm)
         control.text=when {s.control->SolLabels.show("立即接回");s.confirm->SolLabels.show("取消接管");else->SolLabels.show("接管主屏")}
@@ -863,8 +984,6 @@ internal class MobileFloatView(
         freefall.show(s.showFreefall)
         screens.text=when {s.grid->SolLabels.show("收起");s.screens.isEmpty()->SolLabels.show("虚拟屏");else->"${SolLabels.show("虚拟屏")} ${s.screens.size}"}
         screens.show(s.showScreenPicker)
-        close.text=SolLabels.show("隐藏")
-        close.show(!s.needsStop && !s.confirm)
         read.show(s.answer.isNotBlank()&&!s.confirm&&!s.control)
         read.text=if(s.speaking) SolLabels.show("停读") else SolLabels.show("朗读")
         if(before.answer!=s.answer || !before.open)answer.text=s.answer
@@ -876,22 +995,26 @@ internal class MobileFloatView(
         status.maxLines=if(s.confirm)Int.MAX_VALUE else 3
         status.text=notice;status.show(notice.isNotEmpty())
         val screen=s.monitor
-        monitorCard.show(screen!=null)
-        tools.show(screen==null && !s.liveVoice.active)
-        bar.show(!s.liveVoice.active && (!s.grid || screen?.guidance==true || s.voiceActive))
+        monitorCard.show(s.showMonitor)
+        tools.show(screen==null && !s.liveVoice.active &&
+            (s.options || s.grid || s.sharing || s.confirm || s.control))
+        bar.show(s.liveEditor || !s.liveVoice.active && (!s.grid || screen?.guidance==true || s.voiceActive))
         if(s.liveVoice.active){read.show(false);status.show(false)}
         if(screen!=null) {
             if(!s.voiceActive && !s.rawStatus && s.statusKind==DockStatusKind.NONE)status.show(false)
             val refresh=retint || before.liveVoice.active!=s.liveVoice.active
             if(before.monitor!=screen || refresh || lastGridLangSignature!=currentGridLangSignature())
                 updateMonitor(screen,before.monitor,refresh)
-            input.hint="${SolLabels.show("屏")} ${screen.number} · ${SolLabels.show("补充指令")}"
-            label.text=SolLabels.show(if(screen.waiting)"等待确认" else screen.status)
-            headerDot.contentDescription=label.text
+            if(!s.liveVoice.active) {
+                input.hint="${SolLabels.show("屏")} ${screen.number} · ${SolLabels.show("补充指令")}"
+                label.text=SolLabels.show(if(screen.waiting)"等待确认" else screen.status)
+                headerDot.contentDescription=label.text
+            }
             read.show(false)
             close.show(false)
         }
-        if(before.monitor?.key!=screen?.key)scroll.scrollTo(0,0)
+        if(before.monitor?.key!=screen?.key || before.options!=s.options ||
+            before.liveVoice.session!==s.liveVoice.session)scroll.scrollTo(0,0)
         val showGrid=s.grid&&s.showScreenPicker&&screen==null&&!s.liveVoice.active
         grid.show(showGrid)
         val gridLangChanged = lastGridLangSignature != currentGridLangSignature()

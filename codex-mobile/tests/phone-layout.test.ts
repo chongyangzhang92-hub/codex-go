@@ -87,11 +87,12 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
   });
   const encodedLayouts:string[]=[],wire:string[]=[];
   const observed=new Set<any>();
+  const composerObservers=new Set<Function>();
   let resize:Function,mutation:Function,attributes:string[],forward:Function,changed:Function;
   const window:any={...events(),visualViewport:viewport,solnextBrowser:{connect(fn:Function){forward=fn}},...environment};
   window.top=window;
   runInNewContext(source,{
-    sessionStorage:environment.sessionStorage,window,document,location,innerWidth:400,innerHeight:800,AbortController,Node:{DOCUMENT_POSITION_FOLLOWING:4},
+    sessionStorage:environment.sessionStorage,window,document,location,innerWidth:400,innerHeight:800,AbortController,Node:{DOCUMENT_POSITION_FOLLOWING:4,DOCUMENT_POSITION_DISCONNECTED:1},
     __codexApplyMobileModel:environment.__codexApplyMobileModel,
     JSON:{parse:JSON.parse,stringify(value:any){
       const raw=JSON.stringify(value);
@@ -113,11 +114,12 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
     MutationObserver:class{
       constructor(private fn:Function){}
       observe(el:any,options:any){
+        if(el===composer)composerObservers.add(this.fn);
         if(el===editor)changed=this.fn;
         if(el===root){mutation=this.fn;attributes=options.attributeFilter}
         if(el===host){expect(options.attributeFilter).toContain("aria-current");settingsChange=this.fn}
       }
-      disconnect(){if(this.fn===settingsChange)settingsChange=undefined}
+      disconnect(){composerObservers.delete(this.fn);if(this.fn===settingsChange)settingsChange=undefined}
     },
   });
   const port:any={postMessage(s:string){wire.push(s);messages.push(JSON.parse(s))},close(){}};
@@ -133,8 +135,8 @@ function fixture(clock?:{setTimeout:Function,clearTimeout:Function,now:()=>numbe
     return flush();
   }
   return {
-    created,attrs,observed,composer,editor,header,bar,frames,frame,document,viewport,window,messages,flush,
-    location,encodedLayouts,wire,deleted,
+    created,attrs,observed,composer,editor,header,bar,frames,frame,document,viewport,window,messages,flush,attribute,
+    location,encodedLayouts,wire,deleted,composerObservers,
     enqueue:(msg:any)=>port.onmessage({data:JSON.stringify(msg)}),
     receive:(msg:any)=>{port.onmessage({data:JSON.stringify(msg)});return flush()},
     mutate:(records:object[])=>mutation(records),editorChanged:(records:object[]=[])=>changed(records),
@@ -1540,6 +1542,44 @@ test("only a trusted gesture on the interrupted last turn can fill an empty draf
   }
 });
 
+test("remounting the same error keeps both actions without counting another request",()=>{
+  const f=fixture();
+  let turnKey="private-turn-a", status=502;
+  f.location.pathname="/thread/private-thread";
+  let item:any;
+  const row={matches:(s:string)=>s==='[data-transcript-key^="system-error"]',
+    querySelector:(s:string)=>s==="span[data-codex-phone-problem]"?item:null};
+  const turn={querySelectorAll:()=>[row],getAttribute:(name:string)=>name==="data-turn-key"?turnKey:null};
+  const main={querySelector:()=>f.header,querySelectorAll:()=>[turn]};
+  f.composer.closest=(s:string)=>s==="main"?main:null;
+  f.composer.querySelectorAll=()=>[];
+  const reports=()=>f.messages.filter(m=>m.type==="chat-diagnostic");
+  const show=()=>{
+    const parent=f.document.createElement();
+    item=f.document.createElement();item.parentElement=parent;
+    item.closest=(s:string)=>s==="[data-turn-key]"?turn:null;
+    item.hasAttribute=(name:string)=>item.getAttribute(name)!=null;
+    item.setAttribute("data-codex-phone-problem","gateway");
+    item.setAttribute("data-codex-phone-status",String(status));
+    item.setAttribute("data-codex-phone-interrupted","");
+    item.textContent="private body";
+    f.window.emit("pageshow");f.flush();
+    expect(parent.children).toHaveLength(2);
+    return parent;
+  };
+  show();show();const last=show();
+  expect(reports()).toEqual([{type:"chat-diagnostic",code:"chat_http",status:502}]);
+  last.children[1].onclick({isTrusted:true});
+  expect(f.messages.some(m=>m.type==="open" && m.page==="diagnostics")).toBe(true);
+  status=524;show();show();
+  turnKey="private-turn-b";show();show();
+  f.location.pathname="/thread/another";show();show();
+  f.location.pathname="/thread/private-thread";show();
+  expect(reports().map(m=>m.status)).toEqual([502,524,524,524]);
+  expect(JSON.stringify(reports())).not.toContain("private");
+  expect(f.messages.filter(m=>m.type==="send")).toHaveLength(0);
+});
+
 test("live inline and restored stream interruptions retain private diagnostics and require a manual draft gesture",()=>{
   const i18n=require("../android/i18n.js");
   const translated="回复中断，部分操作可能已执行。请先核对进度，再决定是否继续。";
@@ -2283,6 +2323,32 @@ test("tapping or focusing the composer editor emits composer-focus while buttons
 
 
 // Drive the renderer from the same port, composer and desktop lifecycle as Android.
+test("voice orb drawing does not poll chat layout or pin an outdated size",()=>{
+  const start=source.indexOf("function observeVoiceOrbSize(");
+  const end=source.indexOf("let orb=null;",start);
+  expect(start).toBeGreaterThan(0);
+  let update:Function=()=>{},target:any,reads=0;
+  const measure=runInNewContext("("+source.slice(start,end).trim()+")",{
+    ResizeObserver:class{
+      constructor(f:Function){update=f}
+      observe(host:any){target=host}
+      disconnect(){target=null}
+    },
+  });
+  const controller=new AbortController();
+  const host={get clientWidth(){reads++;return 49}};
+  const getSize=measure(host,controller.signal);
+  expect(target).toBe(host);
+  for(let i=0;i<120;i++)expect(getSize()).toBe(49);
+  for(const width of [0,47.75,55.25]){
+    update([{target:host,contentRect:{width}},{target:{},contentRect:{width:800}}]);
+    expect(getSize()).toBe(Math.round(width));
+  }
+  expect(reads).toBe(1);
+  controller.abort();
+  expect(target).toBeNull();
+});
+
 function voiceTurn(path="/thread/alpha"){
   let time=0, seq=0, clicks=0;
   const timers=new Map<number,{run:Function,due:number}>();
@@ -2300,12 +2366,12 @@ function voiceTurn(path="/thread/alpha"){
   f.window.codexAppendDraft=(text:string)=>{f.editor.innerText=text;return true};
   Object.assign(f.location,{pathname:path,origin:"https://local.test"});
   f.state({chatVoice:true});
-  function advance(ms:number){
+  function advance(ms:number,paint=true){
     const until=time+ms;
     for(;;){
       const entry=[...timers.entries()].sort((a,b)=>a[1].due-b[1].due)[0];
       if(!entry || entry[1].due>until)break;
-      timers.delete(entry[0]);time=entry[1].due;entry[1].run();f.flush();
+      timers.delete(entry[0]);time=entry[1].due;entry[1].run();if(paint)f.flush();
     }
     time=until;
   }
@@ -2316,11 +2382,11 @@ function voiceTurn(path="/thread/alpha"){
     f.window.emit("message",{origin:"https://local.test",source,
       data:{type:"mcp-notification",hostId:"local",method,params:{threadId,turn:{id,status}}}});
   }
-  function render(id:string,text:string,thread="alpha"){
+  function render(id:string,text:string,thread="alpha",prompt="同一句话"){
     const row=node(),user=node(),answer=node(),item=node();
     users.push(user);
     row.dataset.contentSearchTurnKey=id;
-    user.textContent="同一句话";
+    user.textContent=prompt;
     user.closest=(s:string)=>s==="[data-content-search-turn-key]"?row:null;
     user.compareDocumentPosition=(v:any)=>v===answer?4:2;
     row.querySelectorAll=(s:string)=>s==='[data-completed-response-item] [data-markdown-text-style="assistant-message"]'?[answer]:[];
@@ -2332,6 +2398,909 @@ function voiceTurn(path="/thread/alpha"){
   }
   return {f,send,event,render,advance,stop,button,clicks:()=>clicks,results:()=>f.messages.filter(m=>m.type==="chat-voice-result")};
 }
+
+function voicePhaseFixture(){
+  const f=fixture();
+  const state={chatVoice:true,chatVoiceId:"session",chatPhase:"LISTEN",task:false,running:false,preview:false,
+    voiceActive:false,reconnectRequired:false,action:"运行",replyAnimation:true,expanded:false,model:"local"};
+  f.location.pathname="/thread/alpha";
+  const chat=f.created.find(el=>el.id==="codex-chat-voice");
+  const trail=f.document.createElement(),query=f.composer.querySelector;
+  f.composer.querySelector=(s:string)=>s==="[data-composer-trailing-controls]"?trail:query(s);
+  trail.querySelectorAll=()=>[];
+  chat.before=(el:any)=>{el.parentElement=trail;el.nextElementSibling=chat;el.isConnected=true};
+  const send=f.created.find(el=>el.id==="codex-phone-send");
+  send.before=(el:any)=>{el.parentElement=trail;el.nextElementSibling=send;el.isConnected=true};
+  chat.isConnected=true;
+  f.state(state);
+  const all=f.document.querySelectorAll;
+  let mounts=0;
+  f.document.querySelectorAll=(s:string)=>{if(s===composerSelector)mounts++;return all(s)};
+  return {f,state,chat,mounts:()=>mounts};
+}
+
+test("ordinary chat phase changes reuse live controls without losing a pending layout or hiding the orb",()=>{
+  const {f,state,chat,mounts}=voicePhaseFixture();
+  const orb=f.created.find(el=>el.id==="codex-chat-voice-orb");
+  for(const chatPhase of ["WAIT","READ","LISTEN"]){
+    f.enqueue({type:"state",...state,chatPhase});
+    expect(f.frames).toHaveLength(0);
+    expect(orb.parentElement).toBe(chat);
+    expect(orb.isConnected).toBe(true);
+    expect(chat.getAttribute("aria-pressed")).toBe("true");
+  }
+  expect(mounts()).toBe(0);
+  f.window.emit("pageshow");
+  f.state({...state,chatPhase:"WAIT"});
+  expect(mounts()).toBe(1);
+  f.state({...state,chatVoice:false,chatPhase:"IDLE"});
+  expect(mounts()).toBe(2);
+  expect(orb.isConnected).toBe(false);
+  expect(chat.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("phase optimization resynchronizes on missed states, changed payloads, new ports or local changes",()=>{
+  for(const kind of ["missed","duplicate","session","field","missing-key","new-key","port","path","detached","hidden","local"]){
+    const {f,state,chat,mounts}=voicePhaseFixture();
+    const next:any={...state,chatPhase:"WAIT"};
+    if(kind==="missed")next.chatPhase="READ";
+    if(kind==="duplicate")next.chatPhase="LISTEN";
+    if(kind==="session")next.chatVoiceId="other";
+    if(kind==="field")next.replyAnimation=false;
+    if(kind==="missing-key")delete next.expanded;
+    if(kind==="new-key")next.unknown=true;
+    if(kind==="path")f.location.pathname="/thread/beta";
+    if(kind==="detached")chat.isConnected=false;
+    if(kind==="hidden")f.document.hidden=true;
+    if(kind==="local")f.receive({type:"quote",id:"q",path:"/thread/beta",task:true,text:"暂存"});
+    if(kind==="port"){
+      const port:any={postMessage(){},close(){}};
+      f.window.emit("message",{data:"codex.mobile/1",source:null,ports:[port]});
+      f.flush();
+      const before=mounts();
+      port.onmessage({data:JSON.stringify({type:"state",...next})});f.flush();
+      expect(mounts()).toBeGreaterThan(before);
+    }else{
+      const before=mounts();
+      f.state(next);
+      expect([kind,mounts()>before]).toEqual([kind,true]);
+      if(kind==="field")expect(f.window.__mobileReplyAnimation).toBe(false);
+      if(kind==="local")expect(f.attrs.has("data-codex-task")).toBe(false);
+    }
+  }
+});
+
+function readyVoiceSend(a:ReturnType<typeof voiceTurn>,signal="disabled"){
+  const button=a.button;
+  button.disabled=false;
+  button.removeAttribute("aria-disabled");
+  const records=signal==="mount"?[{type:"childList",addedNodes:[button]}]:
+    [{type:"attributes",target:button,attributeName:signal,oldValue:signal==="disabled"?"":"true"}];
+  const observers=[...a.f.composerObservers];
+  const notify=()=>observers.forEach(fn=>fn(records));
+  notify();
+  return notify;
+}
+
+test("an enabled native voice send wakes before paint or polling and only clicks once",()=>{
+  for(const signal of ["disabled","aria-disabled","mount","poll","paint-first"]){
+    const a=voiceTurn(),f=a.f;
+    if(signal==="aria-disabled")a.button.setAttribute("aria-disabled","true");
+    else a.button.disabled=true;
+    const send={type:"chat-voice-send",id:"ready",path:f.location.pathname,text:"收到请回复"};
+    const click=a.button.click;
+    a.button.click=()=>{
+      expect(f.editor.getAttribute("inputmode")).toBe("none");
+      expect(f.composerObservers.size).toBe(0);
+      click();f.enqueue(send);
+      a.event("turn/started","one","inProgress");
+    };
+    f.enqueue(send);
+    if(signal==="poll")f.flush();
+    const notify=readyVoiceSend(a,signal==="poll"||signal==="paint-first"?"disabled":signal);
+    notify();
+    expect(a.clicks()).toBe(0);
+    if(signal==="paint-first")f.flush();
+    a.advance(0,false);
+    expect(a.clicks()).toBe(1);
+    expect(f.editor.getAttribute("inputmode")).toBeNull();
+    notify();f.flush();a.advance(64);
+    a.render("one","已收到。","alpha",send.text);a.event("turn/completed","one");a.advance(1550);
+    expect(a.results().map(m=>m.text)).toEqual(["已收到。"]);
+    expect(a.clicks()).toBe(1);
+    expect(f.composerObservers.size).toBe(0);
+  }
+});
+
+test("a queued voice wake rechecks the editor, session and real send control and preserves drafts",()=>{
+  for(const mode of ["edit","undo","ime","port","session","route","duplicate","disabled","stop","overlay","attachment","hidden","removed"]){
+    const a=voiceTurn(),f=a.f;
+    a.button.disabled=true;
+    f.enqueue({type:"chat-voice-send",id:"wait",text:"原话",path:f.location.pathname});
+    const notify=readyVoiceSend(a);
+    if(mode==="edit")f.editor.innerText="用户改写";
+    if(mode==="undo")f.document.emit("input",{target:f.editor,isTrusted:true});
+    if(mode==="ime")f.document.emit("compositionstart",{target:f.editor,isTrusted:true});
+    if(mode==="port")f.window.emit("message",{data:"codex.mobile/1",source:null,ports:[{postMessage(){},close(){}}]});
+    if(mode==="session")f.enqueue({type:"state",chatVoice:true,chatVoiceId:"another"});
+    if(mode==="route")f.location.pathname="/thread/beta";
+    if(mode==="duplicate"){
+      const query=f.composer.querySelectorAll;
+      f.composer.querySelectorAll=(s:string)=>s.includes("trailing-controls")?[a.button,a.button]:query(s);
+    }
+    if(mode==="disabled")a.button.disabled=true;
+    if(mode==="stop")a.stop.isConnected=true;
+    if(mode==="overlay")f.attrs.add("data-codex-drawer-open");
+    if(mode==="attachment")f.editor.querySelector=()=>({nodeName:"IMG"});
+    if(mode==="hidden")f.document.hidden=true;
+    if(mode==="removed")a.button.isConnected=false;
+    a.advance(0,false);notify();
+    // Rejecting a send on the fallback frame can enqueue a separate layout.
+    for(const fn of f.frames.splice(0))fn();
+    f.flush();a.advance(1600);
+    expect([mode,a.clicks(),f.composerObservers.size]).toEqual([mode,0,0]);
+    expect(f.editor.innerText).toBe(mode==="edit"?"用户改写":"原话");
+    expect(f.deleted).toEqual([]);
+  }
+});
+
+test("unrelated composer changes cannot rush send and a missing wake still has a frame fallback",()=>{
+  const a=voiceTurn(),f=a.f;
+  f.enqueue({type:"chat-voice-send",id:"ordinary",text:"原话",path:f.location.pathname});
+  const other=f.document.createElement();
+  for(const observe of f.composerObservers)observe([
+    {type:"attributes",target:other,attributeName:"disabled",oldValue:""},
+    {type:"childList",addedNodes:[other]},
+  ]);
+  a.advance(0,false);
+  expect(a.clicks()).toBe(0);
+  f.flush();
+  expect(a.clicks()).toBe(1);
+  expect(f.composerObservers.size).toBe(0);
+});
+
+test("voice send rechecks a newly opened dialog and a focused field before the next layout",()=>{
+  for(const kind of ["dialog","other-field"]){
+    const a=voiceTurn(),f=a.f;
+    a.button.disabled=true;
+    f.enqueue({type:"chat-voice-send",id:"wait",text:"原话",path:f.location.pathname});
+    readyVoiceSend(a);
+    const el=f.document.createElement();
+    if(kind==="dialog"){
+      const all=f.document.querySelectorAll;
+      f.document.querySelectorAll=(s:string)=>s.includes('[role="alertdialog"]')?[el]:all(s);
+    }else{
+      el.closest=(s:string)=>s.includes("textarea")?el:null;
+      f.document.activeElement=el;
+    }
+    a.advance(0,false);
+    expect([kind,a.clicks()]).toEqual([kind,0]);
+    for(const fn of f.frames.splice(0))fn();
+    f.flush();a.advance(1400);
+    expect(a.clicks()).toBe(0);
+    expect(f.editor.innerText).toBe("原话");
+    expect(f.composerObservers.size).toBe(0);
+  }
+});
+
+test("a replaced send cannot inherit the old control's wake and a failed insertion releases its observer",()=>{
+  for(const mode of ["replace","throw","cancel"]){
+    const a=voiceTurn(),f=a.f;
+    a.button.disabled=true;
+    if(mode!=="replace")f.window.codexAppendDraft=(text:string)=>{
+      f.editor.innerText=text;
+      readyVoiceSend(a);
+      if(mode==="throw")throw Error("Editor was replaced");
+      f.enqueue({type:"state",chatVoice:false});return true;
+    };
+    f.enqueue({type:"chat-voice-send",id:"change",text:"原话",path:f.location.pathname});
+    let replacementClicks=0;
+    if(mode==="replace"){
+      readyVoiceSend(a);
+      const next=f.document.createElement(),query=f.composer.querySelectorAll;
+      next.ariaLabel="Send";next.click=()=>replacementClicks++;
+      f.composer.querySelectorAll=(s:string)=>s.includes("trailing-controls")?[next]:query(s);
+    }
+    a.advance(0,false);
+    expect(replacementClicks).toBe(0);
+    f.flush();a.advance(100);
+    expect(a.clicks()).toBe(0);
+    expect(replacementClicks).toBe(mode==="replace"?1:0);
+    expect(f.composerObservers.size).toBe(0);
+    expect(f.editor.getAttribute("inputmode")).toBeNull();
+  }
+});
+
+// While an item is growing the desktop exposes response-update-* but only sets
+// completed-response-item and final-response after that item has finished.
+function finalVoiceRow(a:ReturnType<typeof voiceTurn>,text="春天到了。接下",key="one"){
+  const {item,row,answer}=a.render(key,text);
+  const id="message-one";
+  delete item.dataset.completedResponseItem;
+  Object.assign(item.dataset,{responseUpdateItem:id,responseUpdateHost:"local",responseUpdateTurn:"one"});
+  row.querySelectorAll=(s:string)=>s.startsWith("[data-response-update-item]") ||
+    (s.startsWith("[data-completed-response-item]") && item.dataset.completedResponseItem)?[answer]:[];
+  answer.closest=(s:string)=>s==="[data-response-update-item]" || s==="[data-completed-response-item]"?item:null;
+  function packet(method:string,fields:any={},changes:any={}){
+    const meta={type:"agentMessage",id,phase:"final_answer",...fields};
+    Object.defineProperty(meta,"text",{get(){throw Error("Never speak window message text")}});
+    const {source=a.f.window,origin="https://local.test",hostId="local",...rest}=changes;
+    a.f.window.emit("message",{origin,source,data:{type:"mcp-notification",hostId,method,
+      params:{threadId:"alpha",turnId:"one",item:meta,...rest}}});
+  }
+  function done(){
+    Object.assign(item.dataset,{completedResponseItem:id,finalResponse:"true"});
+    packet("item/completed");
+  }
+  const progress=()=>a.f.messages.filter(m=>m.type==="chat-voice-progress");
+  return {item,row,answer,packet,done,progress};
+}
+
+test("explicit final speech uses stable cumulative rendered prefixes and one full result",()=>{
+  const a=voiceTurn();
+  a.send("speak");a.event("turn/started","one","inProgress");a.stop.isConnected=true;
+  const r=finalVoiceRow(a);
+  r.packet("item/started");
+  a.advance(60);
+  expect(r.progress()).toEqual([]);
+  a.advance(30);
+  expect(r.progress()).toEqual([{type:"chat-voice-progress",path:"/thread/alpha",id:"speak",text:"春天到了。"}]);
+  r.answer.textContent+="来是夏天！未完";
+  for(let i=0;i<500;i++)a.event("item/agentMessage/delta","one");
+  a.advance(250);r.packet("item/started");a.advance(200);
+  expect(r.progress().map(m=>m.text)).toEqual(["春天到了。","春天到了。接下来是夏天！"]);
+  expect(a.results()).toEqual([]);
+  r.done();a.stop.isConnected=false;
+  a.event("turn/completed","one");
+  a.advance(48);expect(a.results()).toEqual([]);
+  a.advance(55);
+  expect(a.results().map(m=>m.text)).toEqual([r.answer.textContent]);
+  a.event("turn/completed","one");a.advance(1700);
+  expect(a.results()).toHaveLength(1);
+  expect(a.clicks()).toBe(1);
+});
+
+test("explicit final speech promptly follows a late server row and still waits for stable DOM text",()=>{
+  for(const mode of ["optimistic","unmounted","home"]){
+    const a=voiceTurn(mode==="home"?"/":"/thread/alpha");
+    a.send("late");a.event("turn/started","one","inProgress");
+    a.f.location.pathname="/thread/alpha";
+    const r=finalVoiceRow(a,"这是完整的首句。后文",mode==="optimistic"?"client-key":"one");
+    const users=a.f.document.querySelectorAll("[data-user-message-bubble]");
+    const user=mode==="optimistic"?null:users.pop();
+    r.packet("item/started");a.advance(32);
+    expect(r.progress()).toEqual([]);
+    if(user)users.push(user);
+    r.row.dataset.contentSearchTurnKey="one";
+    // The 64 ms check can only establish a candidate. Neither the earlier
+    // notification nor time spent with an optimistic key counts as stability.
+    a.advance(79);expect(r.progress()).toEqual([]);
+    a.advance(1);
+    expect(r.progress()).toEqual([{type:"chat-voice-progress",path:"/thread/alpha",id:"late",text:"这是完整的首句。"}]);
+    if(mode==="home")expect(a.f.messages.filter(m=>m.type.startsWith("chat-voice-")).map(m=>m.type))
+      .toEqual(["chat-voice-bound","chat-voice-progress"]);
+    r.packet("item/started");a.advance(150);
+    expect(r.progress()).toHaveLength(1);
+    r.done();a.event("turn/completed","one");a.advance(1200);
+    expect(a.results().map(m=>m.text)).toEqual([r.answer.textContent]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("waiting for a final row is bounded and duplicate receipts cannot restart fast checks",()=>{
+  for(const phase of ["final_answer","commentary",null]){
+    const a=voiceTurn();a.send("late");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,undefined,"client-key");
+    const all=a.f.document.querySelectorAll;
+    let scans=0;
+    a.f.document.querySelectorAll=(s:string)=>{if(s==="[data-user-message-bubble]")scans++;return all(s)};
+    r.packet("item/started",{phase});a.advance(1200);
+    expect(scans).toBeLessThanOrEqual(phase==="final_answer"?16:3);
+    scans=0;
+    r.packet("item/started",{phase});
+    for(let i=0;i<300;i++){a.event("item/agentMessage/delta","one");a.advance(10)}
+    expect(scans).toBeLessThanOrEqual(3);
+    expect(r.progress()).toEqual([]);
+    expect(a.results()).toEqual([]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("an interrupted, steered or disqualified final cannot speak when its row binds late",()=>{
+  for(const mode of ["session","interrupt","steer","tool","other","question","moderation","duplicate"]){
+    const {a,steer}=voiceCorrections();
+    a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"不应提前朗读。","client-key");
+    r.packet("item/started");a.advance(32);
+    if(mode==="session")a.f.state({chatVoice:false});
+    if(mode==="interrupt")a.event("turn/completed","one","interrupted");
+    if(mode==="steer")steer(1);
+    if(mode==="tool")r.packet("item/started",{type:"mcpToolCall",id:"tool"});
+    if(mode==="other")a.event("turn/started","other","inProgress");
+    if(mode==="question")r.packet("item/started",{questions:[{}]});
+    if(mode==="moderation")r.packet("item/started",{moderation:{}});
+    if(mode==="duplicate")r.row.querySelectorAll=()=>[r.answer,r.answer];
+    r.row.dataset.contentSearchTurnKey="one";
+    a.advance(1400);
+    expect(r.progress()).toEqual([]);
+    expect(a.results().some(m=>m.text)).toBe(false);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("voice binds a new thread before speaking and ignores stale session callbacks",()=>{
+  const a=voiceTurn("/");
+  a.send("speech");a.event("turn/started","one","inProgress");
+  a.f.location.pathname="/thread/alpha";
+  const r=finalVoiceRow(a,"The book is here. The next");
+  r.packet("item/started");a.advance(190);
+  expect(a.f.messages.filter(m=>m.type.startsWith("chat-voice-")).map(m=>m.type))
+    .toEqual(["chat-voice-bound","chat-voice-progress"]);
+  expect(r.progress()[0].text).toBe("The book is here.");
+  a.f.state({chatVoice:true,chatVoiceId:"another-conversation"});
+  r.answer.textContent+=" page.";r.done();a.event("turn/completed","one");a.advance(600);
+  expect(r.progress()).toHaveLength(1);
+  expect(a.results()).toHaveLength(0);
+});
+
+test("voice rejects untrusted or ambiguous streams before early speech",()=>{
+  const cases=[
+    {fields:{phase:"commentary"}},{fields:{phase:null}},{fields:{delivery:"async"}},
+    {fields:{type:"commandExecution"}},{fields:{type:"reasoning"}},{fields:{type:"mcpToolCall"}},
+    {fields:{structuredOutput:{}}},{fields:{requestUserInputAsync:{}}},{fields:{id:"prior"}},
+    {changes:{hostId:"remote"}},{changes:{threadId:"beta"}},{changes:{source:{}}},
+    {changes:{origin:"https://elsewhere.test"}},{changes:{turnId:"another"}},
+    {data:{responseUpdateThread:"beta"}},{data:{responseUpdateHost:"remote"}},
+    {data:{responseUpdateTurn:"prior"}},{data:{responseUpdateItem:"prior"}},{data:{finalResponse:"false"}},
+    {data:{completedResponseItem:"message-one"}},{key:"prior"},
+  ];
+  for(const scenario of cases){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,undefined,scenario.key);
+    Object.assign(r.item.dataset,scenario.data);
+    r.packet("item/started",scenario.fields,scenario.changes);a.advance(250);
+    expect(r.progress()).toEqual([]);
+  }
+});
+
+test("no partial, hidden, code, decimal or URL can become a spoken prefix",()=>{
+  for(const text of ["未完成的句子","The number is 3.14", "Dr. Gray","https://invalid.example/hi.","<think>内文。</think>"]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,text);r.packet("item/started");a.advance(200);
+    expect(r.progress()).toEqual([]);
+  }
+  for(const kind of ["inert","code","hidden","tool","lost","cancelled"]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a);r.packet("item/started");a.advance(30);
+    if(kind==="inert")r.answer.isConnected=false;
+    if(kind==="code")r.answer.querySelector=()=>({nodeName:"CODE"});
+    if(kind==="hidden")a.f.document.hidden=true;
+    if(kind==="tool")r.packet("item/started",{type:"mcpToolCall",id:"tool"});
+    if(kind==="lost")a.f.location.pathname="/thread/other";
+    if(kind==="cancelled")a.event("turn/completed","one","interrupted");
+    a.advance(380);expect(r.progress()).toEqual([]);
+  }
+});
+
+test("an edit, repeated packet or steering cannot replay or extend stale speech",()=>{
+  const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+  const r=finalVoiceRow(a,"旧句。");r.packet("item/started");a.advance(35);
+  r.answer.textContent="新句。";a.advance(68);expect(r.progress()).toEqual([]);
+  a.advance(100);expect(r.progress().map(m=>m.text)).toEqual(["新句。"]);
+  r.answer.textContent="改写整段。不可追加。";r.packet("item/started");a.advance(400);
+  expect(r.progress()).toHaveLength(1);
+  const b=voiceCorrections();
+  b.a.event("turn/started","one","inProgress");
+  const live=finalVoiceRow(b.a);live.packet("item/started");b.a.advance(120);
+  expect(live.progress()).toHaveLength(1);
+  const request=b.steer(1);b.a.advance(0);b.ack(request);live.answer.textContent+="来不读。";
+  live.packet("item/started");b.a.advance(400);
+  expect(live.progress()).toHaveLength(1);
+  expect(b.a.clicks()).toBe(1);
+});
+
+test("an explicit commentary item cannot become an unphased final reply",()=>{
+  const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+  const r=finalVoiceRow(a);r.packet("item/started",{phase:"commentary"});
+  r.item.dataset.completedResponseItem="message-one";
+  r.packet("item/completed",{phase:"commentary"});a.event("turn/completed","one");a.advance(12000);
+  expect(r.progress()).toEqual([]);
+  expect(a.results().map(m=>m.text)).toEqual([""]);
+});
+
+test("an unphased pair is silent until turn success, then needs 64ms of stable rendered text",()=>{
+  for(const phase of [null,undefined]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"已经核实。");
+    r.packet("item/started",{phase});
+    r.item.dataset.completedResponseItem="message-one";
+    r.packet("item/completed",{phase});
+    a.advance(1250);
+    expect(r.progress()).toEqual([]);
+    expect(a.results()).toEqual([]);
+    a.event("turn/completed","one");
+    a.advance(79);expect(a.results()).toEqual([]);
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["已经核实。"]);
+    a.event("turn/completed","one");a.advance(1400);
+    expect(r.progress()).toEqual([]);
+    expect(a.results()).toHaveLength(1);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+function voiceControlsFrame(a:ReturnType<typeof voiceTurn>){
+  const target=a.f.document.createElement();
+  target.closest=(s:string)=>s.includes("[data-composer-trailing-controls]")?target:null;
+  const contains=a.f.composer.contains;
+  a.f.composer.contains=(el:any)=>el===target || contains(el);
+  a.f.mutate([{type:"childList",target,addedNodes:[a.button],removedNodes:[a.stop]}]);
+  a.f.composer.contains=contains;
+  a.f.flush();
+}
+
+test("the existing controls frame can start, but cannot backdate, a confirmed voice reply's stable interval",()=>{
+  for(const phase of [null,"final_answer"]){
+    const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"已完成。");
+    r.packet("item/started",{phase});
+    r.packet("item/completed",{phase});
+    if(phase)Object.assign(r.item.dataset,{completedResponseItem:"message-one",finalResponse:"true"});
+    a.stop.isConnected=true;
+    a.event("turn/completed","one");
+    a.advance(21); // First check at 16 ms. The next ordinary poll is due at 48 ms.
+    a.stop.isConnected=false;
+    r.item.dataset.completedResponseItem="message-one";
+    voiceControlsFrame(a);
+    a.advance(63);expect(a.results()).toEqual([]);
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["已完成。"]);
+    voiceControlsFrame(a);a.advance(1200);
+    expect(r.progress()).toEqual([]);
+    expect(a.results()).toHaveLength(1);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("busy control frames don't consume the Stop removal wake or scan the transcript",()=>{
+  const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+  const r=finalVoiceRow(a,"完成。");
+  r.packet("item/started",{phase:null});r.item.dataset.completedResponseItem="message-one";
+  r.packet("item/completed",{phase:null});a.stop.isConnected=true;
+  a.event("turn/completed","one");a.advance(21);
+  let checks=0;
+  const all=a.f.document.querySelectorAll;
+  a.f.document.querySelectorAll=(s:string)=>{if(s==="[data-user-message-bubble]")checks++;return all(s)};
+  for(let i=0;i<12;i++){voiceControlsFrame(a);a.advance(1)}
+  expect(checks).toBe(0);
+  a.stop.isConnected=false;
+  voiceControlsFrame(a);
+  expect(checks).toBe(1);
+  a.advance(63);expect(a.results()).toEqual([]);
+  a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["完成。"]);
+  expect(a.clicks()).toBe(1);
+});
+
+test("a voice reply can mount before or after Stop disappears, then needs the full 64ms",()=>{
+  for(const phase of [null,"final_answer"])for(const first of ["stop","item"]){
+    const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"已完成。");
+    r.packet("item/started",{phase});r.packet("item/completed",{phase});
+    a.stop.isConnected=true;
+    a.event("turn/completed","one");a.advance(21);
+    const stop=()=>{a.stop.isConnected=false;voiceControlsFrame(a)};
+    const item=()=>{
+      r.item.dataset.completedResponseItem="message-one";
+      a.f.attribute("data-completed-response-item",r.item);
+      if(phase){
+        r.item.dataset.finalResponse="true";
+        a.f.attribute("data-final-response",r.item);
+      }
+    };
+    if(first==="stop")stop();else item();
+    a.advance(5);
+    if(first==="stop")item();else stop();
+    a.advance(63);expect(a.results()).toEqual([]);
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["已完成。"]);
+    expect(r.progress()).toEqual([]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("only the completed voice item in this turn can wake a controls-free frame once",()=>{
+  const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+  const r=finalVoiceRow(a,"已完成。");
+  r.packet("item/started",{phase:null});r.packet("item/completed",{phase:null});
+  a.event("turn/completed","one");a.advance(21);
+  const all=a.f.document.querySelectorAll;
+  let checks=0;
+  a.f.document.querySelectorAll=(s:string)=>{if(s==="[data-user-message-bubble]")checks++;return all(s)};
+  r.item.dataset.completedResponseItem="message-one";
+  for(const changed of [{responseUpdateThread:"foreign"},{responseUpdateHost:"remote"},
+    {responseUpdateTurn:"other"},{responseUpdateItem:"other"},{completedResponseItem:"other"}]){
+    const node=a.f.document.createElement();
+    node.dataset={...r.item.dataset,...changed};
+    a.f.mutate([{type:"attributes",attributeName:"data-completed-response-item",target:node}]);
+    expect(a.f.frames).toHaveLength(0);
+  }
+  expect(checks).toBe(0);
+  const commit={type:"childList",target:r.row,addedNodes:[r.item],removedNodes:[]};
+  a.f.mutate([commit]);a.f.mutate([commit]);
+  expect(a.f.frames).toHaveLength(1);
+  a.f.flush();expect(checks).toBe(1);
+  a.f.mutate([commit]);expect(a.f.frames).toHaveLength(0);
+  a.advance(63);expect(a.results()).toEqual([]);
+  a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["已完成。"]);
+  expect(a.clicks()).toBe(1);
+});
+
+test("a wrapped reply or removed Stop can wake one frame without shortening the stable interval",()=>{
+  for(const phase of [null,"final_answer"])for(const kind of ["item","stop"]){
+    const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"回复已完成。");
+    r.packet("item/started",{phase});r.packet("item/completed",{phase});
+    a.stop.isConnected=true;
+    a.event("turn/completed","one");a.advance(21);
+    a.stop.isConnected=false;
+    r.item.dataset.completedResponseItem="message-one";
+    if(phase)r.item.dataset.finalResponse="true";
+    const added=kind==="item",wrapper=a.f.document.createElement();
+    const other=a.f.document.createElement();
+    other.dataset={...r.item.dataset,responseUpdateTurn:"other"};
+    other.ariaLabel="Send";
+    wrapper.isConnected=other.isConnected=added;
+    wrapper.childElementCount=2;
+    let scans=0;
+    wrapper.querySelectorAll=(selector:string)=>{
+      expect(selector).toBe(added?"[data-completed-response-item]":'button[aria-label],[data-testid="stop-button"]');
+      scans++;
+      return [other,added?r.item:a.stop];
+    };
+    const change={type:"childList",target:added?r.row:a.f.editor,
+      addedNodes:added?[wrapper]:[],removedNodes:added?[]:[wrapper]};
+    a.f.mutate([change]);a.f.mutate([change]);
+    expect(scans).toBe(1);
+    expect(a.f.frames).toHaveLength(1);
+    a.f.flush();
+    a.advance(63);expect(a.results()).toEqual([]);
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["回复已完成。"]);
+    a.advance(1000);expect(a.results()).toHaveLength(1);
+    expect(r.progress()).toEqual([]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("wrapped voice commits reject foreign items, unrelated removals and stale or cancelled frames",()=>{
+  for(const kind of ["foreign","send","elsewhere","reconnected","detached","pending","expired","cancel"]){
+    const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"只读本轮。");
+    r.packet("item/started",{phase:null});r.packet("item/completed",{phase:null});
+    a.stop.isConnected=true;
+    if(kind!=="pending")a.event("turn/completed","one");
+    a.advance(kind==="expired"?280:21);
+    a.stop.isConnected=false;
+    r.item.dataset.completedResponseItem="message-one";
+    const added=!["send","elsewhere","reconnected"].includes(kind);
+    const wrapper=a.f.document.createElement(),foreign=a.f.document.createElement();
+    foreign.dataset={...r.item.dataset,responseUpdateHost:"remote"};
+    wrapper.childElementCount=1;
+    wrapper.isConnected=added?kind!=="detached":kind==="reconnected";
+    let scans=0;
+    wrapper.querySelectorAll=()=>{
+      scans++;
+      if(kind==="foreign")return [foreign];
+      if(kind==="send")return [a.button];
+      return [added?r.item:a.stop];
+    };
+    a.f.mutate([{type:"childList",target:added || kind==="elsewhere"?r.row:a.f.editor,
+      addedNodes:added?[wrapper]:[],removedNodes:added?[]:[wrapper]}]);
+    expect([kind,scans]).toEqual([kind,["foreign","send","cancel"].includes(kind)?1:0]);
+    expect(a.f.frames).toHaveLength(kind==="cancel"?1:0);
+    if(kind==="cancel")a.f.state({chatVoice:false});
+    a.advance(65);
+    expect([kind,a.results(),r.progress()]).toEqual([kind,[],[]]);
+  }
+});
+
+test("a voice commit shares the Stop frame, yields to a due poll and rechecks cancellation",()=>{
+  for(const kind of ["together","cancel","poll"]){
+    const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"完成。");
+    r.packet("item/started",{phase:null});r.packet("item/completed",{phase:null});
+    a.stop.isConnected=true;
+    a.event("turn/completed","one");a.advance(kind==="poll"?44:21);
+    const all=a.f.document.querySelectorAll;
+    let checks=0;
+    a.f.document.querySelectorAll=(s:string)=>{if(s==="[data-user-message-bubble]")checks++;return all(s)};
+    const text={type:"childList",target:r.answer,addedNodes:[{nodeType:3}],removedNodes:[]};
+    for(let i=0;i<100;i++)a.f.mutate([text]);
+    expect(a.f.frames).toHaveLength(0);
+    a.stop.isConnected=false;
+    r.item.dataset.completedResponseItem="message-one";
+    a.f.mutate([{type:"attributes",attributeName:"data-completed-response-item",target:r.item}]);
+    expect(checks).toBe(0);
+    expect(a.f.frames).toHaveLength(kind==="poll"?0:1);
+    if(kind==="cancel"){
+      a.f.state({chatVoice:false});a.advance(1000);
+      expect(checks).toBe(0);expect(a.results()).toEqual([]);
+      continue;
+    }
+    if(kind==="together")voiceControlsFrame(a);
+    else a.advance(4); // Use the original poll at 48 ms.
+    expect(checks).toBe(1);
+    a.advance(63);expect(a.results()).toEqual([]);
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["完成。"]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("a layout cannot accelerate an uncertain voice receipt or read text from a replaced row",()=>{
+  for(const kind of ["pending","weak","error","late","expired","foreign","duplicate","cancelled","edit"]){
+    const a=voiceTurn();a.send("spoken");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"旧句。");
+    r.packet("item/started",{phase:null});
+    r.item.dataset.completedResponseItem="message-one";
+    if(kind!=="weak")r.packet("item/completed",{phase:null});
+    a.stop.isConnected=true;
+    if(kind==="error")a.f.window.emit("message",{origin:"https://local.test",source:a.f.window,
+      data:{type:"mcp-notification",hostId:"local",method:"turn/completed",
+        params:{threadId:"alpha",turn:{id:"one",status:"completed",error:{}}}}});
+    else if(kind!=="pending")a.event("turn/completed","one");
+    a.advance(kind==="expired"?280:21);
+    if(kind==="late")r.packet("item/started",{id:"other",type:"mcpToolCall"});
+    if(kind==="foreign")r.row.dataset.contentSearchTurnKey="other";
+    if(kind==="duplicate")r.row.querySelectorAll=()=>[r.answer,r.answer];
+    if(kind==="cancelled")a.f.state({chatVoice:false});
+    a.stop.isConnected=false;
+    voiceControlsFrame(a);a.advance(5);
+    if(kind==="edit")r.answer.textContent="新句。";
+    a.advance(60);
+    expect([kind,a.results(),r.progress()]).toEqual([kind,[],[]]);
+    if(kind==="edit"){
+      a.advance(100);expect(a.results().map(m=>m.text)).toEqual(["新句。"]);
+    }
+  }
+});
+
+test("a terminal envelope can supply the missing completion receipt but never speech text",()=>{
+  for(const phase of [null,"final_answer"]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"屏幕已显示。");
+    r.packet("item/started",{phase});
+    const item={id:"message-one",type:"agentMessage",phase,
+      get text():string{throw Error("No packet text may be read")}};
+    a.f.window.emit("message",{origin:"https://local.test",source:a.f.window,data:{
+      type:"mcp-notification",hostId:"local",method:"turn/completed",
+      params:{threadId:"alpha",turn:{id:"one",status:"completed",items:[item]}}
+    }});
+    a.advance(90);expect(a.results()).toEqual([]);
+    r.item.dataset.completedResponseItem="message-one";
+    if(phase)r.item.dataset.finalResponse="true";
+    a.advance(85);expect(a.results()).toEqual([]);
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(["屏幕已显示。"]);
+    a.advance(1400);expect(a.results()).toHaveLength(1);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("an incomplete or inconsistent final envelope cannot accelerate speech",()=>{
+  for(const mode of ["no-start","other-item","additional","phase","tool","question","structured",
+    "delivery","moderated","error","late","in-progress","suspended","restarted","wrongRow"]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"仍需等候。",mode==="wrongRow"?"other":"one");
+    if(mode!=="no-start")r.packet("item/started",{phase:null});
+    if(mode==="restarted")r.packet("item/started",{phase:null});
+    if(mode==="suspended")r.packet("item/started",{id:"t",type:"mcpToolCall"});
+    const item={id:mode==="other-item"?"another":"message-one",type:mode==="tool"?"mcpToolCall":"agentMessage",
+      phase:mode==="phase"?"commentary":null,questions:mode==="question"?[{}]:null,
+      structuredOutput:mode==="structured"?{}:null,delivery:mode==="delivery"?"async":null,
+      moderation:mode==="moderated"?{}:null};
+    r.item.dataset.completedResponseItem="message-one";
+    a.f.window.emit("message",{origin:"https://local.test",source:a.f.window,data:{
+      type:"mcp-notification",hostId:"local",method:"turn/completed",
+      params:{threadId:"alpha",turn:{id:"one",status:mode==="in-progress"?"inProgress":"completed",
+        error:mode==="error"?{}:null,items:mode==="additional"?[item,item]:[item]}}
+    }});
+    if(mode==="late")r.packet("item/started",{id:"late",type:"mcpToolCall"});
+    a.advance(220);
+    expect(a.results().map(m=>m.text)).toEqual(mode==="in-progress"?[""]:[]);
+    expect(r.progress()).toEqual([]);
+  }
+});
+
+test("weak or conflicting unphased receipts cannot accelerate the ordinary completion fallback",()=>{
+  for(const scenario of ["no-start","no-end","reversed","duplicate","foreign","wrong-host","other-turn",
+    "other-item","another-agent","tool","pending","late","missing-host","missing-item","marker",
+    "other-row","growing","disconnected","code","busy","bad-start","questions","moderation"]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one",scenario==="bad-start"?"completed":"inProgress");
+    const r=finalVoiceRow(a,"已显示。",scenario==="other-row"?"older":"one");
+    r.item.dataset.completedResponseItem="message-one";
+    const start=()=>r.packet("item/started",{phase:null,questions:scenario==="questions"?[{title:"选择"}]:null});
+    const end=()=>r.packet("item/completed",{phase:null,moderation:scenario==="moderation"?{moderated:true}:null,
+      ...(scenario==="other-item"?{id:"other"}:{})},
+      scenario==="foreign"?{source:{}}:scenario==="wrong-host"?{hostId:"remote"}:scenario==="other-turn"?{turnId:"earlier"}:{});
+    const tool=()=>r.packet("item/started",{type:"mcpToolCall",id:"tool"});
+    if(scenario==="pending")tool();
+    if(scenario==="reversed")end();
+    if(scenario!=="no-start")start();
+    if(scenario==="duplicate")start();
+    if(scenario==="tool"){tool();r.packet("item/completed",{type:"mcpToolCall",id:"tool"})}
+    if(scenario!=="no-end" && scenario!=="reversed")end();
+    if(scenario==="another-agent")r.packet("item/started",{phase:null,id:"newer"});
+    if(scenario==="missing-host")delete r.item.dataset.responseUpdateHost;
+    if(scenario==="missing-item")delete r.item.dataset.responseUpdateItem;
+    if(scenario==="marker")r.item.dataset.finalResponse="true";
+    if(scenario==="disconnected")a.f.document.querySelectorAll("[data-user-message-bubble]")[0].compareDocumentPosition=()=>5;
+    if(scenario==="code")r.answer.querySelector=()=>({nodeName:"PRE"});
+    if(scenario==="busy")a.stop.isConnected=true;
+    if(scenario==="growing"){
+      const next=a.f.document.createElement(),find=r.row.querySelectorAll;
+      r.row.querySelectorAll=(s:string)=>s.startsWith("[data-response-update-item]")?[r.answer,next]:find(s);
+    }
+    a.event("turn/completed","one");
+    if(scenario==="late")tool();
+    a.advance(250);
+    expect(a.results()).toEqual([]);
+    expect(r.progress()).toEqual([]);
+    if(["no-start","no-end","reversed","duplicate","missing-host","missing-item"].includes(scenario)){
+      a.advance(20);expect(a.results().map(m=>m.text)).toEqual(["已显示。"]);
+    }
+  }
+});
+
+test("unphased completion restarts the stable interval after an edit and honors cancellation",()=>{
+  for(const cancel of [false,true]){
+    const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+    const r=finalVoiceRow(a,"旧稿。");r.packet("item/started",{phase:null});
+    r.item.dataset.completedResponseItem="message-one";r.packet("item/completed",{phase:null});
+    a.event("turn/completed","one");a.advance(31);
+    r.answer.textContent="修订稿。";a.advance(112);
+    expect(a.results()).toEqual([]);
+    if(cancel)a.f.state({chatVoice:false});
+    a.advance(1);expect(a.results().map(m=>m.text)).toEqual(cancel?[]:["修订稿。"]);
+    a.advance(1500);expect(a.results()).toHaveLength(cancel?0:1);
+  }
+});
+
+test("a final channel reported only on item completion waits for the corresponding DOM marker",()=>{
+  const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+  const r=finalVoiceRow(a,"尚未核对。");
+  r.packet("item/started",{phase:null});
+  r.packet("item/completed");a.advance(240);
+  expect(r.progress()).toEqual([]);
+  r.answer.textContent="核对完成。";
+  Object.assign(r.item.dataset,{completedResponseItem:"message-one",finalResponse:"true"});
+  a.advance(180);
+  expect(r.progress().map(m=>m.text)).toEqual(["核对完成。"]);
+  a.event("turn/completed","one");a.advance(120);
+  expect(a.results().map(m=>m.text)).toEqual(["核对完成。"]);
+});
+
+test("two visible copies or two server turns cannot authorize stale final speech",()=>{
+  const a=voiceTurn();a.send("v");a.event("turn/started","one","inProgress");
+  const r=finalVoiceRow(a);r.packet("item/started");
+  const query=r.row.querySelectorAll;
+  const other={...r.answer,textContent:"旧内容。"};
+  r.row.querySelectorAll=(selector:string)=>[other,...query(selector)];
+  a.advance(250);
+  expect(r.progress()).toEqual([]);
+  r.done();a.event("turn/completed","one");a.advance(700);
+  expect(a.results()).toEqual([]);
+  other.isConnected=false;
+  a.advance(480);
+  expect(a.results().map(m=>m.text)).toEqual([r.answer.textContent]);
+
+  const b=voiceTurn();b.send("v");b.event("turn/started","one","inProgress");
+  const older=finalVoiceRow(b);older.packet("item/started");b.advance(30);
+  b.event("turn/started","two","inProgress");
+  older.done();b.event("turn/completed","one");b.advance(500);
+  expect(older.progress()).toEqual([]);
+  expect(b.results().map(m=>m.text)).toEqual([""]);
+});
+
+test("home voice sends retire only the backup that the new thread actually received",()=>{
+  for(const mode of ["receipt-first","navigation-first","confirmed-row","different","edit","next","undo"]){
+    const a=voiceTurn("/"),f=a.f;
+    const checkpoint=()=>f.document.emit("focusout",{target:f.editor});
+    const home=()=>f.messages.filter(m=>m.type==="checkpoint" && m.path==="/");
+    const clicked=a.button.click;
+    // Simulate a backup already flushed while React was mounting the thread.
+    a.button.click=()=>{checkpoint();clicked()};
+    a.send("new");
+    expect(home().at(-1)?.draft).toBe("同一句话");
+    if(mode==="edit" || mode==="undo"){
+      f.editor.innerText=mode==="undo"?"同一句话":"后来手写的新内容";
+      f.document.emit("input",{target:f.editor,isTrusted:true});
+      checkpoint();
+    }
+    if(mode==="receipt-first")userReceipt(f,"alpha","同一句话");
+    f.location.pathname="/thread/client-new-thread%3A00000000-0000-0000-0000-000000000000";
+    a.advance(350);
+    f.location.pathname="/thread/alpha";
+    f.window.emit("pageshow");f.flush();
+    if(mode==="next"){
+      f.editor.innerText="第二句草稿";
+      f.document.emit("input",{target:f.editor,isTrusted:true});
+      checkpoint();
+    }
+    if(mode==="confirmed-row"){
+      a.event("turn/started","first","inProgress");
+      a.render("first","收到");
+      a.event("turn/completed","first");
+      a.advance(1300);
+    }else if(mode!=="receipt-first")userReceipt(f,mode==="different"?"side":"alpha","同一句话");
+    expect([mode,home().at(-1).draft]).toEqual([mode,mode==="edit"?"后来手写的新内容":
+      (mode==="different"||mode==="undo")?"同一句话":""]);
+    if(mode==="next")expect(f.editor.innerText).toBe("第二句草稿");
+    expect(f.deleted).toEqual([]);
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("a voice draft blur coalesces, but a failed send still checkpoints its text",()=>{
+  const a=voiceTurn("/"),f=a.f;
+  f.editor.blur=()=>{
+    f.document.activeElement=f.document.body;
+    f.document.emit("focusout",{target:f.editor});
+  };
+  a.button.disabled=true;
+  const home=()=>f.messages.filter(m=>m.type==="checkpoint" && m.path==="/");
+  a.send("pending");
+  expect(home().some(m=>m.draft==="同一句话")).toBe(false);
+  a.advance(1500);
+  expect(home().at(-1).draft).toBe("同一句话");
+  expect(a.clicks()).toBe(0);
+});
+
+test("replayed notifications for a known previous turn do not cancel a new identical utterance",()=>{
+  for(const before of [true,false]){
+    const a=voiceTurn();
+    a.render("old","旧答案");
+    a.send("current");
+    const replay=()=>{
+      a.event("turn/started","old","inProgress");
+      a.event("turn/completed","old");
+    };
+    if(before)replay();
+    a.event("turn/started","new","inProgress");
+    if(!before)replay();
+    a.render("new","新答案");
+    a.event("turn/completed","new");
+    a.advance(1700);
+    expect(a.clicks()).toBe(1);
+    expect(a.results().map(m=>m.text)).toEqual(["新答案"]);
+  }
+});
+
+test("voice checks ownership again after composer focus without writing into a restored draft",()=>{
+  for(const mode of ["restore","replace","cancel","other","lost"]){
+    const a=voiceTurn(),{document,editor,composer,window}=a.f;
+    const next=document.createElement();
+    let writes=0,focuses=0;
+    window.codexAppendDraft=()=>{writes++;return true};
+    editor.focus=()=>{
+      focuses++;
+      document.activeElement=mode==="lost"?next:editor;
+      if(mode==="restore")editor.innerText="手写的草稿";
+      if(mode==="cancel")a.f.state({chatVoice:false});
+      if(mode==="replace"){
+        const find=composer.querySelector;
+        composer.querySelector=(s:string)=>s.includes("data-codex-composer]")?next:find(s);
+      }
+    };
+    if(mode==="other"){
+      document.activeElement=next;
+      next.closest=(s:string)=>s.includes("textarea")?next:null;
+      next.value="搜索词";
+    }
+    a.send("one");
+    a.advance(2000);
+    expect(writes).toBe(0);
+    expect(a.clicks()).toBe(0);
+    expect(a.results().map(m=>m.text)).toEqual([""]);
+    expect(focuses).toBe(mode==="other"?0:1);
+    if(mode==="other"){expect(next.value).toBe("搜索词");expect(document.activeElement).toBe(next)}
+    if(mode==="restore")expect(editor.innerText).toBe("手写的草稿");
+  }
+});
 
 test("voice draft insertion does not reopen the keyboard and always restores input mode",()=>{
   for(const success of [true,false]){
@@ -2361,6 +3330,66 @@ test("voice draft insertion does not reopen the keyboard and always restores inp
       expect(a.results()).toHaveLength(1);
     }
   }
+});
+
+test("voice sends suppress delayed WebView keyboard requests only until users take over",()=>{
+  for(const gesture of ["pointerdown","click","Tab","compositionstart","finish","cancel","remount","other"]){
+    const a=voiceTurn(),{document,editor,window}=a.f;
+    const attr="virtualkeyboardpolicy";
+    editor.virtualKeyboardPolicy="auto";
+    editor.setAttribute(attr,"auto");
+    editor.matches=(s:string)=>s.includes("data-codex-composer]");
+    editor.closest=(s:string)=>s.includes("contenteditable")?editor:null;
+    a.send("s");
+    a.event("turn/started","one","inProgress");
+    a.advance(570);
+    expect(editor.getAttribute(attr)).toBe("manual");
+    if(gesture==="Tab")window.emit("keydown",{key:"Tab",isTrusted:true,target:document.body});
+    else if(gesture==="cancel")a.f.state({chatVoice:false});
+    else if(gesture==="other"){
+      // Do not restore stale attributes after another owner changes policy.
+      editor.removeAttribute(attr);
+      a.f.state({chatVoice:false});
+      expect(editor.getAttribute(attr)).toBeNull();
+      continue;
+    }else if(gesture==="remount"){
+      const next=document.createElement();
+      next.virtualKeyboardPolicy="auto";
+      const find=a.f.composer.querySelector;
+      a.f.composer.querySelector=(key:string)=>key.includes("data-codex-composer]")?next:find(key);
+      a.f.state({chatVoice:true});
+      expect(next.getAttribute(attr)).toBe("manual");
+      a.f.state({chatVoice:false});
+      expect(next.getAttribute(attr)).toBeNull();
+    }else if(gesture==="finish"){
+      a.render("one","已完成");
+      a.event("turn/completed","one");
+      a.advance(500);
+      expect(a.results().map(m=>m.text)).toEqual(["已完成"]);
+    }else document.emit(gesture,{target:editor,isTrusted:true});
+    expect(editor.getAttribute(attr)).toBe("auto");
+    expect(a.clicks()).toBe(1);
+  }
+});
+
+test("a cancelled microphone press and a rejected voice draft cannot leave manual keyboard policy",()=>{
+  const a=voiceTurn(),{editor,window}=a.f;
+  editor.virtualKeyboardPolicy="auto";
+  a.f.state({chatVoice:false});
+  const button=a.f.created.find((el:any)=>el.id==="codex-chat-voice");
+  button.emit("pointerdown",{isTrusted:true,isPrimary:true,preventDefault(){}});
+  expect(editor.getAttribute("virtualkeyboardpolicy")).toBe("manual");
+  a.advance(1000);
+  expect(editor.getAttribute("virtualkeyboardpolicy")).toBeNull();
+  editor.innerText="不应丢失的草稿";
+  button.emit("pointerdown",{isTrusted:true,preventDefault(){}});
+  expect(editor.getAttribute("virtualkeyboardpolicy")).toBeNull();
+  editor.innerText="";
+  a.f.state({chatVoice:true});
+  window.codexAppendDraft=()=>false;
+  a.send("reject");
+  expect(a.clicks()).toBe(0);
+  expect(editor.getAttribute("virtualkeyboardpolicy")).toBeNull();
 });
 
 test("voice Send suppresses synchronous and late desktop refocus, including a replacement editor",()=>{
@@ -3441,22 +4470,26 @@ test("continuous voice waits for the exact visible turn, orders corrections and 
   const {a,calls,steer,ack}=voiceCorrections();
   const first=steer(1);steer(1);const second=steer(2,false,"现在改成四个");
   expect(calls).toHaveLength(0);
-  a.event("turn/started","one","inProgress");a.render("one","已处理");a.advance(360);
+  a.event("turn/started","one","inProgress");a.render("one","旧回答");a.advance(360);
   expect(calls).toHaveLength(1);
   expect(calls[0]).toEqual({command:"composer.steer",text:"改成红蓝色",focused:true});
   ack(first,"one","remote");ack("mismatch","another");expect(calls).toHaveLength(1);
-  ack(first);expect(calls).toHaveLength(2);
+  ack(first);a.advance(0);expect(calls).toHaveLength(2);
   ack(first,"one","local","现在改成四个");
   ack(second,"one","local","现在改成四个");
   expect(calls[1].text).toBe("现在改成四个");
+  const latest=a.render("one","已处理","alpha","现在改成四个");
+  latest.item.dataset.completedResponseItem="after-second";
   a.stop.isConnected=false;
   a.event("turn/completed","one");a.advance(1600);
   expect(a.results()[0].text).toBe("已处理");expect(a.clicks()).toBe(1);
+  expect(a.results()[0].steerRequest).toBe(second);
+  expect(a.f.messages.filter(m=>m.type==="chat-voice-steered"&&m.accepted).map(m=>m.request)).toEqual([first,second]);
 });
 test("stop voice directive preempts pending corrections without cancelling a different thread",()=>{
   const {a,calls,steer,ack}=voiceCorrections();
   a.event("turn/started","one","inProgress");a.render("one","处理中");a.advance(310);
-  const first=steer(1);steer(2);steer(3,true,"停");ack(first);
+  const first=steer(1);a.advance(0);steer(2);steer(3,true,"停");ack(first);
   expect(calls).toHaveLength(2);
   expect(calls[1]).toEqual({command:"stop"});
   a.event("turn/completed","one","interrupted");a.advance(420);
@@ -3474,6 +4507,180 @@ test("busy voice never steers a different turn, steals a draft or replays on unk
     expect(calls).toHaveLength(mode==="timeout"?1:0);
     expect(a.clicks()).toBe(1);
     if(mode==="draft")expect(a.f.editor.innerText).toBe("我的草稿");
+  }
+});
+
+test("a spoken correction cannot take focus away from a different text field",()=>{
+  const {a,calls,steer}=voiceCorrections();
+  const next=a.f.document.createElement();
+  next.closest=(s:string)=>s.includes("textarea")?next:null;
+  a.f.document.activeElement=next;
+  steer(1);
+  a.advance(1000);
+  expect(calls).toEqual([]);
+  expect(a.f.document.activeElement).toBe(next);
+  expect(a.f.editor.innerText).toBe("");
+  expect(a.clicks()).toBe(1);
+});
+
+test("steering waits for the renderer submit commit and never clicks Queue",()=>{
+  for(const label of ["引导","补充","排队","Steer","Queue","Send"]){
+    const {a,calls,steer,ack}=voiceCorrections();
+    a.event("turn/started","one","inProgress");a.render("one","上一句");a.advance(90);
+    // Empty running composers initially show only Stop. Inserting a
+    // ProseMirror draft does not synchronously enable composer.steer.
+    a.button.ariaLabel="Stop";
+    a.f.editor.setAttribute("inputmode","text");
+    const request=steer(1);
+    expect(a.f.editor.innerText).toBe("改成红蓝色");
+    expect(calls).toEqual([]);
+    a.advance(64);a.button.ariaLabel=label;a.stop.isConnected=false;
+    a.button.disabled=true;a.advance(32);
+    expect(calls).toEqual([]);
+    a.button.disabled=false;a.advance(32);
+    expect(calls).toEqual([{command:"composer.steer",text:"改成红蓝色",focused:true}]);
+    expect(a.f.editor.getAttribute("inputmode")).toBe("text");
+    expect(a.clicks()).toBe(1);
+    ack(request);ack(request);ack("replayed-receipt");steer(1);a.advance(70);
+    expect(calls).toHaveLength(1);
+    const verified=a.f.messages.filter(m=>m.type==="chat-voice-steered");
+    expect(verified).toHaveLength(1);
+    expect(verified[0].accepted).toBe(true);
+    expect(verified[0].request).toBe(request);
+  }
+});
+
+test("a follow-up that never dispatched can race completion and start exactly one new turn",()=>{
+  for(const completedBefore of [false,true]){
+    const {a,calls,steer}=voiceCorrections();
+    a.event("turn/started","one","inProgress");a.render("one","第一句的答案");a.advance(100);
+    if(completedBefore){
+      a.stop.isConnected=false;
+      a.event("turn/completed","one");a.advance(30);
+    }else a.button.ariaLabel="Stop";
+    const request=steer(1);steer(1);
+    if(!completedBefore){
+      a.advance(40);
+      a.event("turn/completed","one");
+      a.button.ariaLabel="排队";a.stop.isConnected=false;
+      a.advance(64);expect(a.clicks()).toBe(1);
+      a.button.ariaLabel="发送";
+    }
+    a.advance(80);
+    expect(a.clicks()).toBe(2);
+    expect(calls).toEqual([]);
+    a.event("turn/completed","one");a.advance(320);
+    expect(a.results()).toEqual([]);
+    expect(a.f.messages.some(m=>m.type==="chat-voice-steered")).toBe(false);
+    a.event("turn/started","two","inProgress");
+    a.render("two","第二句的答案","alpha","改成红蓝色");
+    a.event("turn/completed","two");a.advance(500);
+    expect(a.results()).toEqual([{type:"chat-voice-result",id:"speak",path:"/thread/alpha",text:"第二句的答案",steerRequest:request}]);
+    expect(a.f.messages.filter(m=>m.type==="chat-voice-steered"&&m.accepted).map(m=>m.request)).toEqual([request]);
+    steer(1);a.advance(50);
+    expect(a.clicks()).toBe(2);
+  }
+});
+
+test("an uncertain steer never falls back to Send or reads the stale previous answer",()=>{
+  for(const mode of ["missing","stale","different-receipt"]){
+    const {a,calls,steer,ack}=voiceCorrections();
+    a.event("turn/started","one","inProgress");a.render("one","第一句的答案");a.advance(100);
+    const request=steer(1);a.advance(1);
+    if(mode==="stale")ack(request);
+    if(mode==="different-receipt")ack(request,"one","local","别的内容");
+    expect(calls).toHaveLength(1);
+    a.stop.isConnected=false;a.event("turn/completed","one");
+    a.advance(11_500);steer(1);a.advance(500);
+    expect(a.results().filter(m=>m.text)).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(a.clicks()).toBe(1);
+    expect(a.f.messages.filter(m=>m.type==="chat-voice-steered"&&m.accepted)).toHaveLength(mode==="stale"?1:0);
+  }
+});
+
+test("a new agent item after a verified steer can be read if the original user bubble stays mounted",()=>{
+  const {a,calls,steer,ack}=voiceCorrections();
+  a.event("turn/started","one","inProgress");
+  const row=a.render("one","先前的结论");a.advance(110);
+  const request=steer(1);a.advance(1);ack(request);
+  a.f.window.emit("message",{origin:"https://local.test",source:a.f.window,
+    data:{type:"mcp-notification",hostId:"local",method:"item/started",params:{threadId:"alpha",turnId:"one",
+      item:{type:"agentMessage",id:"after-steer",phase:null}}}});
+  row.item.dataset.completedResponseItem="after-steer";
+  row.answer.textContent="已核对的更新";
+  a.stop.isConnected=false;a.event("turn/completed","one");a.advance(500);
+  expect(a.results().map(m=>m.text)).toEqual(["已核对的更新"]);
+  expect(a.results()[0].steerRequest).toBe(request);
+  expect(calls).toHaveLength(1);
+});
+
+test("an offscreen answer started before a correction is never attributed to the new request",()=>{
+  const {a,steer,ack}=voiceCorrections();
+  a.event("turn/started","one","inProgress");a.render("one","第一句");a.advance(90);
+  const request=steer(1);a.advance(1);
+  const packet=(method:string)=>a.f.window.emit("message",{origin:"https://local.test",source:a.f.window,
+    data:{type:"mcp-notification",hostId:"local",method,params:{threadId:"alpha",turnId:"one",
+      item:{type:"agentMessage",id:"still-old",phase:null}}}});
+  packet("item/started");
+  ack(request);ack(request);
+  const row=a.render("one","迟到的旧答案","alpha","改成红蓝色");
+  row.item.dataset.completedResponseItem="still-old";
+  packet("item/completed");
+  a.stop.isConnected=false;a.event("turn/completed","one");a.advance(11_000);
+  expect(a.f.messages.filter(m=>m.type==="chat-voice-steered"&&m.accepted).map(m=>m.request)).toEqual([request]);
+  expect(a.results().some(m=>m.text || m.steerRequest)).toBe(false);
+  expect(a.clicks()).toBe(1);
+});
+
+test("a manually edited draft, navigation, stop or disabled composer cancels the still-uncommitted steer",()=>{
+  for(const mode of ["user","same-text","private","switch","new-turn","stop","disabled","lost-focus","attachment"]){
+    const {a,calls,steer}=voiceCorrections();
+    a.event("turn/started","one","inProgress");a.render("one","第一句");a.advance(80);
+    const {editor,document,location}=a.f;
+    a.button.disabled=true;
+    steer(1);a.advance(40);
+    if(mode==="user")editor.innerText="我的手写草稿";
+    if(mode==="same-text")document.emit("input",{isTrusted:true,target:editor});
+    if(mode==="private")document.hidden=true;
+    if(mode==="switch")location.pathname="/thread/other";
+    if(mode==="new-turn")a.event("turn/started","other","inProgress");
+    if(mode==="stop")steer(2,true,"停");
+    if(mode==="lost-focus")document.activeElement=document.body;
+    if(mode==="attachment")editor.querySelector=()=>({nodeName:"IMG"});
+    if(mode!=="disabled")a.button.disabled=false;
+    a.advance(1800);
+    expect(calls).toEqual(mode==="stop"?[{command:"stop"}]:[]);
+    expect(a.clicks()).toBe(1);
+    expect(editor.innerText).toBe(mode==="user"?"我的手写草稿":"改成红蓝色");
+    expect(editor.getAttribute("inputmode")).toBeNull();
+    expect(a.results().some(r=>r.text)).toBe(false);
+  }
+});
+
+test("voice never consumes an existing whitespace draft, a duplicate submit control or a changed initial draft",()=>{
+  for(const mode of ["blank","duplicate","rewrite"]){
+    const a=voiceTurn();
+    const {editor,document,composer}=a.f;
+    if(mode==="blank"){
+      editor.innerText=" ";
+      editor.firstChild={nodeType:3,length:1};
+    }
+    if(mode==="duplicate"){
+      const extra=document.createElement();
+      extra.ariaLabel="Send";
+      const query=composer.querySelectorAll;
+      composer.querySelectorAll=(s:string)=>s.includes("trailing-controls")?[a.button,extra]:query(s);
+    }
+    if(mode==="rewrite")a.button.disabled=true;
+    a.send("speak");
+    if(mode==="rewrite"){
+      editor.innerText="手写稿";
+      a.button.disabled=false;
+    }
+    a.advance(1800);
+    expect(a.clicks()).toBe(0);
+    expect(editor.innerText).toBe(mode==="blank"?" ":mode==="rewrite"?"手写稿":"同一句话");
   }
 });
 

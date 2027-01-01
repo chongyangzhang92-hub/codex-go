@@ -1,8 +1,11 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 package ai.sol.next.os
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -12,6 +15,46 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MobileStartupPolicyTest {
+    @Test fun failedAccountReadSkipsOnlyThisWarmupAndResumeStillWaitsForSignIn() = runTest {
+        val policy = MobileStartupPolicy()
+        val access = MutableStateFlow(false)
+        var reads = 0
+        var refreshes = 0
+        var warmups = 0
+        fun resume() = policy.onResume(this, {}, { warmups++ }, { refreshes++ }) {
+            if (++reads == 1) throw ClassCastException()
+            access
+        }
+        policy.onStart()
+        resume()
+        advanceTimeBy(5_000)
+        assertEquals(1, reads)
+        assertEquals(1, refreshes)
+        assertEquals(0, warmups)
+        policy.onPause()
+        resume()
+        advanceTimeBy(1_000)
+        assertEquals(2, reads)
+        assertEquals(1, refreshes)
+        assertEquals(0, warmups)
+        access.value = true
+        advanceTimeBy(300)
+        assertEquals(0, warmups)
+        runCurrent()
+        assertEquals(1, warmups)
+    }
+
+    @Test fun cancelledAccountReadCancelsTheWarmupJob() = runTest {
+        val policy = MobileStartupPolicy()
+        var waiter: Job? = null
+        policy.onResume(this, {}, { fail("Unexpected warmup") }, {}) {
+            waiter = currentCoroutineContext()[Job]
+            throw CancellationException()
+        }
+        runCurrent()
+        assertTrue(checkNotNull(waiter).isCancelled)
+    }
+
     @Test fun signedOutDoesNotUnpackAndSignOutCancelsPendingWarmup() = runTest {
         val signedIn = MutableStateFlow(false)
         val policy = MobileStartupPolicy()

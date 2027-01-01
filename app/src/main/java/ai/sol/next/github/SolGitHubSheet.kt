@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,7 +49,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,7 +89,10 @@ fun SolGitHubSheet(
     val state by app.githubHub.state.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var tokenDraft by remember { mutableStateOf("") }
+    val signedIn by app.auth.account.collectAsState()
+    val owner = signedIn?.uid.orEmpty()
+    var tokenDraft by remember(owner) { mutableStateOf(TextFieldValue()) }
+    var connecting by remember(owner) { mutableStateOf(false) }
     var quickReleaseRepoDraft by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackIsError by remember { mutableStateOf(false) }
@@ -198,7 +205,9 @@ fun SolGitHubSheet(
                     TextButton(onClick = {
                         app.githubHub.disconnect()
                         activeRelease = null
-                        showBanner("已安全断开 GitHub 关联")
+                        // The manager also reports when local storage could not be cleared.
+                        feedback = null
+                        feedbackIsError = false
                     }) {
                         Text(ai.sol.next.i18n.SolLabels.show("解绑"), color = palette.red, fontSize = 12.sp)
                     }
@@ -226,9 +235,25 @@ fun SolGitHubSheet(
                         )
                         OutlinedTextField(
                             value = tokenDraft,
-                            onValueChange = { tokenDraft = it.trim(); feedback = null },
+                            onValueChange = { edit ->
+                                if (!connecting) {
+                                    if (edit.text.length > GITHUB_TOKEN_INPUT_LIMIT) {
+                                        tokenDraft = TextFieldValue()
+                                        showBanner("请粘贴单个有效的 GitHub 令牌", isError = true)
+                                    } else {
+                                        tokenDraft = edit
+                                        if (edit.text.length >= 16 && gitHubTokenOrNull(edit.text) == null) {
+                                            showBanner("请粘贴单个有效的 GitHub 令牌", isError = true)
+                                        } else {
+                                            feedback = null
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !connecting,
                             label = { Text(ai.sol.next.i18n.SolLabels.show("粘贴访问令牌 (ghp_ / github_pat_)")) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -237,15 +262,25 @@ fun SolGitHubSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Button(
-                                enabled = !state.loading && tokenDraft.length >= 16,
+                                enabled = !state.loading && !connecting && gitHubTokenOrNull(tokenDraft.text) != null,
                                 onClick = {
+                                    if (connecting) return@Button
+                                    val token = gitHubTokenOrNull(tokenDraft.text)
+                                    if (token == null) {
+                                        showBanner("请粘贴单个有效的 GitHub 令牌", isError = true)
+                                        return@Button
+                                    }
+                                    connecting = true
                                     scope.launch {
-                                        val res = app.githubHub.connectWithToken(tokenDraft)
-                                        res.onSuccess { user ->
-                                            tokenDraft = ""
-                                            showBanner("✓ 欢迎回来 @$user，仓库列表已同步", isError = false, toast = true)
-                                        }.onFailure {
-                                            showBanner("验证没有通过，请确认令牌未过期且网络畅通", isError = true)
+                                        try {
+                                            app.githubHub.connectWithToken(token, owner).onSuccess { user ->
+                                                tokenDraft = TextFieldValue()
+                                                showBanner("✓ 已关联 GitHub @$user", isError = false, toast = true)
+                                            }.onFailure {
+                                                showBanner("关联失败，请检查令牌、网络或设备安全设置", isError = true)
+                                            }
+                                        } finally {
+                                            connecting = false
                                         }
                                     }
                                 },
@@ -254,20 +289,25 @@ fun SolGitHubSheet(
                                 Text(if (state.loading) "正在验证…" else "立即安全关联")
                             }
                             OutlinedButton(
+                                enabled = !connecting,
                                 onClick = {
+                                    if (connecting) return@OutlinedButton
                                     val clipRes = runCatching {
                                         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        val clipData = cm?.primaryClip?.takeIf { it.itemCount > 0 }
-                                        clipData?.getItemAt(0)?.coerceToText(app)?.toString().orEmpty().trim()
+                                        val clipData = cm?.primaryClip?.takeIf { it.itemCount == 1 }
+                                        // Do not resolve a clipboard URI, Intent, or rich-text span as a token.
+                                        gitHubTokenOrNull(clipData?.getItemAt(0)?.text)
                                     }
                                     clipRes.onSuccess { clip ->
-                                        if (clip.length >= 16) {
-                                            tokenDraft = clip
+                                        if (clip != null) {
+                                            tokenDraft = TextFieldValue(clip, selection = TextRange(clip.length))
                                             showBanner("已从剪贴板填入，点击「立即安全关联」即可")
                                         } else {
+                                            tokenDraft = TextFieldValue()
                                             showBanner("剪贴板里还没有检测到有效令牌哦", isError = true)
                                         }
                                     }.onFailure {
+                                        tokenDraft = TextFieldValue()
                                         showBanner("当前无法读取系统剪贴板，请长按输入框手动粘贴", isError = true)
                                     }
                                 },
@@ -690,7 +730,8 @@ fun SolGitHubSheet(
 
             val rawTip = feedback ?: state.statusMessage.takeIf { it.isNotBlank() }
             if (!rawTip.isNullOrBlank()) {
-                val isErr = feedbackIsError || rawTip.contains("失败") || rawTip.contains("未通过")
+                val isErr = (feedback != null && feedbackIsError) || rawTip.contains("失败") ||
+                    rawTip.contains("未通过") || rawTip.contains("无法清除")
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (isErr) palette.redSoft else palette.greenSoft,

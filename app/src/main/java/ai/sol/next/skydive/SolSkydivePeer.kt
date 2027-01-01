@@ -146,6 +146,8 @@ internal class SolSkydivePeer(
     @Volatile private var exchange: SolSkydiveSignaling? = null
     @Volatile private var closed = false
     @Volatile private var live = false
+    @Volatile private var playoutAllowed = true
+    @Volatile private var requestedOrder = 0L
     @Volatile private var peerConnectionState = PeerConnection.PeerConnectionState.NEW
     @Volatile private var disconnectedGraceTask: Runnable? = null
     private var channelFailed = false
@@ -162,18 +164,23 @@ internal class SolSkydivePeer(
                 SolSkydiveCalls.Outcome.LIMITED -> finish(USAGE_LIMIT_MESSAGE)
             }
         },
-        dispatch = owner::dispatch,
+        dispatch = { method, params, done -> owner.dispatchFrom(this, method, params, done) },
         activity = owner::onPeerDataActivity,
+        listening = { voice && owner.muted == false },
+        liveInput = { order, event -> owner.onLiveInput(this, order, event) },
+        sendLive = { text, order, pending -> sendWhen(text) { order == requestedOrder && pending() } },
     )
 
     private fun finish(reason: String?, denied: Boolean = false, startupFailed: Boolean = false) {
         main.post { if (!closed) owner.end(reason, accessDenied = denied, startupFailed = startupFailed) }
     }
 
-    private fun send(text: String) {
+    private fun send(text: String) = sendWhen(text) { true }
+
+    private fun sendWhen(text: String, current: () -> Boolean) {
         if (closed) return
         scope.launch {
-            if (closed) return@launch
+            if (closed || !current()) return@launch
             val sent = runCatching {
                 channel?.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray(StandardCharsets.UTF_8)), false)) == true
             }.getOrDefault(false)
@@ -182,6 +189,32 @@ internal class SolSkydivePeer(
     }
 
     fun interrupt() = calls.post("interrupt")
+
+    fun currentRevision(): Long = calls.currentRevision()
+
+    fun stopCurrentTask(order: Long) {
+        requestedOrder = order
+        setPlayout(false)
+        calls.post("stop_task", id = order)
+    }
+
+    /** True means queued for the existing transport. Only input.accepted proves delivery. */
+    fun submitLiveText(text: String, order: Long): Boolean {
+        if (!live || closed || channelFailed || disconnectedGraceTask != null ||
+            runCatching { channel?.state() }.getOrNull() != DataChannel.State.OPEN) return false
+        requestedOrder = order
+        setPlayout(false)
+        calls.post("live_text", text, order)
+        return true
+    }
+
+    fun setPlayout(enabled: Boolean) {
+        if (!voice || closed) return
+        playoutAllowed = enabled
+        scope.launch {
+            if (!closed && playoutAllowed == enabled) runCatching { pc?.setAudioPlayout(enabled) }
+        }
+    }
 
     /**
      * Silently primes Official Skydive for Android Virtual Display semantics (Mika Apache-2.0 pattern):
@@ -196,11 +229,11 @@ internal class SolSkydivePeer(
                 "Setup note for this session (no action needed now, wait for the user's request): " +
                     "the screen you see is an Android phone virtual display, not a Mac. Tap items with a single click. " +
                     "After clicking a text field, type directly with computer.text: no on-screen keyboard or cursor will appear on this display, which is normal and means the field is focused. " +
-                    "To send a message or search, click the app's Send/Search button if Enter only inserts a newline. " +
+                    "Submit once using the visible Send/Search control. If a result is uncertain, observe without repeating. " +
                     "Press Escape to go back, or Cmd+Space/Home to open the app launcher.",
             )
             .toString()
-        send(primer)
+        sendWhen(primer) { requestedOrder == 0L }
     }
 
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
@@ -275,7 +308,7 @@ internal class SolSkydivePeer(
                     if (closed) return@launch
                     if (voice) {
                         runCatching { audioRouter?.engageCommunication() }
-                        pc?.setAudioPlayout(true)
+                        pc?.setAudioPlayout(playoutAllowed)
                     }
                     calls.post("open")
                 }

@@ -1134,8 +1134,11 @@ class SolNextApp : Application() {
     /** v9.5.0 Native GitHub Integration (Repos / Issues / PRs / Actions / 1-tap Desktop CLI handoff). */
     val runtimeInstall by lazy { ai.sol.next.os.SolRuntimeInstall(this) }
 
-    val githubHub: ai.sol.next.github.SolGitHubManager by lazy {
-        ai.sol.next.github.SolGitHubManager(this)
+    private val githubHubLazy = lazy { ai.sol.next.github.SolGitHubManager(this) }
+    val githubHub: ai.sol.next.github.SolGitHubManager by githubHubLazy
+
+    internal fun onGitHubOwnerChanged() {
+        if (githubHubLazy.isInitialized()) githubHub.resetForCurrentAccount()
     }
 
     /** v9.5.0 Universal App Installation Engine (220+ Store Deep-Links + Verified HTTPS/GitHub APK Installer). */

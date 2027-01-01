@@ -10,6 +10,7 @@ internal class ManagedMediaPreview(
     private val configured: Map<String, ManagedMediaModel>,
     catalog: Collection<ManagedMediaModel> = defaults.values,
     draft: Map<String, String> = emptyMap(),
+    replaceManual: Set<String> = emptySet(),
 ) {
     val options = listOf("image", "video", "transcription", "speech").mapNotNull { slot ->
         val entries = catalog.filter { it.capability == slot }
@@ -25,17 +26,21 @@ internal class ManagedMediaPreview(
             ?: valid.firstOrNull { it.id == default.id } ?: return@mapNotNull null
         slot to model
     }.toMap()
-    val automatic = offered.filterKeys { it !in manual }
+    val replacing = replaceManual.filterTo(linkedSetOf()) { slot ->
+        (slot == "image" || slot == "video") && slot in manual && slot in offered && draft[slot] == offered[slot]?.id
+    }
+    val automatic = offered.filterKeys { it !in manual || it in replacing }
     val canDisable = configured.isNotEmpty()
     val activeCount = automatic.count { (slot, model) -> configured[slot]?.copy(recommended = model.recommended) == model }
-    val needsConsent = activeCount < automatic.size
+    val needsConsent = replacing.isNotEmpty() || activeCount < automatic.size
 
     // Keep already-authorized choices (and running jobs) unchanged when switching chat.
-    fun forChat(included: Boolean): ManagedMediaPreview? = takeIf { included && needsConsent }
+    fun forChat(included: Boolean): ManagedMediaPreview? = takeIf { included && needsConsent && replacing.isEmpty() }
 
     fun revalidatedForChat(fresh: ManagedMediaPreview): Map<String, ManagedMediaModel>? =
-        automatic.takeIf { needsConsent && sameSelectionAs(fresh) }
+        automatic.takeIf { needsConsent && replacing.isEmpty() && sameSelectionAs(fresh) }
 
     fun sameSelectionAs(other: ManagedMediaPreview): Boolean =
-        automatic.isNotEmpty() && automatic == other.automatic && configured == other.configured
+        automatic.isNotEmpty() && automatic == other.automatic && configured == other.configured &&
+            manual == other.manual && replacing == other.replacing
 }

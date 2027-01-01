@@ -73,6 +73,27 @@ internal class PendingImeRequest<T : Any> {
     }
 
     fun recover(now: Long): T? = owner?.get()?.takeIf { now - tappedAt in 0L..2_500L }
+
+    /** A posted window callback must still belong to the original tap, even on the same view. */
+    fun guard(view: T, now: Long): (() -> Boolean)? {
+        if (recover(now) !== view) return null
+        val request = owner ?: return null
+        return { owner === request }
+    }
+
+    /** A virtual display may temporarily own the window. Only the tap may claim editor focus. */
+    enum class Recovery { DONE, AWAIT_WINDOW, SHOW }
+
+    fun recovery(
+        view: T, now: Long, available: Boolean, focused: Boolean, windowFocused: Boolean, imeVisible: Boolean,
+    ): Recovery {
+        if (owner?.get() !== view) return Recovery.DONE
+        if (!available || !focused || recover(now) !== view || (windowFocused && imeVisible)) {
+            cancel(view)
+            return Recovery.DONE
+        }
+        return if (windowFocused) Recovery.SHOW else Recovery.AWAIT_WINDOW
+    }
 }
 
 /**
@@ -85,8 +106,7 @@ internal class PendingImeRequest<T : Any> {
  *     so IMMS NEVER silently drops `showSoftInput` onto a `DISPLAY_IME_POLICY_HIDE` VirtualDisplay.
  *  3. Yields any active in-app `SolLiveVoiceEngine` mic hold when the user focuses a text input so
  *     Doubao IME & iFlytek IME voice-dictation buttons grab the microphone with zero AudioRecord conflict.
- *  4. Schedules a single bounded 220ms `restartInput + showSoftInput` verification pass, cleanly cancelled
- *     on view detach so no leaked Runnables or stale IME restarts ever fire.
+ *  4. Retries twice while the tapped editor still owns focus and the IME has not appeared.
  */
 internal object SolImeFocusHelper {
     private val lastFocusSnapMs = java.util.concurrent.atomic.AtomicLong(0L)
@@ -130,24 +150,35 @@ internal object SolImeFocusHelper {
     }
 
     /** Called by `SolCanvasActivity.onWindowFocusChanged(true)` to recover WebView IME after a VD focus bounce. */
-    fun recoverPendingWebImeOnWindowFocus(app: SolNextApp?) {
-        val view = pendingIme.recover(SystemClock.uptimeMillis())?.takeIf { it.isAttachedToWindow } ?: return
-        val imeVisible = isImeVisible(view)
-        if (imeVisible) return
-        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
-        if (!view.hasFocus()) view.requestFocus()
-        requestImeShowCompat(view, imm, restartFirst = true)
+    fun recoverPendingWebImeOnWindowFocus(decor: View) {
+        val view = pendingIme.recover(SystemClock.uptimeMillis()) ?: return
+        if (view.rootView !== decor.rootView) return
+        retryImeShow(view, restartFirst = true)
     }
 
     /** A non-focusable overlay can join the IME session one traversal after the tap. */
     fun onDockWindowFocused(view: EditText) {
-        if (pendingIme.recover(SystemClock.uptimeMillis()) !== view) return
+        val current = pendingIme.guard(view, SystemClock.uptimeMillis()) ?: return
         view.post {
-            if (pendingIme.recover(SystemClock.uptimeMillis()) !== view || !view.isAttachedToWindow ||
-                !view.hasWindowFocus() || !view.hasFocus() || !view.isShown || isImeVisible(view)) return@post
-            val imm = view.context.getSystemService(InputMethodManager::class.java) ?: return@post
-            requestImeShowCompat(view, imm, restartFirst = false)
+            if (current()) retryImeShow(view, restartFirst = false)
         }
+    }
+
+    private fun recovery(view: View): PendingImeRequest.Recovery {
+        val result = pendingIme.recovery(
+            view, SystemClock.uptimeMillis(),
+            available = view.isAttachedToWindow && view.isShown && view.isEnabled,
+            focused = view.hasFocus(), windowFocused = view.hasWindowFocus(), imeVisible = isImeVisible(view),
+        )
+        if (result == PendingImeRequest.Recovery.DONE) cancelPendingIme(view)
+        return result
+    }
+
+    private fun retryImeShow(view: View, restartFirst: Boolean) {
+        if (recovery(view) != PendingImeRequest.Recovery.SHOW) return
+        val imm = view.context.getSystemService(InputMethodManager::class.java) ?: return
+        val composing = view is EditText && BaseInputConnection.getComposingSpanStart(view.text) >= 0
+        requestImeShowCompat(view, imm, restartFirst && !composing)
     }
 
     internal fun isImeVisible(view: View): Boolean = runCatching {
@@ -193,7 +224,7 @@ internal object SolImeFocusHelper {
         targetView: View,
         forceShowIme: Boolean = true,
     ) {
-        if (!targetView.isAttachedToWindow) return
+        if (!targetView.isAttachedToWindow || !targetView.isShown || !targetView.isEnabled) return
 
         val current = pendingIme.begin(targetView, SystemClock.uptimeMillis(), forceShowIme) ?: return
 
@@ -209,15 +240,15 @@ internal object SolImeFocusHelper {
         // 2. Restore Display 0 top focus asynchronously off Main & arm the user-input grace window.
         //    Once the shell focus snap completes (~2-5ms), immediately re-attempt showSoftInput if
         //    the IME hasn't surfaced yet (crucial when a VirtualDisplay held mTopFocusedDisplayId).
+        // A throttled focus snap invokes its callback inline. The initial request below
+        // already covers that case, before any pending recovery may inspect focus.
+        var initialRequestSent = false
         snapDisplay0TopFocusAsync(
             app = app,
             throttleMs = 50L,
             onCompleteOnMain = if (forceShowIme && imm != null) {
                 {
-                    if (current() && targetView.isAttachedToWindow && !isImeVisible(targetView)) {
-                        if (!targetView.hasFocus()) targetView.requestFocus()
-                        requestImeShowCompat(targetView, imm, restartFirst = false)
-                    }
+                    if (initialRequestSent && current()) retryImeShow(targetView, restartFirst = false)
                 }
             } else null,
         )
@@ -231,6 +262,7 @@ internal object SolImeFocusHelper {
             targetView.requestFocus()
         }
         requestImeShowCompat(targetView, imm, restartFirst = false)
+        initialRequestSent = true
 
         // 3. Bounded verification retry: if the initial showSoftInput was dropped by Android 16's
         //    HIDE_DISPLAY_IME_POLICY_HIDE (leaving serverVisible=false while clientVisible=true!),
@@ -239,27 +271,16 @@ internal object SolImeFocusHelper {
         //    and this never triggers (zero Doubao / Gboard flicker).
         val retryDelays = if (isWebView) longArrayOf(160L, 380L) else longArrayOf(160L, 340L)
         fun makeFallback(isLast: Boolean): Runnable = Runnable {
-            if (!current() || !targetView.isAttachedToWindow) return@Runnable
-            if (isImeVisible(targetView)) return@Runnable
-            if (!targetView.hasFocus()) {
-                targetView.requestFocus()
-            }
-            if (!targetView.hasFocus()) return@Runnable
+            if (!current()) return@Runnable
+            if (isLast) synchronized(lock) { pendingFallbacksByView.remove(targetView) }
+            if (recovery(targetView) == PendingImeRequest.Recovery.DONE) return@Runnable
             // The keyboard is local. Missing wireless debugging must not suppress
             // the recovery callback. Don't restart an active composing session.
             val recover = {
-                if (current() && targetView.isAttachedToWindow && targetView.hasWindowFocus() &&
-                    targetView.hasFocus() && targetView.isShown && !isImeVisible(targetView)) {
-                    val composing = targetView is EditText &&
-                        BaseInputConnection.getComposingSpanStart(targetView.text) >= 0
-                    requestImeShowCompat(targetView, imm, restartFirst = !composing)
-                }
+                if (current()) retryImeShow(targetView, restartFirst = true)
             }
             if (app?.bgHelper?.connected?.value == true) snapDisplay0TopFocusAsync(app, 40L, recover)
             else recover()
-            if (isLast) {
-                synchronized(lock) { pendingFallbacksByView.remove(targetView) }
-            }
         }
         val passes = retryDelays.mapIndexed { idx, delayMs ->
             delayMs to makeFallback(isLast = idx == retryDelays.lastIndex)
@@ -415,7 +436,7 @@ internal fun SolNativeImeEditText(
                     setOnFocusChangeListener { v, hasFocus ->
                         if (hasFocus && v is EditText) {
                             SolImeFocusHelper.ensureDisplay0ImeReady(app, v, forceShowIme = true)
-                        }
+                        } else if (!hasFocus) SolImeFocusHelper.cancelPendingIme(v)
                     }
                     setOnClickListener { v ->
                         if (v is EditText) {

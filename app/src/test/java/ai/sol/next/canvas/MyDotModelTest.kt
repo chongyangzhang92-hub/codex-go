@@ -171,6 +171,9 @@ class MyDotModelTest {
                 assertNull(err.message)
                 assertEquals(VisionRetry.STOP, SkydiveVoiceRecoveryPolicy.visionRetry(err, true, true, true))
                 assertEquals(VisionRetry.STOP, SkydiveVoiceRecoveryPolicy.visionRetry(err, true, false, false))
+                assertEquals(VisionRetry.STOP, SkydiveVoiceRecoveryPolicy.visionRetry(
+                    err, true, dispatched = false, current = true, speechQueued = true,
+                ))
                 val expected = when (code) {
                     200, 502, 503, 504 -> VisionRetry.SAME_REQUEST  // 200 has a truncated body
                     400, 413, 415, 422 -> VisionRetry.WITHOUT_IMAGE

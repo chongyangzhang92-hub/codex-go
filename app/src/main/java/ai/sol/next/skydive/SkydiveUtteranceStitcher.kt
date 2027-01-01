@@ -8,6 +8,10 @@ internal class SkydiveUtteranceStitcher {
     companion object {
         const val CONTINUATION_MS = 950L
         const val SILENCE_MS = 340
+        // The gate has normally heard 340 ms of silence already. Leave room for
+        // an 800 ms pause, five 20 ms onset frames and two frames of scheduling jitter.
+        private const val VIEW_AFTER_CAPTURE_MS = 600L
+        private const val ONSET_GUARD_MS = 120L
         private val unfinishedSend = Regex("""(?:^|帮我|请|然后)给[\p{L}\d]{1,12}发$""")
     }
 
@@ -15,21 +19,38 @@ internal class SkydiveUtteranceStitcher {
         private set
     private var deadline = 0L
 
-    fun accept(raw: String, nowMs: Long): String? {
+    /** All timestamps use elapsed realtime. Unknown capture timing keeps the full window. */
+    fun accept(
+        raw: String,
+        nowMs: Long,
+        captureEndedMs: Long? = null,
+        continuationInFlight: Boolean = false,
+    ): String? {
         val text = SolSemanticTurnDetector.stitchSegments(listOf(pending), raw)
         val bare = text.trimEnd('。', '.', '！', '!', '？', '?', '，', ',', '…', ' ')
         if (bare.isEmpty()) return null
-        // A bare app launch is complete in live mode, even if the general detector calls it a lead-in.
-        if (SolSemanticTurnDetector.classify(bare) == SolSemanticTurnDetector.TurnTier.INCOMPLETE_DANGLING ||
-            unfinishedSend.containsMatchIn(bare)
-        ) {
+        val explicitPause = SolSemanticTurnDetector.hasContinuationMarker(text)
+        val dangling = SolSemanticTurnDetector.classify(bare) == SolSemanticTurnDetector.TurnTier.INCOMPLETE_DANGLING
+        // A bare launch is complete in live mode, unless the next clip already started.
+        val holdMs = when {
+            explicitPause || unfinishedSend.containsMatchIn(bare) -> CONTINUATION_MS
+            dangling && pending.isEmpty() && captureEndedMs != null && captureEndedMs in 0L..nowMs &&
+                SolSemanticTurnDetector.hasOptionalViewTail(bare) ->
+                (VIEW_AFTER_CAPTURE_MS - (nowMs - captureEndedMs)).coerceAtLeast(ONSET_GUARD_MS)
+            dangling -> CONTINUATION_MS
+            continuationInFlight -> 0L // expire() still requires speech and decoder to be idle.
+            else -> null
+        }
+        if (holdMs != null) {
             pending = bare
-            deadline = nowMs + CONTINUATION_MS
+            deadline = nowMs + holdMs
             return null
         }
         reset()
         return text
     }
+
+    fun remainingMs(nowMs: Long): Long = if (pending.isEmpty()) 0L else (deadline - nowMs).coerceAtLeast(0L)
 
     fun expire(nowMs: Long, speechOrAsrInFlight: Boolean): String? {
         if (speechOrAsrInFlight || nowMs < deadline || pending.isEmpty()) return null

@@ -24,6 +24,26 @@ import java.nio.ByteBuffer
 
 class SkydiveVirtualCoreTest {
 
+    @Test fun launchTargetIsNeverInferredFromCurrentScreenOrPrompt() {
+        val tool = SolEmbeddedAgentRuntime.buildMcpToolsList().map { it.jsonObject }
+            .single { it["name"]?.jsonPrimitive?.content == SkydiveVirtualCore.TOOL_NAME }
+        val summary = tool.getValue("description").jsonPrimitive.content
+        for (token in listOf("open_app(app)", "list_apps(query)", "expected_pkg only guards")) {
+            assertTrue(token, summary.take(260).contains(token))
+        }
+        val schema = tool.getValue("inputSchema").jsonObject
+        assertEquals(listOf("op"), schema.getValue("required").jsonArray.map { it.jsonPrimitive.content })
+        val hint = schema.getValue("properties").jsonObject.getValue("query").jsonObject
+            .getValue("description").jsonPrimitive.content
+        assertTrue(hint.contains("find") && hint.contains("list_apps"))
+        fun query(args: String) = SkydiveVirtualCore.launchQuery(Json.parseToJsonElement(args).jsonObject)
+        assertEquals("", query("""{"app":"  ","expected_pkg":"a.b","expected_state":"s72","query":"browser"}"""))
+        assertEquals("", query("""{"app":true,"package":null,"target":123}"""))
+        assertEquals("工具箱", query("""{"app":" 工具箱 ","expected_pkg":"a.b"}"""))
+        assertEquals("a.b", query("""{"package":"a.b"}"""))
+        assertEquals("应用", query("""{"target":"应用"}"""))
+    }
+
     @Test fun expiredScreenOrNewObservationCannotGrantSecondInput() {
         val guard = SkydiveVirtualCore.SingleOrderGuard()
         val feed = VirtualScreenFeed()

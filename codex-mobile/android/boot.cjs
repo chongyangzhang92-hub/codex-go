@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const env = process.env;
+const traceRpc = !!env.SOL_WEB_PARENT && env.SOL_WEB_RPC_TIMING === "1";
+delete env.SOL_WEB_RPC_TIMING;
 const args = JSON.parse(env.SOL_WEB_ARGS);
 delete env.SOL_WEB_ARGS;
 const actionGuard=env.SOL_WEB_ACTION_GUARD;
@@ -259,7 +261,56 @@ function filterScreenReplies(child,waiting,receive){
   source.once("close",()=>{if(!source.readableEnded)output.destroy()});
 }
 
-function screenServer(child){
+// The Android host timestamps request markers. Compute round trips on the same
+// monotonic clock within this child observer, including when replies interleave.
+function rpcTimings(){
+  const stages=new Map([
+    ["config/read","config_read"],["configRequirements/read","config_requirements_read"],
+    ["fs/createDirectory","fs_create_directory"],["fs/createUniqueDirectory","fs_create_unique_directory"],
+    ["thread/read","thread_read"],
+    ["thread/start","thread_start"],["turn/start","turn_start"],
+  ]);
+  const pending=new Map();
+  const started=Buffer.from('"thread/started"'), result=Buffer.from('"result"'), error=Buffer.from('"error"');
+  function mark(stage){
+    // Only literals from this allowlist and bounded durations reach stdout.
+    try{originalLog("SOL_RPC "+stage)}catch{}
+  }
+  return {
+    mayRequest(line){
+      for(const method of stages.keys())if(line.includes(method))return true;
+      return false;
+    },
+    request(msg){
+      const stage=stages.get(msg?.method), id=msg?.id;
+      if(!stage || !(Number.isSafeInteger(id) || (typeof id==="string" && id && id.length<=256)) ||
+         Object.hasOwn(msg,"result") || Object.hasOwn(msg,"error"))return;
+      if(pending.has(id)){pending.delete(id);return}
+      if(pending.size>=128)pending.delete(pending.keys().next().value);
+      pending.set(id,{stage,at:performance.now()});
+      mark(stage);
+    },
+    mayReceive(bytes){
+      return bytes.includes(started) || (pending.size>0 && (bytes.includes(result) || bytes.includes(error)));
+    },
+    receive(msg){
+      if(!msg || typeof msg!=="object")return;
+      const ok=Object.hasOwn(msg,"result"), failed=Object.hasOwn(msg,"error");
+      if(Object.hasOwn(msg,"method")){
+        if(msg.method==="thread/started" && !Object.hasOwn(msg,"id") && !ok && !failed &&
+           typeof msg.params?.thread?.id==="string" && msg.params.thread.id)mark("thread_started");
+        return;
+      }
+      const request=pending.get(msg.id);
+      if(!request || ok===failed)return;
+      pending.delete(msg.id);
+      const ms=Math.round(performance.now()-request.at);
+      if(ms>=0 && ms<=180000)mark(request.stage+(failed?"_error_ms=":"_ms=")+ms);
+    },
+  };
+}
+
+function screenServer(child,timing){
   const input=child.stdin, write=input.write;
   const routes=new Map(), requests=new Map(), expired=new Set();
   // Per-host opaque identifiers. Never log messages or expose this key to the CLI.
@@ -357,8 +408,9 @@ function screenServer(child){
   const inspectInput=lines(65536,line=>{
     let rpc;
     if(line===null){for(const route of routes.values())block(route);return}
-    if(!line.includes('"turn/'))return;
+    if(!line.includes('"turn/') && !timing?.mayRequest(line))return;
     try{rpc=JSON.parse(line)}catch{return}
+    timing?.request(rpc);
     const route=routes.get(rpc?.params?.threadId);
     if(route && ["turn/start","turn/steer","turn/interrupt"].includes(rpc.method)){
       block(route);
@@ -452,7 +504,8 @@ function isStdioServer(argv,stdio) {
 }
 function observeTurns(child) {
   observers.add(child);
-  const screen=process.stdin?.on && child.stdin?.write ? screenServer(child) : null;
+  const timing=traceRpc ? rpcTimings() : null;
+  const screen=process.stdin?.on && child.stdin?.write ? screenServer(child,timing) : null;
   const out=child.stdout;
   const active=new Set(), finished=new Set();
   function publish(){
@@ -469,7 +522,8 @@ function observeTurns(child) {
       try{screen.delivered(JSON.parse(bytes.toString("utf8")))}catch{}
     }
     // Most lines are item deltas. Avoid decoding or parsing those.
-    if(!bytes.includes('"turn/started"') && !bytes.includes('"turn/completed"'))return;
+    const timed=!oversize && timing?.mayReceive(bytes);
+    if(!timed && !bytes.includes('"turn/started"') && !bytes.includes('"turn/completed"'))return;
     let msg;
     try {
       let text=bytes.toString("utf8");
@@ -484,6 +538,7 @@ function observeTurns(child) {
         text=text.slice(0,items.index)+'"items":['+(suffix?suffix[0]:']}}}');
       }
       msg=JSON.parse(text);
+      if(timed)timing.receive(msg);
     }catch{return}
     if(!msg || Object.hasOwn(msg,"id") || (msg.method!=="turn/started" && msg.method!=="turn/completed"))return;
     const thread=msg.params?.threadId, turn=msg.params?.turn?.id;
@@ -511,7 +566,8 @@ function observeTurns(child) {
     const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
     // A complete packet of item deltas needs no per-line slices or JSON work.
     // Never skip a fragmented RPC, even if its method was in the last read.
-    if(!used && bytes.length<=limit && bytes[bytes.length-1]===10 && !bytes.includes(turnMarker) && !screen?.waiting())return;
+    if(!used && bytes.length<=limit && bytes[bytes.length-1]===10 && !bytes.includes(turnMarker) &&
+       !screen?.waiting() && !timing?.mayReceive(bytes))return;
     for(let pos=0;pos<bytes.length;){
       const lf=bytes.indexOf(10,pos);
       const end=lf===-1?bytes.length:lf;
@@ -666,6 +722,7 @@ cp.spawn = function(file,argv,opts) {
       throw Error("Official API sign-in requires an ephemeral stdio server");
     }
     const childEnv={...opts?.env,...process.env,SOL_RT_PROXY_TOKEN:bearer};
+    delete childEnv.SOL_WEB_RPC_TIMING;
     delete childEnv.SOL_WEB_OPENAI_KEY;
     useAndroidShell(childEnv);
     const workers=[opts?.env?.TOKIO_WORKER_THREADS,env.TOKIO_WORKER_THREADS]

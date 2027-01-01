@@ -81,11 +81,213 @@ class SolEmbeddedTransportTest {
         return wire.substringAfter("\r\n\r\n")
     }
 
+    private fun responseEvents(body: String) = body.lineSequence()
+        .filter { it.startsWith("data:") }.map { Json.parseToJsonElement(it.substringAfter(':')).jsonObject }.toList()
+
+    @Test fun eventOnlyRelayNeedsIdenticalStatusAndIdAndWritesTheActualTypeOnce() {
+        for (end in listOf("", "\r\n\r\n", "\n\n")) {
+            val first = "event: response.created\r\ndata: {\"response\":{\"id\":\"resp_42\",\"status\":\"in_progress\"}}\r\n\r\n"
+            val final = "event: response.completed\r\ndata: {\"response\":\r\ndata: {\"id\":\"resp_42\",\"status\":\"completed\"}}"
+            val wire = nativeBody((first + delta + final + end).byteInputStream(), ByteArrayOutputStream())
+            val events = responseEvents(wire)
+            assertEquals(listOf("response.created", "response.output_text.delta", "response.completed"),
+                events.map { it["type"]?.jsonPrimitive?.content })
+            for (invalid in listOf(final.replace("resp_42","resp_43"), final.replace(":\"completed\"", ":\"failed\""),
+                final.replace("\"status\"", "\"status\":\"failed\",\"status\""), final.replace("\"status\"", "\"not_status\""),
+                final.replace("\"response\":", "\"type\":null,\"response\":"), "event: error\n" + final,
+                final.replace("\ndata:", "\nevent: message\ndata:"),
+                final.replace("\ndata:", "\nevent:\ndata:"),
+                final.replace("\ndata:", "\nevent\ndata:"),
+                "event: message\n" + final)) {
+                val guarded = nativeBody((first + invalid + end).byteInputStream(), ByteArrayOutputStream())
+                assertEquals(JsonPrimitive("response.failed"), responseEvents(guarded).last()["type"])
+                assertFalse("response.completed" in guarded)
+            }
+        }
+    }
+
+    @Test fun explicitStreamErrorsAreRedactedAndCannotBeOverwrittenByLaterSuccess() {
+        val message = """{"message":"PRIVATE_DETAILS","code":"rate_limit_exceeded"}"""
+        val cases = mapOf(
+            "data: {\"error\":$message}" to "chat_rate_limit",
+            "event: error\ndata: $message" to "chat_rate_limit",
+            "event: error\ndata: [DONE]" to "upstream_error",
+            "event: response.error\ndata: PRIVATE_DETAILS" to "upstream_error",
+            "event: error\ndata:" to "upstream_error",
+            "data: {\"type\":\"error\",\"code\":\"insufficient_quota\",\"message\":\"PRIVATE_DETAILS\"}" to "chat_quota",
+            "data: {\"type\":\"response.error\",\"error\":{\"code\":\"invalid_api_key\"}}" to "chat_auth",
+            "data: {\"type\":\"response.canceled\"}" to "upstream_cancelled",
+            "data: {\"type\":\"response.cancelled\"}" to "upstream_cancelled",
+            "data: {\"type\":\"error\",\"error\":{\"message\":\"PRIVATE_DETAILS\"}}" to "upstream_error",
+            "data: [DONE]" to "upstream_missing_end",
+        )
+        for ((failure,code) in cases) {
+            val wire = nativeBody((delta + failure + "\n\n" + completed + "\n\n").byteInputStream(), ByteArrayOutputStream())
+            assertTrue(wire.startsWith(delta))
+            assertFalse("PRIVATE_DETAILS" in wire || "response.completed" in wire)
+            val events = responseEvents(wire)
+            assertEquals(2, events.size)
+            assertEquals(JsonPrimitive("response.failed"), events.last()["type"])
+            assertEquals(JsonPrimitive(code), events.last()["response"]!!.jsonObject["error"]!!.jsonObject["code"])
+        }
+        val text = delta.replace("part 中文", "response.error error [DONE] response.canceled")
+        assertEquals(text + completed, nativeBody((text + completed).byteInputStream(), ByteArrayOutputStream()).trimEnd())
+    }
+
+    @Test fun mislabeledChatStreamUsesTheOriginalPostAndTheChatCompletionContract() {
+        val start = """data: {"object":"chat.completion.chunk","id":"chat1","choices":[{"index":0,"delta":{"role":"assistant","content":"你好"},"finish_reason":null}]}""" + "\n\n"
+        val stop = """data: {"object":"chat.completion.chunk","id":"chat1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""" + "\n\n"
+        for (tail in listOf("", "data: [DONE]\n\n")) {
+            val events = responseEvents(nativeBody((start + stop + tail).byteInputStream(), ByteArrayOutputStream()))
+            assertEquals(1, events.count { it["type"] == JsonPrimitive("response.completed") })
+            assertEquals("你好", events.single { it["type"] == JsonPrimitive("response.output_text.delta") }["delta"]?.jsonPrimitive?.content)
+            val noFinish = nativeBody((start + tail).byteInputStream(), ByteArrayOutputStream())
+            assertTrue("response.failed" in noFinish)
+            assertFalse("response.completed" in noFinish)
+        }
+    }
+
+    @Test fun textOnAnSseLabelCanBeRecoveredButAnUntypedToolCannotBePublished() {
+        val start = "event: response.output_text.delta\ndata: {\"delta\":\"已检查\"}\n\n"
+        val last = "event: response.completed\ndata: {\"response\":{\"status\":\"completed\",\"id\":\"resp_42\"}}\n\n"
+        val ok = responseEvents(nativeBody((start + last).byteInputStream(), ByteArrayOutputStream()))
+        assertEquals(listOf("response.output_text.delta", "response.completed"), ok.map { it["type"]?.jsonPrimitive?.content })
+        assertEquals(JsonPrimitive("已检查"), ok.first()["delta"])
+        for (bad in listOf(
+            "event: response.output_item.done\ndata: {\"item\":$stepCall}\n\n",
+            "event: response.output_item.added\ndata: {\"item\":$stepCall}\n\n",
+            "event: response.output_item.added\ndata: {\"type\":\"response.output_item.done\",\"item\":$stepCall}\n\n",
+            start.replace("{\"delta\"", "{\"item\":$stepCall,\"delta\""),
+        )) {
+            val body = nativeBody((bad + last).byteInputStream(), ByteArrayOutputStream(), stepGroup)
+            assertFalse("function_call" in body || "response.completed" in body)
+            assertEquals(JsonPrimitive("response.failed"), responseEvents(body).single()["type"])
+        }
+    }
+
+    @Test fun mislabeledChatNeverClaimsANativeReferenceOrStoredReply() {
+        val start = """data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"test"},"finish_reason":"stop"}]}""" + "\n\ndata: [DONE]\n\n"
+        for ((field, value) in listOf(
+            "store" to JsonPrimitive(true), "previous_response_id" to JsonPrimitive("resp_last"),
+            "conversation" to JsonPrimitive("cv"), "background" to JsonPrimitive(true),
+        )) {
+            val request = JsonObject(screenRequest("") + (field to value))
+            val out = ByteArrayOutputStream()
+            var posts = 0
+            assertTrue(SolEmbeddedAgentRuntime.forwardNativeResponse(out, request = request) {
+                posts++
+                response(200, start.toResponseBody("text/event-stream".toMediaType()))
+                    .newBuilder().header("Content-Type", "text/event-stream").build()
+            })
+            assertEquals(1, posts)
+            val wire = out.toString("UTF-8")
+            assertFalse(wire.startsWith("HTTP/1.1 200") || "response.completed" in wire)
+        }
+    }
+
+    @Test fun translatedToolCallsAreValidatedAtFinishAndNeverEmittedOnTruncation() {
+        val call = """data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"sol_vscreen_step","arguments":"{}"}}]},"finish_reason":null}]}""" + "\n\n"
+        val stop = """data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""" + "\n\n"
+        val done = "data: [DONE]\n\n"
+        val body = nativeBody((call + stop + done).byteInputStream(), ByteArrayOutputStream(), stepLeaf)
+        val events = responseEvents(body)
+        assertEquals(JsonPrimitive("response.completed"), events.last()["type"])
+        assertEquals(1, events.count { it["type"] == JsonPrimitive("response.output_item.done") &&
+            it["item"]?.jsonObject?.get("name") == JsonPrimitive("sol_vscreen_step") })
+        for (partial in listOf(
+            call, call + done, call + stop, call + stop + done.trimEnd(),
+            call.replace("sol_vscreen_step", "wrong") + stop + done,
+        )) {
+            val out = jsonReply(partial,"text/event-stream",screenRequest(stepLeaf))
+            assertFalse("response.completed" in out || "response.output_item.done" in out)
+            assertTrue("response.failed" in out || !out.startsWith("HTTP/1.1 200 "))
+        }
+    }
+
     @Test fun cleanEofOnlyDelimitsRealUpstreamTerminalsWithOrWithoutTools() {
         for (tools in listOf("", stepGroup)) for (end in listOf("", "\r", "\n", "\r\n", "\n\n")) {
             val actual = nativeBody((delta + completed + end).byteInputStream(), ByteArrayOutputStream(), tools)
             assertEquals(delta + completed, actual.trimEnd())
             assertTrue("missing event delimiter", actual.endsWith("\n\n") || actual.endsWith("\r\n\r\n"))
+        }
+    }
+
+    @Test fun aDeliveredToolFollowedByDisconnectIsVisibleExactlyOnceAndNeverReposted() {
+        for (tail in listOf("", delta, "data: [DONE]\n\n", delta + "data: {")) {
+            val wire = screenWire(stepGroup, stepFrame + tail)
+            val frames = wire.lineSequence().filter { it.startsWith("data: ") }
+                .map { Json.parseToJsonElement(it.removePrefix("data: ")).jsonObject }.toList()
+            val receipt = frames.single { it["type"] == JsonPrimitive("response.output_item.done") }
+            assertEquals(JsonPrimitive("call_1"), receipt["item"]?.jsonObject?.get("call_id"))
+            assertEquals(1, frames.count { it["type"] == JsonPrimitive("response.failed") })
+            assertEquals(JsonPrimitive("response.failed"), frames.last()["type"])
+            assertFalse("response.completed" in wire)
+        }
+    }
+
+    @Test fun repeatedToolReceiptsAreNotRedeliveredOrConfusedWithSnapshots() {
+        fun checkStream(input: String, count: Int, successful: Boolean) {
+            val records = responseEvents(screenWire(stepGroup, input))
+            assertEquals(count, records.count { it["type"] == JsonPrimitive("response.output_item.done") })
+            val end = if (successful) "response.completed" else "response.failed"
+            assertEquals(JsonPrimitive(end), records.last()["type"])
+        }
+        val opened = stepFrame.replace("output_item.done", "output_item.added")
+        val snapshot = completed.replace("\"output\":[]", "\"output\":[$stepCall]") + "\n\n"
+        checkStream(opened + stepFrame + stepFrame + snapshot, 1, true)
+        checkStream(stepFrame + stepFrame + "data: [DONE]\n\n", 1, false)
+        checkStream(stepFrame + stepFrame.replace("中文", "另一个请求") + snapshot, 1, false)
+        checkStream(stepFrame + stepFrame.replace("call_1", "call_2").replace("fc_1", "fc_2") + completed, 2, true)
+        checkStream(stepFrame + snapshot.replace(stepCall, "$stepCall,$stepCall"), 1, false)
+        val custom = stepFrame.replace("function_call", "custom_tool_call").replace("arguments", "input")
+        checkStream(custom + custom + completed, 1, true)
+    }
+
+    @Test fun toolIdentityIsCheckedBeforeEveryDeliveryIncludingUnfinishedStreams() {
+        val created = """data: {"type":"response.created","response":{"id":"resp_42"}}""" + "\n\n"
+        fun withId(raw: String, id: String) = raw.replaceFirst("{", "{\"response_id\":$id,")
+        for (tools in listOf("", stepGroup)) {
+            for (frame in listOf(stepFrame, stepFrame.replace("done", "added"),
+                stepFrame.replace("function_call", "custom_tool_call").replace("arguments", "input"), delta)) {
+                for (bad in listOf("\"resp_other\"", "\"\"", "42")) {
+                    val wire = screenWire(tools, created + withId(frame, bad) + completed)
+                    assertEquals(JsonPrimitive("response.failed"), responseEvents(wire).last()["type"])
+                    assertFalse("call_1" in wire || "part 中文" in wire || "response.completed" in wire)
+                }
+            }
+            val noTail = screenWire(tools, created + withId(stepFrame, "\"other\""))
+            assertFalse("call_1" in noTail)
+            assertTrue("response.failed" in noTail)
+            for (ok in listOf("null", "\"resp_42\"")) {
+                val wire = screenWire(tools, created + withId(stepFrame, ok) + completed)
+                assertTrue("call_1" in wire && "response.completed" in wire)
+            }
+            val unbound = screenWire(tools, withId(delta, "\"resp_99\"") + withId(stepFrame, "\"resp_42\"") + completed)
+            assertFalse("call_1" in unbound || "response.completed" in unbound)
+            assertTrue("response.failed" in unbound)
+        }
+    }
+
+    @Test fun namedAssistantMessageFramesCanWrapTextButCannotActivateUnlabelledTools() {
+        val added = """event: response.output_item.added
+data: {"output_index":0,"item":{"id":"m","type":"message","role":"assistant","status":"in_progress","content":[]}}
+
+"""
+        val done = added.replace("added", "done").replace("in_progress", "completed")
+            .replace("[]", """[{"type":"output_text","text":"part 中文"}]""")
+        for (tools in listOf("", stepGroup)) {
+            val wire = screenWire(tools, added + delta + done + completed)
+            assertEquals(listOf("response.output_item.added", "response.output_text.delta",
+                "response.output_item.done", "response.completed"),
+                responseEvents(wire).map { it["type"]?.jsonPrimitive?.content })
+            for (unsafe in listOf(added.replace("assistant", "user"), added.replace("message", "function_call"),
+                added.replace("in_progress", "failed"), done.replace("output_text", "function_call"),
+                done.replace("\"output_index\":0", "\"output_index\":-1"),
+                "event: response.output_item.done\ndata: {\"item\":$stepCall}\n\n")) {
+                val rejected = screenWire(tools, unsafe + completed)
+                assertFalse("call_1" in rejected || "response.completed" in rejected)
+                assertEquals(JsonPrimitive("response.failed"), responseEvents(rejected).last()["type"])
+            }
         }
     }
 
@@ -252,19 +454,29 @@ class SolEmbeddedTransportTest {
         for (wire in listOf(stepFrame.replace("sol_vscreen_step", "sol_vscreen_exec"),
             stepFrame.replace("sol_vscreen_step", "mcp__other__sol_vscreen_step"),
             stepFrame.replace("function_call", "message"), stepFrame.replace("function_call", "function_call\",\"namespace\":\"mcp__other"),
-            "event: response.output_text.delta\n$stepFrame", "data: broken function_call\n\n")) {
+            "data: broken function_call\n\n")) {
             assertEquals(wire, completePrefix(stepGroup, wire))
         }
+        // A contradictory tool label previously passed through to the CLI unmodified.
+        val conflict = screenWire(stepGroup, "event: response.output_text.delta\n$stepFrame$completed\n\n")
+        assertTrue("invalid_tool_choice" in conflict)
+        assertFalse("function_call" in conflict || "response.completed" in conflict)
     }
 
     @Test fun nativeScreenStreamForwardsOversizedEventsAndResumesAfterTheNextBlankLine() {
         val huge = stepFrame.replace("中文", "a".repeat(330_000))
         val prefix = ": heartbeat\r\n\r\n" + huge + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"中文\"}\n\n"
         val tail = "data: incomplete"
-        val wire = screenWire(stepGroup, prefix + stepFrame + tail)
-        assertEquals(prefix + completePrefix(stepGroup, stepFrame), wire.substringBefore("event: response.failed"))
+        val next = stepFrame.replace("call_1", "call_2").replace("fc_1", "fc_2")
+        val wire = screenWire(stepGroup, prefix + next + tail)
+        assertEquals(prefix + completePrefix(stepGroup, next), wire.substringBefore("event: response.failed"))
         assertTrue("event: response.failed" in wire)
         assertFalse(tail in wire)
+        // A large first event must not disable the duplicate-id guard.
+        val conflict = screenWire(stepGroup, prefix + stepFrame + completed)
+        assertEquals(prefix, conflict.substringBefore("event: response.failed"))
+        assertTrue("invalid_tool_choice" in conflict)
+        assertFalse("response.completed" in conflict)
     }
 
     @Test fun mislabeledNativeStreamPreservesTheFirstEventAndRestoresTheAdvertisedScreenTool() {

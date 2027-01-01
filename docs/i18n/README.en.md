@@ -44,17 +44,17 @@ These recordings show earlier builds. Start with the [28-second Taobao price com
 
 <a name="release"></a>
 
-## Download · v0.3.9 · ARM64 Build 1130
+## Download · v0.4.0 · ARM64 Build 1131
 
 For virtual screens, use Android 10–17. Install over your existing official app to keep your data.
 
-- [Added] Keep a separate draft for each virtual screen in the floating window. Press Enter to send a follow-up.
-- [Improved] Smoother dragging and previews, faster virtual screen controls and more responsive manual takeover.
-- [Fixed] Fixed keyboard focus issues, accidental taps when switching screens and some actions running twice.
+- [Added] Talk directly in the floating window. Switch image and video generation back to built-in models separately while keeping your manual settings.
+- [Improved] Voice replies start sooner and typing is smoother. When scrolling through a list, the assistant is better at checking the requested items and skipping unrelated ones.
+- [Fixed] Fixed issues with detecting the end of replies through some relay services, accessing certain built-in models and entering text when connecting to GitHub.
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131)
 
-- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.3.9/Sol-Next-v0.3.9-build.1130-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1130/Sol-Next-v0.3.9-build.1130-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
+- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
 - [Legacy universal APK](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) for ARM64 and x86_64, Build 1059, manual updates only.
 - [iOS and HarmonyOS installation](../../README.md#platforms) · [All download options](../../README.md#release)
 

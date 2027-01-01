@@ -7,6 +7,8 @@ package ai.sol.next.canvas.orbit
 
 import ai.sol.next.auth.SolAccountAuthManager
 import ai.sol.next.auth.SolAccountAuthManager.PasswordStrength
+import ai.sol.next.github.GITHUB_TOKEN_INPUT_LIMIT
+import ai.sol.next.github.gitHubTokenOrNull
 import ai.sol.next.i18n.solTr
 import ai.sol.next.ui.graphics.Sol3DFloatingPill
 import ai.sol.next.ui.graphics.Sol3DSpatialCard
@@ -107,6 +109,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -1167,9 +1170,6 @@ private fun OrbitPasswordAuthForm(
     }
     val otpChannelAvailable = authCaps.phoneOtpReady || authCaps.emailOtpReady
     var githubDialogOpen by remember { mutableStateOf(false) }
-    var githubTokenDraft by remember { mutableStateOf("") }
-    var githubBusy by remember { mutableStateOf(false) }
-    var githubErr by remember { mutableStateOf<String?>(null) }
 
     var resetDialogOpen by remember { mutableStateOf(false) }
     var resetEmailDraft by remember { mutableStateOf("") }
@@ -1695,7 +1695,6 @@ private fun OrbitPasswordAuthForm(
                                 isError = true
                                 statusMessage = mustAgreeLegalMsg
                             } else {
-                                githubErr = null
                                 githubDialogOpen = true
                             }
                         } else {
@@ -1742,6 +1741,11 @@ private fun OrbitPasswordAuthForm(
     }
 
     if (githubDialogOpen) {
+        // Never save the secret across dismissals or activity recreation.
+        var githubTokenDraft by remember { mutableStateOf(TextFieldValue()) }
+        var githubBusy by remember { mutableStateOf(false) }
+        var githubErr by remember { mutableStateOf<String?>(null) }
+        val invalidToken = solTr("请粘贴单个有效的 GitHub 令牌", "Paste a single valid GitHub token.")
         AlertDialog(
             onDismissRequest = { if (!githubBusy) githubDialogOpen = false },
             containerColor = palette.sheetBg,
@@ -1777,35 +1781,50 @@ private fun OrbitPasswordAuthForm(
                     }
                     OutlinedTextField(
                         value = githubTokenDraft,
-                        onValueChange = { githubTokenDraft = it.trim(); githubErr = null },
+                        onValueChange = { edit ->
+                            if (!githubBusy) {
+                                val oversized = edit.text.length > GITHUB_TOKEN_INPUT_LIMIT
+                                githubTokenDraft = if (oversized) TextFieldValue() else edit
+                                githubErr = if (edit.text.length >= 16 && gitHubTokenOrNull(edit.text) == null) invalidToken else null
+                            }
+                        },
+                        enabled = !githubBusy,
                         label = { Text("GitHub Token (ghp_ / github_pat_)") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                         visualTransformation = PasswordVisualTransformation(),
                         colors = orbitLoginFieldColors(palette),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (!githubErr.isNullOrBlank()) {
-                        Text(githubErr!!, style = SolType.Micro.copy(fontSize = 12.sp), color = palette.red)
+                    githubErr?.let { error ->
+                        Text(error, style = SolType.Micro.copy(fontSize = 12.sp), color = palette.red)
                     }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !githubBusy && githubTokenDraft.length >= 16,
+                    enabled = !githubBusy && gitHubTokenOrNull(githubTokenDraft.text) != null,
                     onClick = {
+                        if (githubBusy) return@TextButton
+                        val token = gitHubTokenOrNull(githubTokenDraft.text)
+                        if (token == null) {
+                            githubErr = invalidToken
+                            return@TextButton
+                        }
+                        githubBusy = true
+                        githubErr = null
                         scope.launch {
-                            githubBusy = true
-                            val res = authManager.signInWithGitHubToken(githubTokenDraft)
-                            if (res.ok) {
-                                // Also connect SolGitHubManager automatically so repos/issues work right away!
-                                val appCtx = context.applicationContext as? ai.sol.next.SolNextApp
-                                appCtx?.githubHub?.connectWithToken(githubTokenDraft)
+                            try {
+                                val res = authManager.signInWithGitHubToken(token)
+                                if (res.ok) {
+                                    githubTokenDraft = TextFieldValue()
+                                    githubDialogOpen = false
+                                    onSignedIn(res.message)
+                                } else {
+                                    githubErr = res.message
+                                }
+                            } finally {
                                 githubBusy = false
-                                githubDialogOpen = false
-                                onSignedIn(res.message)
-                            } else {
-                                githubBusy = false
-                                githubErr = res.message
                             }
                         }
                     },

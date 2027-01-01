@@ -105,13 +105,33 @@ internal object ManagedMedia {
         return ManagedMediaGrant(login, UUID.randomUUID().toString(), confirmed.toMap())
     }
 
+    // Switch only an explicitly chosen use. Never edit the user's saved provider,
+    // credential, model, other uses or voice settings to enable a paid route.
+    internal fun withGrant(
+        state: CcSwitchState, grant: ManagedMediaGrant?, replacing: Set<String>,
+    ): CcSwitchState? {
+        if (replacing.any { slot ->
+                (slot != "image" && slot != "video") ||
+                    grant?.slots?.get(slot)?.let { it.available && it.capability == slot } != true ||
+                    (if (slot == "image") state.activeImageProfileId else state.activeVideoProfileId).isBlank()
+            }) return null
+        return state.copy(
+            managedMedia = grant,
+            activeImageProfileId = if ("image" in replacing) "" else state.activeImageProfileId,
+            activeVideoProfileId = if ("video" in replacing) "" else state.activeVideoProfileId,
+        )
+    }
+
     suspend fun configure(
         app: SolNextApp, verified: ModelServiceStatus, confirmedMedia: Map<String, ManagedMediaModel>,
+        expected: CcSwitchState, replacing: Set<String>,
     ): Boolean = withContext(Dispatchers.IO) {
-        val state = app.ccSwitch.state.value
         val login = owner(app.auth.account.value) ?: return@withContext false
-        val grant = authorize(login, manualSlots(app), verified, confirmedMedia) ?: return@withContext false
-        app.ccSwitch.setManagedMedia(state, grant) && login == owner(app.auth.account.value)
+        if (app.ccSwitch.state.value !== expected) return@withContext false
+        val manual = manualSlots(expected, app.realtimeVoicePrefs.state.value)
+        val grant = authorize(login, manual - replacing, verified, confirmedMedia) ?: return@withContext false
+        login == owner(app.auth.account.value) && app.ccSwitch.setManagedMedia(expected, grant, replacing) &&
+            login == owner(app.auth.account.value)
     }
 
     suspend fun clear(app: SolNextApp): Boolean = withContext(Dispatchers.IO) {

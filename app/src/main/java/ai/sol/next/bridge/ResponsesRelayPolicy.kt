@@ -89,7 +89,11 @@ internal object ResponsesRelayPolicy {
                 (json == "json" || json?.endsWith("+json") == true))) return null
         val raw = boundedErrorText(response) ?: return null
         val root = runCatching { ChatCompletionValidation.requireArguments(raw) }.getOrNull() ?: return null
-        // Diagnostic evidence only. Do not feed these categories into negotiation or failover.
+        return diagnosticRefusal(root)
+    }
+
+    // Diagnostic evidence only. Never feed HTTP or SSE error bodies into retry or failover.
+    internal fun diagnosticRefusal(root: JsonObject): Refusal? {
         fun JsonObject.text(field: String): String? =
             (this[field] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase()
         fun classify(key: String?): Refusal? = when (key) {

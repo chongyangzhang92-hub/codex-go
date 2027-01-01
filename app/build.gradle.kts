@@ -92,7 +92,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = when {
-            mobileRelease == "public" -> 1130
+            mobileRelease == "public" -> 1131
             mobileRelease == "dev" -> 1070
             codexWebAssets != null -> 1125
             aurora -> 1050
@@ -102,7 +102,7 @@ android {
         buildConfigField("String", "SOL_RUNTIME_SHA", "\"${if (solLite) runtimeSha else ""}\"")
         buildConfigField("String", "SOL_RUNTIME_URL", "\"${if (solLite) runtimeUrl else ""}\"")
         buildConfigField("boolean", "SOL_CODEX_MOBILE", (codexWebAssets != null).toString())
-        versionName = if (mobileRelease == "public") "0.3.9" else if (mobileRelease != null) "0.3.8" else if (codexWebAssets != null) "0.3.9-preview.1125" else if (aurora) "0.3.8-aurora.3" else "0.3.9-source"
+        versionName = if (mobileRelease == "public") "0.4.0" else if (mobileRelease != null) "0.3.8" else if (codexWebAssets != null) "0.3.9-preview.1125" else if (aurora) "0.3.8-aurora.3" else "0.4.0-source"
 
         val deepseekUrl = providers.gradleProperty("solDeepseekUrl")
             .orElse("https://api.deepseek.com/v1").get().trim()
@@ -757,8 +757,8 @@ val generateSelfSourceMetadata by tasks.registering {
     val archiveFile = generatedSolSelfSourceDir.map { it.file("source.tgz") }
     val shaFile = generatedSolSelfSourceDir.map { it.file("source.sha256") }
     val manifestFile = generatedSolSelfSourceDir.map { it.file("manifest.json") }
-    val vName = android.defaultConfig.versionName ?: "0.3.9"
-    val vCode = android.defaultConfig.versionCode ?: 1082
+    val vName = android.defaultConfig.versionName ?: "0.4.0"
+    val vCode = android.defaultConfig.versionCode ?: 1131
     inputs.file(archiveFile)
     inputs.property("versionName", vName)
     inputs.property("versionCode", vCode)

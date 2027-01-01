@@ -9,6 +9,10 @@ import ai.sol.next.BuildConfig
 import ai.sol.next.SolNextApp
 import ai.sol.next.auth.SolSubscriptionOAuthManager
 import ai.sol.next.auth.SolTrialGatewayClient
+import ai.sol.next.superapp.OfficialModelSave
+import ai.sol.next.superapp.saveOfficialModel
+import ai.sol.next.github.GITHUB_TOKEN_INPUT_LIMIT
+import ai.sol.next.github.gitHubModelTokenOrNull
 import ai.sol.next.core.net.SolProviderGateway
 import ai.sol.next.core.plugins.SolGuidedServiceCatalog
 import ai.sol.next.i18n.LocalSolLanguage
@@ -103,11 +107,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -3198,7 +3207,11 @@ private fun OfficialProviderLoginOverlay(
             extractCloudflareAccountId(existingSettings?.baseUrl ?: existingCc?.baseUrl.orEmpty()),
         )
     }
-    var tokenDraft by remember(spec.id) { mutableStateOf("") }
+    val githubModels = spec.id == "github_models"
+    var tokenDraft by remember(spec.id) { mutableStateOf(TextFieldValue()) }
+    var oversized by remember(spec.id) { mutableStateOf(false) }
+    val invalidToken = message("请粘贴单个有效的 GitHub 令牌", "Paste one valid GitHub token")
+    val invalidDraft = githubModels && (oversized || gitHubModelTokenOrNull(tokenDraft.text) == null)
     var showToken by remember(spec.id) { mutableStateOf(false) }
     var modelDraft by remember(spec.id) {
         mutableStateOf(
@@ -3352,7 +3365,13 @@ private fun OfficialProviderLoginOverlay(
                     ) {
                         BasicTextField(
                             value = tokenDraft,
-                            onValueChange = { tokenDraft = it; errorMsg = null },
+                            onValueChange = { edit ->
+                                oversized = githubModels && edit.text.length > GITHUB_TOKEN_INPUT_LIMIT
+                                tokenDraft = if (oversized) TextFieldValue() else edit
+                                errorMsg = if (githubModels && edit.text.length >= 16 &&
+                                    gitHubModelTokenOrNull(edit.text) == null) invalidToken else null
+                            },
+                            enabled = !saving,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
@@ -3360,7 +3379,7 @@ private fun OfficialProviderLoginOverlay(
                             cursorBrush = SolidColor(palette.blue),
                             modifier = Modifier.fillMaxWidth(),
                             decorationBox = { inner ->
-                                if (tokenDraft.isEmpty()) {
+                                if (tokenDraft.text.isEmpty()) {
                                     Text(
                                         text = if (hasSavedToken) "••••••••" else solTr("粘贴官方访问令牌或 API Key", "Paste official token or API key"),
                                         style = SolType.Body.copy(fontSize = 13.sp),
@@ -3407,9 +3426,13 @@ private fun OfficialProviderLoginOverlay(
                         }
                     }
                     Surface(
-                        enabled = !saving,
+                        enabled = !saving && !invalidDraft,
                         onClick = {
                             if (saving) return@Surface
+                            val pasted = if (githubModels) {
+                                if (oversized) return@Surface
+                                gitHubModelTokenOrNull(tokenDraft.text) ?: return@Surface
+                            } else SolSettingsStore.normalizeApiKey(tokenDraft.text)
                             val resolvedUrl = if (needsAccountId) {
                                 val cleanAcc = accountIdDraft.trim()
                                 if (cleanAcc.isEmpty()) {
@@ -3426,7 +3449,7 @@ private fun OfficialProviderLoginOverlay(
                                 errorMsg = message("请检查接口地址与账号配置", "Check endpoint URL and account ID")
                                 return@Surface
                             }
-                            val cleanKey = SolSettingsStore.normalizeApiKey(tokenDraft).ifBlank {
+                            val cleanKey = pasted.ifBlank {
                                 existingCc?.takeIf { ccOrigin(it.baseUrl) == ccOrigin(cleanUrl) }?.apiKey.orEmpty()
                                     .ifBlank { existingSettings?.takeIf { ccOrigin(it.baseUrl) == ccOrigin(cleanUrl) }?.apiKey.orEmpty() }
                             }
@@ -3446,11 +3469,8 @@ private fun OfficialProviderLoginOverlay(
                             saving = true
                             errorMsg = null
                             scope.launch {
-                                val persistError = withContext(Dispatchers.IO) {
-                                    if (app.ccSwitch.isStorageLoadFailed()) {
-                                        return@withContext app.ccSwitch.lastPersistError.value
-                                            ?: message("存储读取失败，请先重试加载或重置配置", "Storage failed to load; retry load or reset storage first")
-                                    }
+                                val result = saveOfficialModel {
+                                    if (app.ccSwitch.isStorageLoadFailed()) return@saveOfficialModel false
                                     val ccId = existingSettings?.id?.let { "settings_$it" } ?: existingCc?.id ?: "official_${spec.id}"
                                     app.ccSwitch.upsertProfile(
                                         id = ccId,
@@ -3515,11 +3535,15 @@ private fun OfficialProviderLoginOverlay(
                                             }
                                         }
                                     }
-                                    app.ccSwitch.lastPersistError.value
+                                    app.ccSwitch.lastPersistError.value.isNullOrBlank()
                                 }
                                 saving = false
-                                if (!persistError.isNullOrBlank()) {
-                                    val err = message("保存失败，请重试", "Save failed. Try again.") + " ($persistError)"
+                                if (result != OfficialModelSave.SAVED) {
+                                    val err = if (result == OfficialModelSave.INVALID_CONFIGURATION) {
+                                        message("请检查模型配置和备用接口地址，再保存", "Check the model and alternate URLs before saving.")
+                                    } else {
+                                        message("无法确认保存结果，请解锁设备并检查模型配置", "Could not verify the save. Unlock the device and check the model settings.")
+                                    }
                                     errorMsg = err
                                     onToast(err)
                                 } else {
@@ -3529,7 +3553,7 @@ private fun OfficialProviderLoginOverlay(
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (!saving) ed.obsidianBg else ed.segmentTrack,
+                        color = if (!saving && !invalidDraft) ed.obsidianBg else ed.segmentTrack,
                         modifier = Modifier.weight(1.4f),
                     ) {
                         Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
@@ -4911,6 +4935,10 @@ private fun StudioLabeledField(
     }
 }
 
+private val mcpCredentialTransformation = VisualTransformation { source ->
+    TransformedText(AnnotatedString(maskMcpCredentialLines(source.text)), OffsetMapping.Identity)
+}
+
 @Composable
 private fun StudioMultilineField(
     label: String,
@@ -4920,13 +4948,25 @@ private fun StudioMultilineField(
     minHeightDp: Int = 88,
     palette: OrbitPalette,
     hairline: Color,
+    credentialLines: Boolean = false,
 ) {
+    // Revealing a credential is local to this editor and never restored after dismissal.
+    var revealed by remember { mutableStateOf(false) }
+    val masked = credentialLines && !revealed
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(
-            text = label,
-            style = SolType.Micro.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-            color = palette.ink2,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = SolType.Micro.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
+                color = palette.ink2,
+                modifier = Modifier.weight(1f),
+            )
+            if (credentialLines) {
+                TextButton(onClick = { revealed = !revealed }) {
+                    Text(if (revealed) solTr("隐藏", "Hide") else solTr("显示", "Show"), color = palette.blue)
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4940,9 +4980,16 @@ private fun StudioMultilineField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = false,
+                keyboardOptions = if (credentialLines) {
+                    KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
+                } else KeyboardOptions.Default,
+                visualTransformation = if (masked) mcpCredentialTransformation else VisualTransformation.None,
                 textStyle = SolType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp, color = palette.ink),
                 cursorBrush = SolidColor(palette.ink),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = label
+                    if (masked) password()
+                },
                 decorationBox = { inner ->
                     if (value.isEmpty()) {
                         Text(
@@ -6547,6 +6594,7 @@ private fun McpServerEditorOverlay(
                         label = solTr("环境变量（每行 KEY=VALUE，可选）", "Environment variables (KEY=VALUE per line, optional)"),
                         value = envLinesDraft,
                         onValueChange = { envLinesDraft = it },
+                        credentialLines = true,
                         placeholder = "GITHUB_PERSONAL_ACCESS_TOKEN=...",
                         minHeightDp = 72,
                         palette = palette,
@@ -6565,6 +6613,7 @@ private fun McpServerEditorOverlay(
                         label = solTr("HTTP 请求头（每行 Header=Value 或 Header: Value，可选）", "HTTP headers (Header=Value or Header: Value per line, optional)"),
                         value = headerLinesDraft,
                         onValueChange = { headerLinesDraft = it },
+                        credentialLines = true,
                         placeholder = "Authorization=Bearer ...",
                         minHeightDp = 72,
                         palette = palette,

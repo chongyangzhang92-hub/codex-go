@@ -93,7 +93,9 @@ SOL_ADMIN_STATS_TOKEN=<64-char-random-hex-from-openssl>
      /etc/nginx/sites-enabled/sol-custom-domain.conf
    sudo nginx -t && sudo systemctl reload nginx
    ```
-2. Deploy the updated `sol-server` binary and restart cleanly (SQLite migrations are 100% additive & idempotent):
+2. If this instance serves managed chat, validate the candidate catalogue against the target Sub2 group before switching instances. Follow the [read-only preflight](../../../scripts/model-portal/README.md#对话模型上线前的分组核对). On any failure, leave the running version in place and check the reported differences. Keep this gate separate from service restarts so a temporary database outage cannot block recovery.
+
+   Deploy the updated `sol-server` binary and restart cleanly (SQLite migrations are 100% additive & idempotent):
    ```bash
    sudo systemctl restart sol-server
    sudo systemctl status sol-server --no-pager

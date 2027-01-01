@@ -54,6 +54,70 @@ class MobileInferenceTransportTest {
         assertTrue("Expected an IO failure, got $failure", failure is IOException)
     }
 
+    @Test fun voiceFollowUpKeepsWarmSocketUntilItsOwnAdvertisedDeadline() {
+        var ms = 0L
+        val transport = MobileInferenceTransport(client().build()) { TimeUnit.MILLISECONDS.toNanos(ms) }
+        for ((time, expected) in listOf(0L to 0, 4_500L to 1, 9_250L to 0, 9_350L to 1, 10_000L to 2)) {
+            ms = time
+            server.enqueue(MockResponse().setHeader("Keep-Alive", "max=20, TiMeOut = \"5\"").setBody("ok"))
+            transport.execute(request()) { true }.use { assertEquals("ok", it.body!!.string()) }
+            assertEquals(expected, server.takeRequest().sequenceNumber)
+        }
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test fun expiredSocketRefreshCannotReplayALostReceipt() {
+        var ms = 0L
+        val transport = MobileInferenceTransport(client().build()) { TimeUnit.MILLISECONDS.toNanos(ms) }
+        server.enqueue(MockResponse().setHeader("Keep-Alive", "timeout=60; timeout=5").setBody("ok"))
+        transport.execute(request()) { true }.use { it.body!!.string() }
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("unexpected replay"))
+        ms = 6_500
+        fails { transport.execute(request()) { true }.close() }
+        assertEquals(2, server.requestCount)
+        repeat(2) { assertEquals(0, server.takeRequest().sequenceNumber) }
+    }
+
+    @Test fun loopbackWithoutATimeoutCannotReuseAnOldConnection() {
+        var ms = 0L
+        val transport = MobileInferenceTransport(client().build()) { TimeUnit.MILLISECONDS.toNanos(ms) }
+        for (time in listOf(0L, 9_000L)) {
+            ms = time
+            server.enqueue(MockResponse().setBody("ok"))
+            transport.execute(request()) { true }.use { it.body!!.string() }
+            assertEquals(0, server.takeRequest().sequenceNumber)
+        }
+    }
+
+    @Test fun expiredConnectionCannotSendAfterUserCancellation() {
+        val base = client().build()
+        val transport = MobileInferenceTransport(base)
+        server.enqueue(MockResponse().setHeader("Keep-Alive","timeout=0").setBody("ok"))
+        transport.execute(request()) { true }.use { it.body!!.string() }
+        server.enqueue(MockResponse().setBody("unexpected"))
+        var count = 0
+        fails { transport.execute(request(), onCallCreated = { if (++count == 2) it.cancel() }) { true }.close() }
+        assertEquals(2, count)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun remoteSseWithoutValidShortDeadlineStaysWarm() {
+        var ms = 0L
+        val transport = MobileInferenceTransport(client().dns(object : Dns {
+            override fun lookup(hostname: String) = listOf(InetAddress.getByName("127.0.0.1"))
+        }).build()) {
+            TimeUnit.MILLISECONDS.toNanos(ms)
+        }
+        val remote = request().newBuilder().url(server.url("/v1/responses").newBuilder().host("api.example").build()).build()
+        for ((n, timeout) in listOf("x-timeout=1, timeout=bogus", "timeout=9223372036854775807", "timeout=90", "timeout=1").withIndex()) {
+            ms += 10_000
+            server.enqueue(MockResponse().setHeader("Keep-Alive", timeout).setBody("ok"))
+            transport.execute(remote) { true }.use { it.body!!.string() }
+            assertEquals(n, server.takeRequest().sequenceNumber)
+        }
+    }
+
     @Test fun http10WithoutExplicitKeepAliveGetsANewSocketBeforeSendingTheNextPost() {
         server.enqueue(MockResponse().setStatus("HTTP/1.0 500 Error").setBody("unsupported"))
         server.enqueue(MockResponse().setBody("first"))

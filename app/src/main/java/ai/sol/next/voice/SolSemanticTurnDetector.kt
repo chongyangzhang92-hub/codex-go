@@ -84,6 +84,30 @@ object SolSemanticTurnDetector {
 
     private val FILLER_PREFIX_REGEX = Regex("""^(?:嗯+|呃+|啊+|额+|那个|就是说)[，,、\s]*""")
 
+    // Live PCM clips can end with a polite "take a look" after a complete launch.
+    // Keep this narrower than classify(): it only affects the continuation timer,
+    // never supplies a missing object or authorizes any action.
+    private val VIEW_AFTER_LAUNCH = Regex(
+        """^((?:请帮我|请|帮我|给我|麻烦)?(?:打开|进入|切到|切换到).{2,10}?)[，,]?(?:看看|看一下)$""",
+    )
+    private val REQUIRES_MORE_CONTEXT = Regex(
+        """(?:不要|不|别|先|再|把|给|替|让|然后|接着|顺便|帮|权限|授权|支付|付款|转账|密码|验证码|短信|消息|拨号|通话|提交|确认|开关|模式|启用|停用|重启|重置)""",
+    )
+
+    /** Preserve a real pause cue before the live transcript drops trailing punctuation. */
+    internal fun hasContinuationMarker(rawText: String): Boolean {
+        val end = rawText.trimEnd(' ', '。', '！', '!', '？', '?')
+        return end.endsWith("..") || (end.isNotEmpty() && end.last() in "…，,、：:；;")
+    }
+
+    internal fun hasOptionalViewTail(bare: String): Boolean {
+        if (bare.length !in 6..32) return false
+        val prefix = VIEW_AFTER_LAUNCH.matchEntire(bare)?.groupValues?.get(1) ?: return false
+        val target = BARE_APP_LEAD_IN_REGEX.matchEntire(prefix)?.groupValues?.get(1) ?: return false
+        return target.length >= 2 && !REQUIRES_MORE_CONTEXT.containsMatchIn(target) &&
+            classify(prefix) == TurnTier.INCOMPLETE_LEAD_IN
+    }
+
     /** Classifies the semantic completeness of [rawText] in `< 0.03 ms`. */
     fun classify(rawText: String): TurnTier {
         val clean = rawText.trim()

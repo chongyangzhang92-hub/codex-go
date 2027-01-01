@@ -14,6 +14,51 @@ class MobileDockGeometryTest {
         assertEquals(DockArea(1, 1), DockArea.fitted(30, 16, 32, 25, 10, 20, 18))
     }
 
+    @Test fun skydiveStartsAtTheSafeTopAndSnapsToEitherCornerOrBackToCenter() {
+        val top=DockPlacement(topBar=true)
+        val safe=DockArea.fitted(440,880,20,52,20,28,0)
+        top.layout(safe,180,64,false)
+        assertEquals(110,top.x)
+        assertEquals(0,top.y)
+        fun move(dx:Int,dy:Int) {
+            top.begin(0f,0f)
+            assertTrue(top.move(dx.toFloat(),dy.toFloat(),5))
+            assertEquals(DockPlacement.Release.SNAP,top.release())
+            top.layout(safe,180,64,false)
+        }
+        move(-130,18)
+        assertEquals(0,top.x)
+        assertEquals(0,top.y)
+        move(500,12)
+        assertEquals(220,top.x)
+        assertEquals(0,top.y)
+        top.layout(DockArea(400,129),364,129,true,800)
+        assertEquals(36,top.x)
+        assertEquals(0,top.y)
+        top.layout(safe,180,64,false)
+        move(-110,0)
+        assertEquals(110,top.x)
+        top.layout(DockArea(800,400),364,238,true)
+        assertEquals(218,top.x)
+        assertEquals(0,top.y)
+    }
+
+    @Test fun accessibleSidePlacementSurvivesImeAndMinimizing() {
+        val top=DockPlacement(topBar=true)
+        top.layout(portrait,160,60,false)
+        assertTrue(top.nudge(1,1))
+        val y=top.y
+        top.layout(DockArea(400,110),364,110,true,800)
+        assertEquals(0,top.y)
+        top.layout(portrait,160,60,false)
+        assertEquals(y,top.y)
+        assertEquals(240,top.x)
+        assertTrue(top.nudge(-1,-1))
+        top.layout(portrait,160,60,false)
+        assertEquals(0,top.x)
+        assertEquals(0,top.y)
+    }
+
     @Test fun transientResizeAndFoldingPreserveTheUserPosition() {
         dock.begin(330f, 250f)
         assertTrue(dock.move(0f, 700f, 8))

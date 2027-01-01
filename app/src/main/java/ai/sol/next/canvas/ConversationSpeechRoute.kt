@@ -6,6 +6,7 @@ import ai.sol.next.auth.SolAccountAuthManager
 import ai.sol.next.calls.CallVoiceProtocol
 import ai.sol.next.superapp.SolCcSwitchStore
 import ai.sol.next.superapp.SolCcSwitchStore.ProviderProfile
+import ai.sol.next.voice.SolCloudAsrClient
 import ai.sol.next.voice.SolRealtimeVoiceConfig
 import ai.sol.next.voice.SolVoiceEngineMode
 import ai.sol.next.voice.singleVoiceUpload
@@ -13,6 +14,10 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -43,7 +48,24 @@ internal fun offerSponsoredSpeech(
 ): Boolean = config.engineMode == SolVoiceEngineMode.AUTO && config.useBuiltInFreeCloudVoice &&
     (input?.voiceModel.isNullOrBlank() || sharedTextVoice(state, input))
 
-internal class SpeechServiceError(val status: Int) : IOException("Speech service HTTP $status")
+internal class SpeechServiceError(
+    val status: Int,
+    val sponsoredLimit: SponsoredLimit? = null,
+) : IOException("Speech service HTTP $status")
+
+/** A successful empty string is different from a damaged response. Coercing non-string
+ * JSON values to text can turn a null, number or error envelope into a chat command. */
+internal fun conversationTranscript(bytes: ByteArray, limit: Int = 12_000): String {
+    val result = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)) as? JsonObject
+        ?: throw IllegalArgumentException()
+    require(result["error"] == null || result["error"] == JsonNull)
+    val data = result["data"] as? JsonObject
+    val nestedError = data?.get("error")
+    require(nestedError == null || nestedError == JsonNull)
+    val value = (result["text"] ?: data?.get("text")) as? JsonPrimitive
+    require(value != null && value.isString && value.content.length <= limit)
+    return SolCloudAsrClient.cleanTranscript(value.content)
+}
 
 // The first successful chat response increments requestCount on a shared provider.
 // Pin the actual speech endpoint and credentials, not usage counters or catalog data.
@@ -76,7 +98,32 @@ internal fun configuredSpeechProfile(config: SolRealtimeVoiceConfig, profile: Pr
 internal class SponsoredSpeech(private val app: SolNextApp) {
     private val owner = app.auth.account.value?.let { it.uid to it.loggedInAtMs }
     private val base = SolAccountAuthManager.DEFAULT_AUTH_BASE_URL.removeSuffix("/auth") + "/voice/"
-    private fun owned() = owner != null && app.auth.account.value?.let { it.uid to it.loggedInAtMs } == owner
+    private val limits = SponsoredSpeechLimits(android.os.SystemClock::elapsedRealtime)
+    @Volatile private var closed = false
+    private fun owned() = !closed && owner != null && app.auth.account.value?.let { it.uid to it.loggedInAtMs } == owner
+
+    @Volatile private var readiness: SpeechReadiness? = null
+
+    fun prepare(scope: kotlinx.coroutines.CoroutineScope, localReady: Boolean) {
+        check(readiness == null)
+        readiness = SpeechReadiness(scope, localReady, ::available)
+    }
+
+    suspend fun confirmed(): Boolean = (readiness?.confirmed() != false) && owned()
+    suspend fun confirmAsr(localReady: Boolean): Boolean {
+        if (!confirmed()) return false
+        // Account denial wins over both a network change and an active cooldown.
+        limits.check(SponsoredAction.ASR)
+        if (!localReady) return true
+        val network = runCatching {
+            app.getSystemService(android.net.ConnectivityManager::class.java)
+                .activeNetwork != null
+        }.getOrDefault(true)
+        return network && owned()
+    }
+
+    fun permitsLocalRead() = owned() && limits.permitted()
+    fun close() { closed = true; readiness?.close() }
 
     suspend fun available(): Boolean {
         if (!owned() || app.auth.sessionToken().isBlank()) return false
@@ -86,30 +133,48 @@ internal class SponsoredSpeech(private val app: SolNextApp) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
 
-    private fun request(action: String, body: RequestBody): Request {
+    private suspend fun post(
+        action: SponsoredAction, limit: Int, type: String, body: () -> RequestBody,
+    ): ByteArray {
+        if (!confirmed()) throw IOException("Speech service unavailable")
+        // Fail before encoding or enqueuing. The caller may use its approved
+        // on-device engine for this clip and never requeues the upload.
+        limits.check(action)
         val account = checkNotNull(app.auth.account.value)
         check(owned() && account.sessionToken.isNotBlank())
-        return Request.Builder().url(base + action)
-            .header("Authorization", "Bearer " + account.sessionToken).post(body).build().singleVoiceUpload()
+        val request = Request.Builder().url(base + action.path)
+            .header("Authorization", "Bearer " + account.sessionToken).post(body()).build().singleVoiceUpload()
+        val data = try {
+            fetch(request, limit, type, action)
+        } catch (error: Exception) {
+            // ASR and speech synthesis may overlap. A denial on the other
+            // request supersedes a transient failure before local recovery.
+            if (error !is CancellationException) limits.checkAuthorization()
+            throw error
+        }
+        check(owned())
+        limits.checkAuthorization()
+        return data
     }
 
     suspend fun transcribe(wav: ByteArray): String {
-        val audio = wav.toRequestBody("audio/wav".toMediaType())
-        val data = fetch(request("asr", audio), 64 * 1024, "application/json")
-        check(owned())
-        return JSONObject(data.decodeToString()).optString("text").trim().take(6000)
+        val data = post(SponsoredAction.ASR, 64 * 1024, "application/json") {
+            wav.toRequestBody("audio/wav".toMediaType())
+        }
+        return conversationTranscript(data, limit = 6000)
     }
 
     suspend fun read(text: String): ByteArray {
-        val data = JSONObject().put("text", text).toString().toRequestBody("application/json".toMediaType())
-        val wav = fetch(request("tts", data), 16 * 1024 * 1024, "audio/wav")
-        check(owned() && wav.size > 44 && wav.decodeToString(0,4) == "RIFF" && wav.decodeToString(8,12) == "WAVE")
+        val wav = post(SponsoredAction.TTS, 16 * 1024 * 1024, "audio/wav") {
+            JSONObject().put("text", text).toString().toRequestBody("application/json".toMediaType())
+        }
+        check(wav.size > 44 && wav.decodeToString(0,4) == "RIFF" && wav.decodeToString(8,12) == "WAVE")
         return wav
     }
 
-    private suspend fun fetch(request: Request, limit: Int, type: String) =
+    private suspend fun fetch(request: Request, limit: Int, type: String, action: SponsoredAction? = null) =
         suspendCancellableCoroutine<ByteArray> { continuation ->
-            val call = http.newCall(request)
+            val call = connections.forUrl(request.url).newCall(request)
             if (request.method == "GET") call.timeout().timeout(5000, TimeUnit.MILLISECONDS)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -117,7 +182,10 @@ internal class SponsoredSpeech(private val app: SolNextApp) {
                 override fun onResponse(call: Call, response: Response) {
                     continuation.resumeWith(runCatching {
                         response.use {
-                            if (!it.isSuccessful) throw SpeechServiceError(it.code)
+                            if (!it.isSuccessful) {
+                                if (action != null) throw limits.failure(action, it)
+                                throw SpeechServiceError(it.code)
+                            }
                             require(it.header("Content-Type").orEmpty().substringBefore(';') == type)
                             val source = checkNotNull(it.body).source()
                             require(!source.request(limit.toLong() + 1))
@@ -132,5 +200,6 @@ internal class SponsoredSpeech(private val app: SolNextApp) {
         private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).readTimeout(25, TimeUnit.SECONDS)
             .callTimeout(32, TimeUnit.SECONDS).build()
+        private val connections = VoiceHttpConnections(http)
     }
 }

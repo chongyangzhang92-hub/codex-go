@@ -10,6 +10,32 @@ import kotlinx.coroutines.supervisorScope
 
 /** One ordered read of already approved text. All callbacks run on the playback dispatcher. */
 internal object MobileSpeechQueue {
+    // The free built-in service returns whole WAVs. Let it synthesize a short
+    // complete sentence first instead of waiting for an entire paragraph.
+    // Keep existing per-call limits and leave explicitly billed routes untouched.
+    fun parts(text: String, shortLead: Boolean): List<String> {
+        val clean = text.trim()
+        var cut = 0
+        if (shortLead && clean.length >= 64) {
+            val last = minOf(112, clean.length - 24)
+            for (i in 7 until last) {
+                val ch = clean[i]
+                if (ch !in "。！？!?\n." || (ch in ".?!" && !clean[i+1].isWhitespace())) continue
+                if (ch == '.' && (clean[i-1].isDigit() || clean[i-2].isWhitespace() ||
+                    clean[i-2] == '.' || clean[i-3].isWhitespace())) continue
+                var end = i+1
+                while (end < clean.length && clean[end] in "”’」』）)！？。!?") end++
+                // The original text, including punctuation and spaces, is retained.
+                if (end > last || clean.length - end < 24) continue
+                if (clean.take(end).none(Char::isLetterOrDigit)) continue
+                cut = end
+                break
+            }
+        }
+        val rest = ai.sol.next.assist.SpokenText.chunks(clean.substring(cut), 800)
+        return (if (cut == 0) rest else listOf(clean.take(cut)) + rest).filterNot(String::isBlank)
+    }
+
     // Never dispatch just because playback was requested: require progress
     // through at least 80% of this part and at most 750 ms remaining.
     fun tailDelayMs(duration: Int, position: Int): Long? {

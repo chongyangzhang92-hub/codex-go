@@ -1,7 +1,10 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 package ai.sol.next.bridge
 
+import ai.sol.next.auth.ManagedExchangeDiagnostic
+import ai.sol.next.auth.ManagedFailureStage
 import ai.sol.next.auth.SolModelServiceProtocol as Service
+import ai.sol.next.kernel.DiagnosticJournal
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -866,6 +869,48 @@ class ManagedResponsesStreamTest {
         assertFailed(forward(text + trailer + usage.replace("\"choices\":", "\"id\":\"other\",\"choices\":")))
         assertFailed(forward(text + trailer + usage.replace("\"choices\":", "\"model\":\"other\",\"choices\":")))
         assertFailed(forward(text + "event: ping\ndata: {\"error\":\"private\"}\n\n" + usage))
+    }
+
+    @Test fun managedDiagnosticsKeepActualStatusAndDistinguishTicketAndInference() {
+        val recorded = mutableListOf<Pair<String, Int>>()
+        fun observer(ticket: Boolean) = ManagedExchangeDiagnostic(ticket) { code, status ->
+            recorded += code to status
+        }
+        for (status in listOf(400, 401, 403, 409, 415, 422, 429, 502, 503, 504)) {
+            val ticket = observer(true)
+            ticket.received(status)
+            ticket.failed(ManagedFailureStage.RESPONSE)
+            observer(false).received(status)
+            assertEquals(listOf("managed_ticket_http" to status, "managed_http" to status), recorded)
+            recorded.clear()
+        }
+        observer(false).failed(ManagedFailureStage.RESPONSE)
+        observer(true).apply { received(200); failed(ManagedFailureStage.RESPONSE) }
+        observer(true).apply { received(204); failed(ManagedFailureStage.INTERRUPTED) }
+        assertEquals(listOf("managed_ticket_decode" to 200, "managed_ticket_io" to 204), recorded)
+        for ((code, status) in recorded + listOf("managed_ticket_http" to 401, "managed_http" to 422)) {
+            assertNotNull(DiagnosticJournal.event(1L, 1130, 35, code, status))
+        }
+    }
+
+    @Test fun managedDiagnosticsDistinguishDecodeFromInterruptionBeforeAndAfterCommit() {
+        val recorded = mutableListOf<Pair<String, Int>>()
+        fun observe(input: String, active: Boolean = true): String {
+            val observer = ManagedExchangeDiagnostic(false) { code, status -> recorded += code to status }
+            observer.received(200)
+            return observer.consume({ active }) { forward(input, chatRequest) }
+        }
+        val text = role + chunk("""{"content":"partial"}""", "stop")
+        assertThrows(IOException::class.java) { observe("data: private\n\n") }
+        assertFailed(observe(text + usage.removeSuffix(done)))
+        assertFailed(observe(text + done))
+        assertFailed(observe(role + call(0, "a", "inspect", "{") + chunk("{}", "tool_calls") + usage))
+        assertFailed(observe(role + "data: {\"error\":{\"code\":\"completion_failed\"}}\n\n"))
+        assertFailed(observe(text + done, active = false))
+        assertTrue(observe(text + usage).contains("response.completed"))
+        assertEquals(listOf("managed_decode", "managed_interrupted", "managed_usage", "managed_tools",
+            "managed_stream_error").map { it to 200 }, recorded)
+        for ((code, status) in recorded) assertNotNull(DiagnosticJournal.event(1L, 1130, 35, code, status))
     }
 
     @Test fun managedEarlyFailuresSurviveTransportWithoutProviderDetails() {

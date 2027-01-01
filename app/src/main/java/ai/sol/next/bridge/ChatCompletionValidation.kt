@@ -95,8 +95,10 @@ internal object ChatCompletionValidation {
         else -> throw IllegalArgumentException("Invalid chat content")
     }
 
-    internal fun requireArguments(raw: String): JsonObject {
-        require(raw.length in 2..2 * 1024 * 1024)
+    internal fun requireArguments(raw: String): JsonObject = requireUniqueObject(raw, 2 * 1024 * 1024)
+
+    internal fun requireUniqueObject(raw: String, maxChars: Int): JsonObject {
+        require(raw.length in 2..maxChars)
         // JsonObject keeps the last duplicate key. Compare the original member count
         // with the decoded tree so even an escaped duplicate cannot change an action.
         var fields = 0

@@ -271,6 +271,7 @@ class SolBgShellService(
     private val displayTasks by lazy { taskManager?.let { DisplayTaskReader(it, taskInfoClass) } }
     private val taskTopActivity by lazy { taskInfoClass.getField("topActivity") }
     private val taskBaseActivity by lazy { taskInfoClass.getField("baseActivity") }
+    private val taskActivityCount by lazy { taskInfoClass.getField("numActivities") }
 
     @get:SuppressLint("PrivateApi")
     private val powerManagerService: Any? by lazy {
@@ -2396,6 +2397,22 @@ class SolBgShellService(
         }
         sb.append("</hierarchy>")
         return sb.toString()
+    }
+
+    /** A caller can ask for a yes/no result on a display we own. Neither task
+     * details nor another app's package names leave the helper. */
+    override fun provesPackageAbsent(displayId: Int, packageName: String): Boolean {
+        if (packageName.isBlank() || !permitsInput(displayId) || !ownDisplay(displayId)) return false
+        val surface = synchronized(displays) { displays[displayId] } ?: return false
+        val absent = runCatching {
+            displayTasks?.provesPackageAbsent(displayId, packageName) { task ->
+                val first = taskBaseActivity.get(task) as? ComponentName
+                val last = taskTopActivity.get(task) as? ComponentName
+                if (first == null || last == null) null else
+                    DisplayTaskExtent(taskActivityCount.getInt(task), first.packageName, last.packageName)
+            } == true
+        }.getOrDefault(false)
+        return absent && permitsInput(displayId) && synchronized(displays) { displays[displayId] === surface }
     }
 
     override fun topPackageOnDisplay(displayId: Int): String {

@@ -1193,6 +1193,7 @@ class SolEmbeddedAgentRuntime(
     }
 
     private fun handleMcpHttp(turn: ActiveTurnContext, bodyText: String, out: OutputStream, androidEndpoint: Boolean, cuaEndpoint: Boolean) {
+        val receivedAt = System.nanoTime()
         val rpc = runCatching { json.parseToJsonElement(bodyText) as? JsonObject }.getOrNull()
         // The long-lived web runtime serves multiple threads concurrently. Only trust
         // app-server metadata, never addresses supplied in the tool arguments.
@@ -1233,6 +1234,15 @@ class SolEmbeddedAgentRuntime(
             writeSimpleResponse(out, 202, "Accepted", "application/json", ByteArray(0))
         } else {
             writeSimpleResponse(out, 200, "OK", "application/json", respJson.toByteArray(Charsets.UTF_8))
+        }
+        val stage = when (rpc?.stringField("method")) {
+            "initialize" -> "initialize"
+            "tools/list" -> "list"
+            else -> return
+        }
+        inferenceStage {
+            val endpoint = when { androidEndpoint -> "android"; cuaEndpoint -> "cua"; else -> "bridge" }
+            "mcp_${stage}_ms=${(System.nanoTime()-receivedAt)/1_000_000} endpoint=$endpoint"
         }
     }
 
@@ -1474,7 +1484,8 @@ class SolEmbeddedAgentRuntime(
                 val single = MobileChoiceTools.single(order, proposal, args.keys) ||
                     ai.sol.next.bg.OfflineBoardRequest.single(order, proposal, args.keys)
                 val awaitResult = turn.screenRequest.atomic || single || args["await_result"]?.jsonPrimitive?.booleanOrNull != false
-                if (boundChoice != null && (order != boundChoice || !single || phoneOwner == null)) {
+                if (boundChoice != null && (order != boundChoice || !single || phoneOwner == null ||
+                        ai.sol.next.bg.SkydiveCheckOrder.parse(order) != null && actionContext[Job]?.isActive != true)) {
                     ai.sol.next.bg.SkydiveVirtualCore.ToolResult(false, "本轮任务已变更，未执行操作。")
                 } else if (phoneOwner == null || proposal.isBlank() || !awaitResult ||
                     (boundChoice == null && MobileQqLevel.intent(proposal) != null)) {
@@ -1899,6 +1910,7 @@ class SolEmbeddedAgentRuntime(
         out: OutputStream,
         turnMetadataHeader: String = "",
     ) {
+        inferenceStage { "gateway_received" }
         if (activeTurn.get() !== turn || !ownsAccount()) {
             writeSimpleResponse(out, 409, "Conflict", "application/json",
                 """{"error":{"type":"turn_ended","message":"原会话已结束，请回到当前会话继续。本次请求未发送。"}}""".toByteArray())
@@ -2282,6 +2294,7 @@ class SolEmbeddedAgentRuntime(
                 var retried = false
                 val send: (Request) -> okhttp3.Response = { request ->
                     fun executeOnce(next: Request) = studio.send(next, ::currentRoute) { attempt ->
+                        inferenceStage { "gateway_start" }
                         inferenceTransport.execute(
                             request = attempt,
                             longReasoning = longReasoning,
@@ -2357,11 +2370,14 @@ class SolEmbeddedAgentRuntime(
                     writeInferenceFailure(out, RejectedChatRequest("当前模型或接口不支持原生 computer_call，未降级。"))
                     return
                 }
+                fun currentDelivery() = if (reactionGrant != null) currentRoute()
+                    else activeTurn.get() === turn && ownsAccount()
                 var chatTrial: ((Boolean) -> Unit)? = null
                 if (event == null && routeSession.forward(
                         parsedReq, route, out, supportsReasoning, metadata,
                         nativeComputerCall = nativeComputerCall,
                         strictComputer = strict,
+                        deliveryCurrent = ::currentDelivery,
                         shareCurrent = { currentRoute() && app.computerUseShare.state.value === sharedSession },
                         turnId = codexTurnId,
                         routeHint = routeHint,
@@ -2376,8 +2392,7 @@ class SolEmbeddedAgentRuntime(
                 }
                 // Only the selected adapter or a rejected Responses endpoint can reach this point.
                 val delivery = ManagedResponsesStream.Delivery {
-                    inference?.job?.isCancelled != true &&
-                        (if (reactionGrant != null) currentRoute() else activeTurn.get() === turn && ownsAccount())
+                    inference?.job?.isCancelled != true && currentDelivery()
                 }
                 val replayOwner = if (AiStudioInference.isStudio(route.baseUrl))
                     "$ownerId:${backup?.id ?: selected.candidate.profileId}:${computerThreadId.orEmpty()}" else ownerId
@@ -2425,6 +2440,7 @@ class SolEmbeddedAgentRuntime(
                                                 parsedReq, route, out, supportsReasoning, metadata,
                                                 nativeComputerCall = nativeComputerCall,
                                                 shareCurrent = { currentRoute() && app.computerUseShare.state.value === sharedSession },
+                                                deliveryCurrent = ::currentDelivery,
                                                 routeHint = routeHint, afterChatRejection = true,
                                                 onHttpFailure = ::recordStatus, send = send,
                                             )) return
@@ -2870,6 +2886,7 @@ class SolEmbeddedAgentRuntime(
             afterChatRejection: Boolean = false,
             routeHint: VerifiedRelayRoutes.Selection? = null,
             onHttpFailure: (UpstreamStatus) -> Unit = {},
+            deliveryCurrent: () -> Boolean = { true },
             send: (Request) -> okhttp3.Response,
         ): Boolean {
             val hint = routeHint?.takeIf { canLearn(route) && it.matches(route) }
@@ -2947,16 +2964,19 @@ class SolEmbeddedAgentRuntime(
                 initialPayload = initialPayload,
                 computer = computer,
                 shareCurrent = shareCurrent,
+                deliveryCurrent = deliveryCurrent,
                 onEffortRejected = { rejected -> rememberRejectedNativeEffort(route, rejected) },
                 onSummaryRejected = { rememberNativeReasoningSummaryUnsupported(route) },
                 onReasoningParamRejected = { rememberNativeReasoningParamUnsupported(route) },
             ) { payload ->
+                val wireBody = if (computer == null && !strictComputer && !route.isBuiltInCharity)
+                    LocalResponseTools.onWire(route.baseUrl, payload) else payload
                 val request = Request.Builder()
                     .url(normalizeBaseUrl(route.baseUrl) + "/responses")
                     .header("Accept", "text/event-stream")
                     .header("Accept-Encoding", "identity")
                     .header("Content-Type", "application/json")
-                    .post(modelRequestBody(payload.toString(), oneShot = true))
+                    .post(modelRequestBody(wireBody.toString(), oneShot = true))
                 val cleanKey = SolProviderGateway.sanitizeHeaderValue(route.apiKey)
                 if (cleanKey.isNotEmpty()) request.header("Authorization", "Bearer $cleanKey")
                 send(request.build())
@@ -4653,6 +4673,7 @@ class SolEmbeddedAgentRuntime(
             out: OutputStream, failure: Exception,
             route: SolMeshClient.PrimaryRouteSnapshot? = null, retries: Int = 0,
         ) {
+            inferenceStage { "gateway_failure=${failure.javaClass.simpleName}" }
             val code = when (failure) {
                 is RejectedChatRequest -> 400
                 is UpstreamStatus -> failure.status.takeIf { it in 400..599 } ?: 502
@@ -4886,6 +4907,7 @@ class SolEmbeddedAgentRuntime(
             onRelayFailure: ((okhttp3.Response) -> Boolean)? = null,
             onNativeSuccess: (() -> Unit)? = null,
             onHttpFailure: (UpstreamStatus) -> Unit = {},
+            deliveryCurrent: () -> Boolean = { true },
             execute: (JsonObject) -> okhttp3.Response,
         ): Boolean = forwardNativeResponseInternal(
             out = out,
@@ -4900,6 +4922,7 @@ class SolEmbeddedAgentRuntime(
             shareCurrent = shareCurrent,
             strictComputer = strictComputer,
             onRelayFailure = onRelayFailure,
+            deliveryCurrent = deliveryCurrent,
             onNativeSuccess = onNativeSuccess,
             onHttpFailure = onHttpFailure,
             execute = { payload -> execute(checkNotNull(payload)) },
@@ -4920,6 +4943,7 @@ class SolEmbeddedAgentRuntime(
             onRelayFailure: ((okhttp3.Response) -> Boolean)? = null,
             onNativeSuccess: (() -> Unit)? = null,
             onHttpFailure: (UpstreamStatus) -> Unit = {},
+            deliveryCurrent: () -> Boolean = { true },
             execute: (JsonObject?) -> okhttp3.Response,
         ): Boolean {
             var committed = false
@@ -5075,6 +5099,25 @@ class SolEmbeddedAgentRuntime(
                             }
                             if (!mediaType.equals("text/event-stream", true))
                                 throw ManagedResponsesStream.StreamFormatException("unexpected response format")
+                            // Some relays accept a Responses request but stream Chat chunks.
+                            // Interpret the very same body, before committing a native header.
+                            // Never post again or infer an endpoint preference from this mismatch.
+                            if (!useComputer && MisroutedChatStream.matches(body.source())) {
+                                if (!ResponsesRelayPolicy.canTranslateState(replyRequest))
+                                    throw RejectedChatRequest("本次请求依赖原生 Responses 状态或工具，当前接口无法继续，未转换或重发。")
+                                val delivery = ManagedResponsesStream.Delivery {
+                                    (out as? LoopbackReply)?.inference?.job?.isCancelled != true && deliveryCurrent()
+                                }
+                                try {
+                                    ManagedResponsesStream.forwardChat(
+                                        body.source(), out, replyRequest.stringField("model").orEmpty(), replyRequest, delivery,
+                                        misrouted = true,
+                                    )
+                                } finally {
+                                    committed = !delivery.claimError()
+                                }
+                                return true
+                            }
                         }
                         val header = "HTTP/1.1 200 OK\r\nContent-Type: $type\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
                         committed = true
@@ -5406,8 +5449,21 @@ class SolEmbeddedAgentRuntime(
         private fun localeSyncPrefs(app: SolNextApp) =
             app.getSharedPreferences(LOCALE_SYNC_PREFS, android.content.Context.MODE_PRIVATE)
 
+        // A restored or locked preference store must not take down the first
+        // signed-in composition. A failed read never authorizes a migration.
+        internal inline fun <T> localeStoreOrNull(read: () -> T): T? = try {
+            read()
+        } catch (_: ClassCastException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (error: IllegalStateException) {
+            if (error is CancellationException) throw error
+            null
+        }
+
         internal fun peekPendingLoginLanguageSelection(app: SolNextApp): String? =
-            localeSyncPrefs(app).getString(KEY_PENDING_LOGIN_LANGUAGE, null)
+            localeStoreOrNull { localeSyncPrefs(app).getString(KEY_PENDING_LOGIN_LANGUAGE, null) }
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { normalizeSavedLanguageCode(it) }
@@ -5519,12 +5575,16 @@ class SolEmbeddedAgentRuntime(
             val startRev = revCounter.get()
             return mutex.withLock {
                 withContext(Dispatchers.IO) {
-                    val prefs = localeSyncPrefs(app)
+                    val prefs = localeStoreOrNull { localeSyncPrefs(app) } ?: return@withContext false
                     val hash = uidHashHex(uid)
-                    val alreadyMigrated = prefs.getBoolean(KEY_MIGRATED_PREFIX + hash, false)
-                    val explicitZh = prefs.getBoolean(KEY_EXPLICIT_ZH_PREFIX + hash, false)
-                    val pendingLogin = prefs.getString(KEY_PENDING_LOGIN_LANGUAGE, null)
-                        ?.trim()?.takeIf { it.isNotEmpty() }?.let { normalizeSavedLanguageCode(it) }
+                    val (alreadyMigrated, explicitZh, rawPending) = localeStoreOrNull {
+                        Triple(
+                            prefs.getBoolean(KEY_MIGRATED_PREFIX + hash, false),
+                            prefs.getBoolean(KEY_EXPLICIT_ZH_PREFIX + hash, false),
+                            prefs.getString(KEY_PENDING_LOGIN_LANGUAGE, null),
+                        )
+                    } ?: return@withContext false
+                    val pendingLogin = rawPending?.trim()?.takeIf { it.isNotEmpty() }?.let { normalizeSavedLanguageCode(it) }
                     if (pendingLogin != null && app.settings.appLanguage.value != pendingLogin) {
                         withContext(Dispatchers.Main.immediate) {
                             app.settings.setAppLanguage(pendingLogin)
@@ -5563,11 +5623,13 @@ class SolEmbeddedAgentRuntime(
                         }
                     }
                     if (committed && (plan.markMigrated || plan.clearPendingLogin || plan.markExplicitZh)) {
-                        val editor = prefs.edit()
-                        if (plan.markMigrated) editor.putBoolean(KEY_MIGRATED_PREFIX + hash, true)
-                        if (plan.markExplicitZh) editor.putBoolean(KEY_EXPLICIT_ZH_PREFIX + hash, true)
-                        if (plan.clearPendingLogin) editor.remove(KEY_PENDING_LOGIN_LANGUAGE)
-                        editor.apply()
+                        localeStoreOrNull {
+                            val editor = prefs.edit()
+                            if (plan.markMigrated) editor.putBoolean(KEY_MIGRATED_PREFIX + hash, true)
+                            if (plan.markExplicitZh) editor.putBoolean(KEY_EXPLICIT_ZH_PREFIX + hash, true)
+                            if (plan.clearPendingLogin) editor.remove(KEY_PENDING_LOGIN_LANGUAGE)
+                            editor.apply()
+                        } ?: return@withContext false
                     }
                     committed
                 }
@@ -6492,7 +6554,7 @@ class SolEmbeddedAgentRuntime(
             add(stepTool())
             add(mcpTool(
                 name = ai.sol.next.bg.SkydiveVirtualCore.TOOL_NAME,
-                description = "Operate a virtual phone screen. Read the latest result before acting. expected_state is the literal s-number of the current observation, never a page name. For tap use element (the numeric ID of the exact visible control), or nx AND ny (0..1000) at the visible target. For a canvas without controls also copy frame_code from that image. Never guess. Omit zoom_id unless using coordinates from a zoom crop. If rejected, correct the missing arguments, never repeat an unchanged action. Verify the effect before proceeding. For a requested repeating cycle of safe native buttons with a visible +1 progress counter prefer run_sequence(expected_pkg,expected_state,targets,count,counter,invariants). Use one ordered cycle, total taps, current counter text and any fixed error labels. Every tap requires a new receipt. Supports open_app, open_url, read_screen, zoom, tap(element or nx+ny), double_tap, long_press, type_text(text,element?,submit?), scroll, swipe, path_drag, pinch, press, wait_for, find, collect, screenshot, annotate_screen, do_steps, and moba_training for short local joystick/aim practice in an already open game training mode.",
+                description = "Operate a virtual phone screen. open_app(app) requires app = exact installed label or package ID. If unsure, use list_apps(query). expected_pkg only guards the CURRENT screen, never the launch target. Read the latest result before acting. expected_state is the literal s-number of the current observation, never a page name. For tap use element (the numeric ID of the exact visible control), or nx AND ny (0..1000) at the visible target. For a canvas without controls also copy frame_code from that image. Never guess. Omit zoom_id unless using coordinates from a zoom crop. If rejected, correct the missing arguments, never repeat an unchanged action. Verify the effect before proceeding. For a requested repeating cycle of safe native buttons with a visible +1 progress counter prefer run_sequence(expected_pkg,expected_state,targets,count,counter,invariants). Use one ordered cycle, total taps, current counter text and any fixed error labels. Every tap requires a new receipt. Supports open_app, open_url, read_screen, zoom, tap(element or nx+ny), double_tap, long_press, type_text(text,element?,submit?), scroll, swipe, path_drag, pinch, press, wait_for, find, collect, screenshot, annotate_screen, do_steps, and moba_training for short local joystick/aim practice in an already open game training mode.",
                 props = ai.sol.next.bg.SkydiveVirtualCore.mcpSchema(),
                 required = listOf("op"),
             ))

@@ -335,6 +335,11 @@ class SolOfficialSkydiveService : Service() {
     private val serviceScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
     )
+    private var actionJob = kotlinx.coroutines.SupervisorJob(serviceScope.coroutineContext[kotlinx.coroutines.Job])
+    private var liveOrder = 0L
+    private var awaitingText = false
+    @Volatile private var inputStopped = false
+    private var tapProgress = ai.sol.next.bg.SkydiveTapProgress.Session(0L)
     private var takeoverWatchJob: kotlinx.coroutines.Job? = null
     @Volatile private var slotHumanTakenOver = false
     @Volatile private var everConnected = false
@@ -584,6 +589,8 @@ class SolOfficialSkydiveService : Service() {
             val accessNonNull = checkNotNull(ax)
             screen = readScreenBounds()
             overlays = SolSkydiveOverlays(accessNonNull, timing.getJSONObject("overlay").getLong("announcementMs"), connectingLabel = "正在连接官方 Skydive…")
+            overlays?.installLiveControls(voice, initialMuted, ::submitLiveText, ::stopCurrentTask, ::clearLiveInk,
+                ::setMicrophoneMuted)
             gesture = SolSkydiveGesture(accessNonNull, screen, overlays!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             SolSkydiveWidget.refresh(this)
             accessNonNull.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
@@ -734,7 +741,8 @@ class SolOfficialSkydiveService : Service() {
         recoveryStatus = null
         main.removeCallbacks(deadlineTask)
         noteSessionActivity()
-        if (virtualScreenMode) {
+        if (inputStopped) peer?.stopCurrentTask(liveOrder)
+        else if (virtualScreenMode && voice) {
             peer?.sendVirtualPhonePrimer()
         }
         overlays?.connected(voice)
@@ -744,6 +752,7 @@ class SolOfficialSkydiveService : Service() {
             _state.update { it.copy(connecting = false, statusText = "官方 Skydive 正在执行任务") }
         }
         _state.update { it.copy(connecting = false) }
+        if (inputStopped) _state.update { it.copy(statusText = "任务已停止，仍在共享屏幕") }
         observe()
         Log.i("SolSkydive", "Official Skydive connected in ${SystemClock.elapsedRealtime() - startedAtMs} ms")
     }
@@ -772,15 +781,103 @@ class SolOfficialSkydiveService : Service() {
     }
 
     fun setMicrophoneMuted(value: Boolean) {
-        if (active === this) {
+        if (active === this && microphone != null) {
             noteSessionActivity()
             microphone?.mute(value)
+            overlays?.updateControlsMuted(value)
             _state.update { it.copy(muted = value) }
             if (value) {
                 lastSpectrumZero = true
                 _voiceLevels.value = ZERO_LEVELS
             }
         }
+    }
+
+    /** Cancel local work without dropping the established screen/voice session. */
+    private fun interruptLiveActions() {
+        generation = if (!::screen.isInitialized || slotHumanTakenOver || !virtualScreenMode && target == null)
+            -1L else ++serial
+        actionJob.cancel()
+        actionJob = kotlinx.coroutines.SupervisorJob(serviceScope.coroutineContext[kotlinx.coroutines.Job])
+        tapProgress = ai.sol.next.bg.SkydiveTapProgress.Session(liveOrder)
+        gesture?.cancel()
+        virtualAim = null
+        synchronized(vdDragLock) {
+            vdDragId = -1L
+            vdDragPoints.clear()
+        }
+        boundVd?.requestImmediateFrame()
+    }
+
+    fun stopCurrentTask(): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper() || active !== this) return false
+        inputStopped = true
+        awaitingText = false
+        // A stopped or corrected task must never be replayed on reconnect/fallback.
+        taskActionStarted = true
+        liveOrder++
+        peer?.stopCurrentTask(liveOrder)
+        interruptLiveActions()
+        clearLiveInk()
+        noteSessionActivity()
+        _state.update { it.copy(statusText = "任务已停止，仍在共享屏幕") }
+        return true
+    }
+
+    /** True means enqueued, never a claim of transport acceptance or task completion. */
+    fun submitLiveText(text: String): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper() || active !== this || text.isBlank() || text.length > 8192)
+            return false
+        if (SkydiveLiveControl.isStop(text)) return stopCurrentTask()
+        if (!_state.value.connected || awaitingText) return false
+        if (virtualScreenMode) {
+            if (!ownsDisplay()) return false
+        } else if (ax == null || SolOsAccessibilityService.instance !== ax ||
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
+            getSystemService(PowerManager::class.java)?.isInteractive != true) return false
+        val next = liveOrder + 1L
+        if (peer?.submitLiveText(text, next) != true) return false
+        inputStopped = true
+        awaitingText = true
+        liveOrder = next
+        taskActionStarted = true
+        interruptLiveActions()
+        noteSessionActivity()
+        _state.update { it.copy(statusText = "正在等待文字指令确认…") }
+        return true
+    }
+
+    fun clearLiveInk(): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper() || active !== this) return false
+        if (!virtualScreenMode) return overlays?.clearLiveInk() == true
+        val vd = boundVd ?: return false
+        if (!ownsDisplay()) return false
+        ai.sol.next.bg.SkydiveVirtualHud.clear(vd.displayId)
+        return true
+    }
+
+    internal fun onLiveInput(source: SolSkydivePeer, order: Long, event: SolLiveInputEvent) {
+        if (active !== this || peer !== source || order != liveOrder) return
+        if (event == SolLiveInputEvent.SPEECH && microphone?.muted != false) return
+        if (event == SolLiveInputEvent.RESUME_AUDIO) {
+            if (!inputStopped) source.setPlayout(true)
+            return
+        }
+        awaitingText = false
+        inputStopped = event == SolLiveInputEvent.STOPPED || event == SolLiveInputEvent.UNCONFIRMED
+        interruptLiveActions()
+        source.setPlayout(!inputStopped && event != SolLiveInputEvent.SPEECH)
+        val message = when (event) {
+            SolLiveInputEvent.ACCEPTED -> "文字指令已接收"
+            SolLiveInputEvent.SPEECH -> "正在听你说…"
+            SolLiveInputEvent.RESUME_AUDIO -> return
+            SolLiveInputEvent.STOPPED -> "任务已停止，仍在共享屏幕"
+            SolLiveInputEvent.UNCONFIRMED -> "未收到文字指令确认，操作已暂停，请核对后再继续"
+        }
+        _state.update { it.copy(statusText = message) }
+        if (event != SolLiveInputEvent.SPEECH) overlays?.announce(message)
+        if (event == SolLiveInputEvent.STOPPED) taskActionStarted = true
+        noteSessionActivity()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -898,15 +995,42 @@ class SolOfficialSkydiveService : Service() {
         return true
     }
 
-    fun dispatch(method: String, params: JSONObject, done: (Boolean) -> Unit) {
-        if (active !== this) return done(false)
+    internal fun dispatchFrom(source: SolSkydivePeer, method: String, params: JSONObject, done: (Boolean) -> Unit) {
+        if (active !== this || peer !== source) return done(false)
+        if (method == "cancel_drag") {
+            gesture?.cancel(params.optLong("gesture_id").takeIf { it > 0L })
+            synchronized(vdDragLock) {
+                if (vdDragId == params.optLong("gesture_id")) {
+                    vdDragId = -1L
+                    vdDragPoints.clear()
+                }
+            }
+            return done(true)
+        }
+        val revision = source.currentRevision()
+        val epoch = generation
+        val job = actionJob
+        fun current() = active === this && peer === source && job.isActive && generation == epoch &&
+            !inputStopped && revision == source.currentRevision()
+        if (!current() || overlays?.editingLiveText == true) return done(false)
+        serviceScope.launch(job) {
+            if (SkydivePace.shouldPace(method, params.optString("phase")))
+                SkydivePace.beforeAction(this@SolOfficialSkydiveService)
+            if (!current() || overlays?.editingLiveText == true) return@launch done(false)
+            dispatchCurrent(method, params, ::current) { done(it && current()) }
+        }
+    }
+
+    private fun dispatchCurrent(
+        method: String, params: JSONObject, current: () -> Boolean, done: (Boolean) -> Unit,
+    ) {
         if (method != "cancel_drag" && params.has("input_window") && params.optLong("input_window", -1L) != generation) {
             boundVd?.requestImmediateFrame()
             return done(false)
         }
         noteSessionActivity()
         if (virtualScreenMode) {
-            dispatchOnVirtualDisplay(method, params, done)
+            dispatchOnVirtualDisplay(method, params, current, done)
             return
         }
         val access = ax ?: return done(false)
@@ -916,9 +1040,10 @@ class SolOfficialSkydiveService : Service() {
         if (method == "ink" || method == "skydive_ink") {
             return done(overlays?.draw(params, w, h) == true)
         }
-        if (method == "cancel_drag") {
-            gesture?.cancel(params.optLong("gesture_id").takeIf { it > 0L })
-            return done(true)
+        val cur = resolveTarget()
+        if (cur == null || cur.id != target?.id || !current()) {
+            observe()
+            return done(false)
         }
         if (method == "home") return done(access.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
         if (method == "back") return done(access.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
@@ -936,11 +1061,6 @@ class SolOfficialSkydiveService : Service() {
             return done(opened || access.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
         }
 
-        val cur = resolveTarget()
-        if (cur == null || cur.id != target?.id) {
-            observe()
-            return done(false)
-        }
         if (method == "type_text" || method == "press_key") overlays?.dismissGreeting()
         when (method) {
             "click", "drag", "skydive_cursor" -> {
@@ -968,10 +1088,10 @@ class SolOfficialSkydiveService : Service() {
                 if (method == "type_text") {
                     val text = params.optString("text")
                     val inputEpoch = generation
-                    serviceScope.launch {
+                    serviceScope.launch(actionJob) {
                         val result = runCatching {
                             fun read(): String? {
-                                if (active !== this@SolOfficialSkydiveService || inputEpoch != generation || resolveTarget()?.id != cur.id) return null
+                                if (!current() || inputEpoch != generation || resolveTarget()?.id != cur.id) return null
                                 return access.readFocusedInputReadback(0, expectedPackage = cur.packageName)
                                     .takeIf { it.available && it.isEditable && !it.isPassword }?.text
                             }
@@ -990,7 +1110,7 @@ class SolOfficialSkydiveService : Service() {
                             }
                             ai.sol.next.bg.SkydiveActionPolicy.verifyText(expected, clear = true, read = ::read,
                                 signals = ai.sol.next.bg.SkydiveReadback.mainWindow(cur.packageName)) { method, prior, value ->
-                                if (prior != original) false else when (method) {
+                                if (!current() || prior != original) false else when (method) {
                                     ai.sol.next.bg.SkydiveActionPolicy.Write.SET_TEXT -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                         SolA11yImeInjector.applySkydiveEdit(access, cur.id, cur.keyboardOnlyBinding, params, text)
                                     ai.sol.next.bg.SkydiveActionPolicy.Write.PASTE -> access.performClipboardPasteOnDisplay(0, value, clearFirst = true)
@@ -1027,12 +1147,14 @@ class SolOfficialSkydiveService : Service() {
         if (startTimer && dockTicket == null) main.postDelayed(idleTimeoutTask, SolOfficialSessionIdlePolicy.IDLE_TIMEOUT_MS)
     }
 
-    private fun dispatchOnVirtualDisplay(method: String, params: JSONObject, done: (Boolean) -> Unit) {
+    private fun dispatchOnVirtualDisplay(
+        method: String, params: JSONObject, current: () -> Boolean, done: (Boolean) -> Unit,
+    ) {
         val vd = boundVd
         val solAppCheck = application as? ai.sol.next.SolNextApp
         val slotIdCheck = boundSlotId
         val takenOver = slotHumanTakenOver || (slotIdCheck != null && solAppCheck?.vscreenPool?.isSlotHumanTakeover(slotIdCheck) == true)
-        if (vd == null || !vd.aliveCached || vd.isSecureProtected || takenOver) {
+        if (vd == null || !vd.aliveCached || vd.isSecureProtected || takenOver || !current() || !ownsDisplay()) {
             done(false)
             return
         }
@@ -1100,20 +1222,13 @@ class SolOfficialSkydiveService : Service() {
             vd.boostPreview(2_400L)
             return done(true)
         }
-        if (method == "cancel_drag") {
-            synchronized(vdDragLock) {
-                vdDragId = -1L
-                vdDragPoints.clear()
-            }
-            return done(true)
-        }
-
         // A replacement connection must never submit a partially executed text task again.
         if (virtualTaskArg.isNotEmpty() && method != "skydive_cursor") taskActionStarted = true
-        serviceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val progress = tapProgress
+        serviceScope.launch(kotlinx.coroutines.Dispatchers.IO + actionJob) {
             val solApp = application as? ai.sol.next.SolNextApp
             val dispatch = coroutineContext[kotlinx.coroutines.Job]
-            fun canAct() = dispatch?.isActive == true && active === this@SolOfficialSkydiveService &&
+            fun canAct() = dispatch?.isActive == true && current() &&
                 boundVd === vd && boundSlotId == slotIdCheck && generation == epoch && ownsDisplay()
             var diagnostic = ""
             fun verified(outcome: ai.sol.next.bg.SkydiveActionOutcome): Boolean {
@@ -1168,7 +1283,8 @@ class SolOfficialSkydiveService : Service() {
                             params.optString("button").equals("right", ignoreCase = true)
                         val clicks = params.optInt("clicks", 1).coerceIn(1, 3)
                         verified(core.performVerifiedTap(vd, nx, ny, longPress = isLong, clicks = clicks,
-                            label = if (isLong) "长按" else if (clicks >= 2) "双击" else "点击", canAct = ::canAct))
+                            label = if (isLong) "长按" else if (clicks >= 2) "双击" else "点击",
+                            progress = progress, canAct = ::canAct))
                     }
                     "drag" -> {
                         virtualAim = null
@@ -1258,7 +1374,7 @@ class SolOfficialSkydiveService : Service() {
                             ai.sol.next.bg.SkydiveVirtualHud.emitType(vd.displayId, -1f, -1f, txt)
                             val typed = verified(core.performVerifiedText(vd, txt, clearFirst, ::canAct))
                             if (typed && params.optBoolean("submit", false)) {
-                                canAct() && performVirtualImeEnterOrKey(vd)
+                                canAct() && performVirtualImeEnterOrKey(vd, ::canAct)
                             } else typed
                         } else false
                     }
@@ -1267,7 +1383,7 @@ class SolOfficialSkydiveService : Service() {
                         when (action) {
                             "clear" -> vd.clearFocusedText()
                             "select_all", "copy", "cut", "paste" -> performVirtualEditorAction(vd.displayId, action)
-                            "enter" -> performVirtualImeEnterOrKey(vd)
+                            "enter" -> performVirtualImeEnterOrKey(vd, ::canAct)
                             "back" -> vd.injectKey(android.view.KeyEvent.KEYCODE_BACK)
                             "home" -> vd.startComponent(SolSkydiveHomeActivity.COMPONENT_NAME) ||
                                 vd.injectKey(android.view.KeyEvent.KEYCODE_HOME)
@@ -1294,7 +1410,7 @@ class SolOfficialSkydiveService : Service() {
                 if (diagnostic.isNotEmpty()) params.put("action_diagnostic", diagnostic)
             }
             main.post {
-                if (!ok && active === this@SolOfficialSkydiveService && !slotHumanTakenOver) {
+                if (!ok && current() && !slotHumanTakenOver) {
                     observe()
                     _state.update { it.copy(statusText = if (diagnostic == "no_ui_change") "页面没有变化，正在重新确认…" else "页面已更新，正在重新确认…") }
                 }
@@ -1338,30 +1454,33 @@ class SolOfficialSkydiveService : Service() {
         }
     }
 
-    private fun performVirtualImeEnterOrKey(vd: ai.sol.next.bg.SolVirtualDisplay): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val access = SolOsAccessibilityService.instance
-            val root = access?.rootOnDisplay(vd.displayId)
-            if (root != null) {
-                val focused = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
-                val imeOk = try {
-                    focused?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) == true
-                } catch (_: Throwable) {
-                    false
-                } finally {
-                    if (focused != null && focused !== root && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                        @Suppress("DEPRECATION")
-                        runCatching { focused.recycle() }
-                    }
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                        @Suppress("DEPRECATION")
-                        runCatching { root.recycle() }
+    private fun performVirtualImeEnterOrKey(vd: ai.sol.next.bg.SolVirtualDisplay, current: () -> Boolean): Boolean {
+        val result = ai.sol.next.bg.SkydiveInputReceipt.submitOnce(current, {
+            val root = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                SolOsAccessibilityService.instance?.rootOnDisplay(vd.displayId) else null
+            if (root == null) return@submitOnce ai.sol.next.bg.CliSingleInput.UNSUPPORTED
+            var field: AccessibilityNodeInfo? = null
+            try {
+                val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    ?: return@submitOnce ai.sol.next.bg.CliSingleInput.UNSUPPORTED
+                field = node
+                if (!current() || node.isPassword || node.packageName?.toString() != vd.topPackage().trim())
+                    return@submitOnce ai.sol.next.bg.CliSingleInput.BLOCKED
+                val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                ai.sol.next.bg.SkydiveFeedback.ime(node.actionList.any { it.id == action }) {
+                    current() && node.performAction(action)
+                }
+            } finally {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    @Suppress("DEPRECATION")
+                    runCatching {
+                        if (field !== root) field?.recycle()
+                        root.recycle()
                     }
                 }
-                if (imeOk) return true
             }
-        }
-        return vd.injectKey(android.view.KeyEvent.KEYCODE_ENTER)
+        }) { vd.injectKey(android.view.KeyEvent.KEYCODE_ENTER) }
+        return result == ai.sol.next.bg.CliSingleInput.ACCEPTED
     }
 
     private fun stopAndReconnectAfterWorkspaceSwitch(): Boolean {

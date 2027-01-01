@@ -1,9 +1,14 @@
 package ai.sol.next.auth
 
 import ai.sol.next.auth.SolAccountAuthManager.PasswordStrength
+import ai.sol.next.github.GITHUB_TOKEN_INPUT_LIMIT
+import ai.sol.next.github.gitHubTokenOrNull
+import ai.sol.next.github.gitHubModelTokenOrNull
+import ai.sol.next.github.canRestoreGitHubLink
 import ai.sol.next.os.SolPermissionBootstrap
 import ai.sol.next.os.SolPermissionBootstrap.StartupGateStage
 import android.content.SharedPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -11,6 +16,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -72,6 +80,126 @@ class SolAccountAuthManagerTest {
         val client = OkHttpClient.Builder().addInterceptor { error("Unexpected request") }.build()
         val auth = SolAccountAuthManager(MapPrefs(ConcurrentHashMap()), httpClient = client)
         assertFalse(auth.signInWithGitHubToken("invalid-token\nsecond-line").ok)
+    }
+
+    @Test
+    fun `GitHub paste is bounded before conversion and never submits invalid or truncated text`() = runBlocking {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { calls++; error("Unexpected request") }.build()
+        val auth = SolAccountAuthManager(MapPrefs(ConcurrentHashMap()), httpClient = client)
+        val token = "x".repeat(40)
+        val tooLarge = "x".repeat(GITHUB_TOKEN_INPUT_LIMIT + 1)
+        val richText = object : CharSequence by tooLarge {
+            override fun toString(): String = error("Should not copy oversized clipboard text")
+        }
+        assertNull(gitHubTokenOrNull(richText))
+        assertNull(gitHubModelTokenOrNull(richText))
+        assertEquals("", gitHubModelTokenOrNull(""))
+        assertEquals(token, gitHubModelTokenOrNull(" Bearer \"$token\"\r\n"))
+        assertEquals(token, gitHubModelTokenOrNull("“$token”"))
+        for (raw in listOf(" ", "Bearer ", "$token\n$token", "$token $token", "$token\u0000", "短$token")) {
+            assertNull(gitHubModelTokenOrNull(raw))
+        }
+        assertNull(gitHubTokenOrNull(null))
+        assertEquals(token, gitHubTokenOrNull(StringBuilder(" \t$token\r\n")))
+        for (input in listOf(tooLarge, "x".repeat(15), "$token\r\ny", "$token y", "$token\u200B", "$token\u0000")) {
+            assertNull(gitHubTokenOrNull(input))
+            assertFalse(auth.signInWithGitHubToken(input).ok)
+        }
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `GitHub login keeps the submitted snapshot and contains storage and transport failures`() = runBlocking {
+        val token = "synthetic-input-only"
+        for (mode in listOf("ok", "unavailable", "malformed", "reflected", "storage", "cancel", "link-failure")) {
+            val memory = MapPrefs(ConcurrentHashMap())
+            val prefs = if (mode == "storage") object : SharedPreferences by memory {
+                override fun edit(): SharedPreferences.Editor = throw SecurityException(token)
+            } else memory
+            var calls = 0
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val body = when (++calls) {
+                    1 -> {
+                        assertEquals("/user", request.url.encodedPath)
+                        assertEquals("Bearer $token", request.header("Authorization"))
+                        when (mode) {
+                            "unavailable" -> throw java.io.IOException(token)
+                            "malformed" -> "[]"
+                            "cancel" -> throw CancellationException("Cancelled")
+                            else -> """{"id":1,"login":"test-user"}"""
+                        }
+                    }
+                    2 -> {
+                        assertEquals("/auth/oauth", request.url.encodedPath)
+                        val buffer = okio.Buffer()
+                        checkNotNull(request.body).writeTo(buffer)
+                        assertEquals(token, Json.parseToJsonElement(buffer.readUtf8()).jsonObject["access_token"]?.jsonPrimitive?.content)
+                        if (mode == "reflected") """{"ok":false,"message":"rejected $token"}"""
+                        else """{"ok":true,"uid":"synthetic-user","token":"test-session"}"""
+                    }
+                    else -> error("Unexpected request")
+                }
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("OK").body(body.toResponseBody()).build()
+            }.build()
+            val auth = SolAccountAuthManager(prefs, "test-github-paste", "https://example.invalid/auth", client)
+            var linked = 0
+            val accepted = mode == "ok" || mode == "link-failure"
+            try {
+                val result = auth.signInWithGitHubToken(" \t$token\r\n") { uid, submitted, profile ->
+                    linked++
+                    assertEquals("synthetic-user", uid)
+                    assertEquals(uid, auth.account.value?.uid)
+                    assertEquals(token, submitted)
+                    assertEquals("test-user", profile["login"]?.jsonPrimitive?.content)
+                    if (mode == "link-failure") throw IllegalStateException(token)
+                }
+                assertNotEquals("cancel", mode)
+                assertEquals(mode, accepted, result.ok)
+                assertFalse(result.message.contains(token))
+            } catch (_: CancellationException) {
+                assertEquals("cancel", mode)
+            }
+            assertEquals(if (mode in setOf("unavailable", "malformed", "cancel")) 1 else 2, calls)
+            assertEquals(mode, if (accepted) 1 else 0, linked)
+            assertEquals(if (accepted) "synthetic-user" else null, auth.account.value?.uid)
+            if (accepted) {
+                val restored = SolAccountAuthManager(memory, "test-github-paste", "https://example.invalid/auth", client)
+                assertEquals("synthetic-user", restored.account.value?.uid)
+            }
+            assertFalse(memory.all.values.any { it.toString().contains(token) })
+        }
+    }
+
+    @Test
+    fun onlyASameOwnerGitHubLinkIsRestoredAfterUpgrade() {
+        for (stored in listOf(null, "", "A", "B")) {
+            assertEquals(stored == "B", canRestoreGitHubLink(stored, "B", mobile = true))
+            assertFalse(canRestoreGitHubLink(stored, "", mobile = true))
+            assertEquals(stored == "B", canRestoreGitHubLink(stored, "B", mobile = false))
+        }
+        assertTrue(canRestoreGitHubLink(null, "", mobile = false))
+        assertFalse(canRestoreGitHubLink("A", "", mobile = false))
+    }
+
+    @Test
+    fun signOutWhileGitHubIsVerifyingCancelsTheExchangeAndLink() = runBlocking {
+        lateinit var auth: SolAccountAuthManager
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            assertEquals(1, ++calls)
+            assertEquals("/user", chain.request().url.encodedPath)
+            auth.signOut()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body("""{"id":1,"login":"test-user"}""".toResponseBody()).build()
+        }.build()
+        auth = SolAccountAuthManager(MapPrefs(ConcurrentHashMap()), "test-cancel-github", "https://example.invalid/auth", client)
+        val result = auth.signInWithGitHubToken("synthetic-input-only") { _, _, _ -> error("unexpected handoff") }
+        assertFalse(result.ok)
+        assertEquals(1, calls)
+        assertNull(auth.account.value)
     }
 
     @Test

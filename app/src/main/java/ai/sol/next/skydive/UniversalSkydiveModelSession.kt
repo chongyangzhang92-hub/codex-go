@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.BufferedSource
@@ -198,7 +199,7 @@ internal class UniversalSkydiveModelSession(
     )
 
     private val binding = AtomicReference<Binding?>()
-    private val inFlight = AtomicBoolean()
+    private val inFlight = Mutex()
     val supportsImage: Boolean get() = binding.get()?.let { bound ->
         !SolAnyModelMasterEngine.isKnownTextOnlyModel(bound.capabilityModel, bound.route.baseUrl) &&
             textOnlyCache[bound.key] != true
@@ -247,9 +248,13 @@ internal class UniversalSkydiveModelSession(
         system: String, user: String, jpegBase64: String?, onDelta: ((CharSequence) -> Unit)? = null,
         textOnlyUser: () -> String = { user },
     ): String {
-        if (!inFlight.compareAndSet(false, true)) throw IOException()
+        // A new utterance can arrive while the cancelled request is still unwinding.
+        // Wait cancellably for that request, never transfer a queued turn to a new route.
+        val bound = binding.get() ?: throw IOException()
+        inFlight.lock()
         try {
-            val bound = binding.get() ?: throw IOException()
+            currentCoroutineContext().ensureActive()
+            if (binding.get() !== bound) throw IOException()
             return withContext(Dispatchers.IO) {
                 val job = coroutineContext.job
                 fun pinned() = job.isActive && binding.get() === bound && current()
@@ -303,7 +308,7 @@ internal class UniversalSkydiveModelSession(
             if (current() && e is ModelServiceUnavailable) throw e
             throw IOException()
         } finally {
-            inFlight.set(false)
+            inFlight.unlock()
         }
     }
 

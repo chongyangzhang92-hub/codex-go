@@ -24,10 +24,13 @@ import java.net.InetAddress
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
@@ -472,6 +475,63 @@ class UniversalSkydiveModelSessionTest {
         probe.bodies.forEach { assertPrompt(it, false) }
         val invalid = Selection(selected(byok.copy(apiKey = owner.sessionToken)), owner)
         assertNull(UniversalSkydiveModelSession({ invalid }, probe).open())
+    }
+
+    @Test fun bargeInWaitsForCancelledProviderAndRejectsSupersededOrReboundTurns() = runBlocking {
+        for (switchRoute in listOf(false, true)) {
+            val selection = MutableStateFlow(Selection(selected(byok), owner))
+            val entered = CompletableDeferred<Unit>()
+            val unwinding = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val probe = Probe()
+            val transport = object : Transport by probe {
+                override suspend fun direct(route: PrimaryRouteSnapshot, encoded: String, secrets: List<String>,
+                    onDelta: ((CharSequence) -> Unit)?, current: () -> Boolean): String {
+                    if (!entered.complete(Unit)) return probe.direct(route, encoded, secrets, onDelta, current)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) {
+                            unwinding.complete(Unit)
+                            release.await()
+                        }
+                    }
+                }
+            }
+            val session = UniversalSkydiveModelSession({ selection.value }, transport, listOf(selection))
+            assertEquals(byok.model, session.open())
+            withTimeout(5_000) {
+                val first = async { session.decide(system, "first", null) }
+                val next = try {
+                    entered.await()
+                    first.cancel()
+                    unwinding.await()
+                    val skipped = async(start = CoroutineStart.UNDISPATCHED) {
+                        session.decide(system, "superseded", null)
+                    }
+                    skipped.cancel()
+                    val queued = async(start = CoroutineStart.UNDISPATCHED) {
+                        runCatching { session.decide(system, screen, null) }
+                    }
+                    assertFalse(queued.isCompleted)
+                    if (switchRoute) {
+                        selection.value = Selection(selected(ollama))
+                        assertEquals(ollama.model, session.open())
+                    }
+                    queued
+                } finally {
+                    release.complete(Unit)
+                }
+                val result = next.await()
+                if (switchRoute) {
+                    assertTrue(result.isFailure)
+                    assertTrue(probe.directRoutes.isEmpty())
+                    assertStreams(session, null)
+                } else assertEquals("WAIT", result.getOrThrow())
+                assertEquals(listOf(if (switchRoute) ollama else byok), probe.directRoutes)
+                assertPrompt(probe.bodies.single(), false)
+            }
+        }
     }
 
     @Test fun changingTheLiveRouteCancelsAnIdleStreamAndRequiresFreshInput() = runBlocking {

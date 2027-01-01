@@ -6,16 +6,24 @@
 package ai.sol.next.skydive
 
 import ai.sol.next.auth.ModelServiceUnavailable
+import ai.sol.next.canvas.MobileVoiceGate
 import ai.sol.next.canvas.MobileVoiceRules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal object SkydiveVoiceRecoveryPolicy {
     enum class VisionRetry { STOP, SAME_REQUEST, WITHOUT_IMAGE }
 
-    fun visionRetry(error: Exception, hasImage: Boolean, dispatched: Boolean, current: Boolean): VisionRetry {
-        if (!current || dispatched || error !is ModelServiceUnavailable) return VisionRetry.STOP
+    fun visionRetry(
+        error: Exception, hasImage: Boolean, dispatched: Boolean, current: Boolean, speechQueued: Boolean = false,
+    ): VisionRetry {
+        // An accepted clause can already be audible. A second model reply can
+        // repeat it or continue with a different answer after the first prefix.
+        if (!current || dispatched || speechQueued || error !is ModelServiceUnavailable) return VisionRetry.STOP
         return when {
             error.transientStream -> VisionRetry.SAME_REQUEST
             hasImage && error.rejectedPayload -> VisionRetry.WITHOUT_IMAGE
@@ -92,18 +100,42 @@ internal object SkydiveVoiceRecoveryPolicy {
         }
     }
 
-    // A loud speaker candidate pauses new input without cancelling a task on
-    // microphone energy alone. A previous clip must not clear a later one.
+    // A confirmed speech candidate pauses new input until its transcript is
+    // resolved. Keep the microphone and page observation independent of input.
     class SpeakerChecks {
-        private val pending = mutableSetOf<Overlap>()
-        @Synchronized fun hold(clip: Overlap) { pending.add(clip) }
-        private val revision = MutableStateFlow(0L)
-        @Synchronized fun release(clip: Overlap) {
-            if (pending.remove(clip)) revision.value++
+        companion object {
+            // Bound the age of a proposed action, not the ASR request. Repeated
+            // noise cannot extend the deadline or authorize a stale proposal.
+            const val INPUT_PAUSE_MS = 3_500L
         }
-        @Synchronized fun invalidate() {
-            pending.clear()
-            revision.value++
+
+        private val pending = mutableSetOf<Overlap>()
+        private val revision = MutableStateFlow(0L)
+        @Synchronized fun hold(clip: Overlap) { pending.add(clip) }
+
+        // The gate requires a sustained onset with coherent frames. Neither
+        // a peak, a pending pre-roll nor the playback energy check is enough.
+        fun holdPcm(clip: Overlap, gate: MobileVoiceGate): Boolean {
+            if (!gate.active) return false
+            hold(clip)
+            return true
+        }
+
+        // Android can emit onBeginningOfSpeech and RMS callbacks on background
+        // noise. Only an intelligible non-echo partial is reason to defer input.
+        fun holdPartial(clip: Overlap, text: String, playback: String): Boolean {
+            if (MobileVoiceRules.tentativePartial(text) && !SkydiveLiveControl.isStop(text)) return false
+            if (clip.echo(text, text, playback)) return false
+            hold(clip)
+            return true
+        }
+
+        fun release(clip: Overlap) {
+            if (synchronized(this) { pending.remove(clip) }) revision.update { it + 1 }
+        }
+        fun invalidate() {
+            synchronized(this) { pending.clear() }
+            revision.update { it + 1 }
         }
         @Synchronized fun waiting(captureId: Long) = pending.any { it.captureId == captureId }
 
@@ -111,7 +143,7 @@ internal object SkydiveVoiceRecoveryPolicy {
         // the check and the subscription cannot be missed.
         suspend fun awaitQuiet(captureId: Long, current: () -> Boolean): Boolean {
             if (!waiting(captureId)) return current()
-            return withTimeoutOrNull(40_000L) {
+            return withTimeoutOrNull(INPUT_PAUSE_MS) {
                 while (true) {
                     val seen = revision.value
                     if (!current()) return@withTimeoutOrNull false
@@ -120,6 +152,17 @@ internal object SkydiveVoiceRecoveryPolicy {
                 }
                 current()
             } == true
+        }
+
+        // Never occupy the input lane while waiting for a recognizer. If new
+        // speech began while the lane was queued, do not run the old proposal.
+        suspend fun withQuietInput(
+            captureId: Long, lane: Mutex, current: () -> Boolean, input: suspend () -> Boolean,
+        ): Boolean? {
+            if (!awaitQuiet(captureId, current)) return null
+            return lane.withLock {
+                if (!current() || waiting(captureId)) null else input()
+            }
         }
     }
 }

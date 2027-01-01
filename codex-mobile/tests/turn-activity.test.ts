@@ -10,7 +10,8 @@ import { runInNewContext } from "node:vm";
 const source = readFileSync(new URL("../android/boot.cjs", import.meta.url), "utf8");
 const exclude = 'shell_environment_policy.exclude=["SOL_RT_PROXY_TOKEN", "SOL_WEB_*", "CODEX_WEB_*"]';
 
-function boot(parent = "4242", realPipe: boolean|string = false, apiKey = "", stdin?: PassThrough) {
+function boot(parent = "4242", realPipe: boolean|string = false, apiKey = "", stdin?: PassThrough,
+    rpcTiming?: string, now: () => number = () => performance.now()) {
   const apiArgs = ["-c", 'cli_auth_credentials_store="ephemeral"', "-c", 'forced_login_method="api"',
     "-c", 'model_provider="openai"'];
   const env = {
@@ -20,6 +21,7 @@ function boot(parent = "4242", realPipe: boolean|string = false, apiKey = "", st
     SOL_WEB_OPENAI_KEY: apiKey,
     SOL_WEB_ACTION_GUARD: "00000000-0000-4000-8000-000000000000",
     SOL_WEB_PARENT: parent,
+    SOL_WEB_RPC_TIMING: rpcTiming,
   };
   const hostStdout: string[]=[];
   const host = Object.assign(new EventEmitter(), { stdin, env, exit() {} });
@@ -44,7 +46,7 @@ function boot(parent = "4242", realPipe: boolean|string = false, apiKey = "", st
   let parsed = 0;
   const codec = { stringify: JSON.stringify, parse: (s:string)=>{parsed++;return JSON.parse(s)} };
   runInNewContext(source, { process:host, require: (id: string) => modules[id], console, Buffer, JSON:codec,
-    setTimeout, clearTimeout, setInterval:()=>({unref(){}}) });
+    performance:{now}, setTimeout, clearTimeout, setInterval:()=>({unref(){}}) });
   return { spawn: cp.spawn, env, hostStdout, console, parsed:()=>parsed };
 }
 
@@ -264,9 +266,9 @@ test("failed API initialization never forwards private RPC or falls back to pers
   expect(hostStdout.join(" ")).not.toContain("private-key");
 });
 
-function screenHarness(){
+function screenHarness(rpcTiming?: string, now?: () => number){
   const host=new PassThrough();
-  const {spawn,hostStdout}=boot("4242",false,"",host);
+  const {spawn,hostStdout,env,parsed,console}=boot("4242",false,"",host,rpcTiming,now);
   const child=spawn("codex",["app-server"]);
   const threadId=randomUUID(), outgoing:string[]=[], desktop:string[]=[];
   child.stdin.on("data",(b:Buffer)=>outgoing.push(b.toString()));
@@ -281,8 +283,112 @@ function screenHarness(){
     return token;
   };
   const stages=()=>hostStdout.filter(x=>x.startsWith("SOL_SCREEN_"));
-  return {host,child,threadId,start,finish,signal,stages,outgoing,desktop,spawn,hostStdout};
+  return {host,child,threadId,start,finish,signal,stages,outgoing,desktop,spawn,hostStdout,env,parsed,console};
 }
+
+test("normal startup adds no RPC decoding or markers and the timing flag never reaches a child",()=>{
+  for(const flag of [undefined,"","0","true"]){
+    const {child,hostStdout,parsed,console,env}=screenHarness(flag);
+    expect(env.SOL_WEB_RPC_TIMING).toBeUndefined();
+    expect(child.opts.env.SOL_WEB_RPC_TIMING).toBeUndefined();
+    const before=parsed();
+    child.stdin.write('{"id":"private","method":"config/read"}\n');
+    child.raw.write('{"id":"private","result":{"config":{}}}\n');
+    child.raw.write('{"method":"thread/started","params":{"thread":{"id":"private"}}}\n');
+    console.log("SOL_RPC turn_start");
+    expect(parsed()).toBe(before);
+    expect(hostStdout).toEqual(["SOL_APP_SERVER"]);
+  }
+});
+
+test("opt-in RPC markers match fragmented interleaved replies without exposing any request data",()=>{
+  let at=100;
+  const {child,env,hostStdout,outgoing,desktop,spawn}=screenHarness("1",()=>at);
+  expect(env.SOL_WEB_RPC_TIMING).toBeUndefined();
+  expect(child.opts.env.SOL_WEB_RPC_TIMING).toBeUndefined();
+  const calls=[
+    [0,"config/read"],["0","configRequirements/read"],["private-id","fs/createDirectory"],
+    [6,"fs/createUniqueDirectory"],[3,"thread/read"],[4,"thread/start"],[5,"turn/start"],
+  ];
+  const requests=calls.map(([id,method])=>JSON.stringify({id,method,params:{path:"/private/path",input:"正文"}})+"\n");
+  child.stdin.write(requests[0].slice(0,12));
+  expect(hostStdout).toEqual(["SOL_APP_SERVER"]);
+  child.stdin.write(requests[0].slice(12));
+  at+=7;
+  child.stdin.write(requests.slice(1).join(""));
+  const other=spawn("codex",["app-server"],{env:{SOL_WEB_RPC_TIMING:"1"}});
+  expect(other.opts.env.SOL_WEB_RPC_TIMING).toBeUndefined();
+  other.stdout.on("data",()=>{});
+  other.stdout.read(0);
+  other.raw.write('{"id":0,"result":{}}\n');
+  const replies=calls.reverse().map(([id])=>JSON.stringify(id===3
+    ?{id,error:{code:-1,message:"private-error"}}
+    :{id,result:{payload:"private-output"}})+"\n").join("");
+  at+=5;
+  child.raw.write(replies.slice(0,12));
+  at+=3;
+  child.raw.write(replies.slice(12));
+  const notice='{"method":"thread/started","params":{"thread":{"id":"private-thread"}}}\n';
+  child.raw.write(notice);
+  expect(outgoing.join("")).toBe(requests.join(""));
+  expect(desktop.join("")).toBe(replies+notice);
+  expect(hostStdout).toEqual([
+    "SOL_APP_SERVER","SOL_RPC config_read","SOL_RPC config_requirements_read","SOL_RPC fs_create_directory",
+    "SOL_RPC fs_create_unique_directory","SOL_RPC thread_read","SOL_RPC thread_start","SOL_RPC turn_start","SOL_APP_SERVER",
+    "SOL_RPC turn_start_ms=8","SOL_RPC thread_start_ms=8","SOL_RPC thread_read_error_ms=8",
+    "SOL_RPC fs_create_unique_directory_ms=8","SOL_RPC fs_create_directory_ms=8","SOL_RPC config_requirements_read_ms=8","SOL_RPC config_read_ms=15",
+    "SOL_RPC thread_started",
+  ]);
+});
+
+test("timing ignores RPC lookalikes, private calls, duplicate responses and streamed text",()=>{
+  const {child,console,hostStdout,parsed}=screenHarness("1",()=>42);
+  const write=(body:unknown)=>child.stdin.write(JSON.stringify(body)+"\n");
+  const read=(body:unknown)=>child.raw.write(JSON.stringify(body)+"\n");
+  for(const method of ["account/login/start","turn/steer","thread/started","config/readExtra","unknown"]){
+    write({id:1,method,params:{method:"turn/start",key:"private-credential"}});
+    read({id:1,result:{method:"thread/started"}});
+  }
+  console.info("SOL_RPC thread_started");
+  write({method:"turn/start"});
+  write({id:{},method:"thread/start"});
+  write({id:1,method:"turn/start",result:{}});
+  write({id:2,method:"turn/start"});
+  const before=parsed();
+  child.raw.write('{"method":"item/agentMessage/delta","params":{"delta":"private"}}\n'.repeat(100));
+  expect(parsed()).toBe(before);
+  read({id:2,method:"thread/started",params:{thread:{id:"private"}}});
+  read({method:"thread/started",params:{thread:{}}});
+  read({id:2,result:{},error:{}});
+  read({id:2,method:"unknown",result:{}});
+  read({id:2,result:{secret:"private"}});
+  read({id:2,result:{}});
+  expect(hostStdout).toEqual(["SOL_APP_SERVER","SOL_RPC turn_start","SOL_RPC turn_start_ms=0"]);
+});
+
+test("timed Bun stdio forwards a real request, reply and thread notification exactly once",async()=>{
+  const request='{"id":"private-id","method":"thread/start","params":{"cwd":"/private"}}\n';
+  const response='{"id":"private-id","result":{"text":"private"}}\n'+
+    '{"method":"thread/started","params":{"thread":{"id":"private-thread"}}}\n';
+  const program=[
+    'let input="";process.stdin.on("data",b=>input+=b);',
+    'process.stdin.on("end",()=>{if(input!=='+JSON.stringify(request)+')process.exit(1);',
+    'process.stdout.write('+JSON.stringify(response)+')});',
+  ].join("\n");
+  const {spawn,hostStdout}=boot("4242",program,"",new PassThrough(),"1");
+  const child=spawn("codex",["app-server"]);
+  const closed=once(child,"close");
+  const received:Buffer[]=[];
+  child.stdout.on("data",(part:Buffer)=>received.push(part));
+  child.stdin.write(request);
+  child.stdin.end();
+  expect((await closed)[0]).toBe(0);
+  expect(Buffer.concat(received).toString()).toBe(response);
+  expect(hostStdout).toHaveLength(4);
+  expect(hostStdout.slice(0,2)).toEqual(["SOL_APP_SERVER","SOL_RPC thread_start"]);
+  expect(hostStdout[2]).toMatch(/^SOL_RPC thread_start_ms=[0-9]{1,6}$/);
+  expect(hostStdout[3]).toBe("SOL_RPC thread_started");
+});
 
 test("only the last screen signal wakes that same CLI, without a user message or leaked RPC",()=>{
   const {host,child,threadId,start,finish,signal,stages,outgoing,desktop,hostStdout}=screenHarness();

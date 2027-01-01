@@ -31,9 +31,11 @@ import kotlinx.coroutines.withContext
 
 private enum class MediaProblem { CHANGED, VERIFY, SAVE }
 
-private fun mediaPreview(app: SolNextApp, status: ModelServiceStatus?, draft: Map<String, String>) = ManagedMediaPreview(
+private fun mediaPreview(
+    app: SolNextApp, status: ModelServiceStatus?, draft: Map<String, String>, replacing: Set<String> = emptySet(),
+) = ManagedMediaPreview(
     ManagedMedia.defaults(status?.mediaModels.orEmpty()), ManagedMedia.manualSlots(app), ManagedMedia.configured(app),
-    status?.mediaModels.orEmpty(), draft,
+    status?.mediaModels.orEmpty(), draft, replacing,
 )
 
 @Composable
@@ -122,8 +124,15 @@ internal fun ManagedMediaCard(
     val voiceVersion by app.realtimeVoicePrefs.configVersion.collectAsState()
     var revision by remember(client) { mutableIntStateOf(0) }
     var open by remember(client) { mutableStateOf(false) }
-    var draft by remember(client, open) { mutableStateOf(emptyMap<String, String>()) }
-    val preview = remember(client, status, profiles, voiceVersion, phase, revision, draft) { mediaPreview(app, status, draft) }
+    var draft by remember(client, open, profiles.activeImageProfileId, profiles.activeVideoProfileId) {
+        mutableStateOf(emptyMap<String, String>())
+    }
+    var replacing by remember(client, open, profiles.activeImageProfileId, profiles.activeVideoProfileId) {
+        mutableStateOf(emptySet<String>())
+    }
+    val preview = remember(client, status, profiles, voiceVersion, phase, revision, draft, replacing) {
+        mediaPreview(app, status, draft, replacing)
+    }
     if (preview.options.isEmpty() && !preview.canDisable) return
     var busy by remember(client) { mutableStateOf(false) }
     var problem by remember(client) { mutableStateOf<MediaProblem?>(null) }
@@ -155,6 +164,9 @@ internal fun ManagedMediaCard(
     val canApply = status?.linked == true && status.creditAvailable && preview.needsConsent
     fun applyChange(disable: Boolean) {
         if (!interactive || busy || !client.current()) return
+        val expected = profiles
+        val chosen = draft
+        val switches = replacing
         busy = true
         problem = null
         scope.launch {
@@ -164,12 +176,14 @@ internal fun ManagedMediaCard(
                 } else {
                     val verified = client.status()
                     if (!client.current() || lifecycle.currentState != Lifecycle.State.RESUMED) return@launch
-                    val fresh = mediaPreview(app, verified, draft)
+                    val fresh = mediaPreview(app, verified, chosen, switches)
                     onVerified(verified)
                     when {
-                        !verified.linked || !verified.creditAvailable || !preview.sameSelectionAs(fresh) ->
+                        !verified.linked || !verified.creditAvailable || !preview.sameSelectionAs(fresh) ||
+                            expected !== app.ccSwitch.state.value || switches != preview.replacing ||
+                            switches != replacing || draft != chosen ->
                             problem = MediaProblem.CHANGED
-                        ManagedMedia.configure(app, verified, preview.automatic) -> open = false
+                        ManagedMedia.configure(app, verified, preview.automatic, expected, preview.replacing) -> open = false
                         else -> problem = MediaProblem.SAVE
                     }
                 }
@@ -194,10 +208,35 @@ internal fun ManagedMediaCard(
                         "Manual settings take priority. Automatic services are billed at the USD rates below. Other services stay unchanged."),
                         color = palette.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                     preview.options.forEach { (slot, options) ->
-                        MediaOfferRow(palette, preview.offered[slot] ?: options.first(), slot in preview.manual,
-                            options, interactive) { id ->
+                        val offer = preview.offered[slot]
+                        val manual = slot in preview.manual
+                        val switch = slot in preview.replacing
+                        MediaOfferRow(palette, offer ?: options.first(), manual && !switch, options, interactive) { id ->
                             draft = draft + (slot to id)
                             problem = null
+                        }
+                        if (manual && offer != null && (slot == "image" || slot == "video")) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (switch) solTr("确认后切换，原 API 配置会保留。", "Your API profile will be kept.")
+                                    else solTr("可切换为按量计费的内置模型。", "Built-in models are billed by usage."),
+                                    color = palette.ink2, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f),
+                                )
+                                TextButton(enabled = interactive, modifier = Modifier.testTag("managed-media-switch-$slot"),
+                                    onClick = {
+                                        if (switch) {
+                                            replacing = replacing - slot
+                                            draft = draft - slot
+                                        } else {
+                                            draft = draft + (slot to offer.id)
+                                            replacing = replacing + slot
+                                        }
+                                        problem = null
+                                    }) {
+                                    Text(if (switch) solTr("保留手动配置", "Keep manual")
+                                        else solTr("改用内置", "Use built-in"), color = palette.blue)
+                                }
+                            }
                         }
                     }
                 }
@@ -228,7 +267,8 @@ internal fun ManagedMediaCard(
             if (canApply) Button(onClick = { applyChange(false) }, enabled = interactive,
                 modifier = Modifier.testTag("managed-media-confirm"),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.blue, contentColor = palette.onBlue)) {
-                Text(if (preview.canDisable) solTr("确认更新", "Confirm changes")
+                Text(if (preview.replacing.isNotEmpty()) solTr("确认切换并启用", "Switch and enable")
+                    else if (preview.canDisable) solTr("确认更新", "Confirm changes")
                     else solTr("同意启用 ${preview.automatic.size} 项", "Enable ${preview.automatic.size}"))
             } else TextButton(onClick = { open = false }, enabled = !busy) { Text(solTr("关闭", "Close")) }
         },

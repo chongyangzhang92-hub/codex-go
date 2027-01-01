@@ -27,7 +27,7 @@ internal class SkydiveSelectionRunner(
     private fun now() = SystemClock.uptimeMillis()
     private fun fresh() = core.readScreenTree(vd, recordState = false, refreshNodes = true, sequenceRead = true)
     private fun tap(hit: UiItem, valid: () -> Boolean) = vd.cliTapInside(hit.nx, hit.ny, true, w, h,
-        SolTapSnap.Box(hit.leftPx, hit.topPx, hit.rightPx, hit.bottomPx), valid)
+        SolTapSnap.Box(hit.leftPx, hit.topPx, hit.rightPx, hit.bottomPx), valid, stillOwned = valid)
 
     suspend fun execute(plan: SkydiveListSelection): ToolResult {
         val context = currentCoroutineContext()

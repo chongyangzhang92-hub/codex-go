@@ -192,4 +192,27 @@ class ManagedMediaTest {
             assertThrows(ModelServiceDenied::class.java) { ManagedMediaRequest.request(video, null, id) }
         }
     }
+
+    @Test fun changingOneUseKeepsTheOriginalProfilesAndAllOtherSelections() {
+        val state = CcSwitchState(activeChatProfileId = "c", activeAgentProfileId = "a",
+            activeVisionProfileId = "v", activeImageProfileId = "img", activeVideoProfileId = "mov",
+            activeVoiceProfileId = "asr")
+        val grant = ManagedMediaGrant(login, "test", ManagedMedia.defaults(status().mediaModels))
+        val image = requireNotNull(ManagedMedia.withGrant(state, grant, setOf("image")))
+        assertSame(state.profiles, image.profiles)
+        assertEquals(state.copy(activeImageProfileId = "", managedMedia = grant), image)
+        val both = requireNotNull(ManagedMedia.withGrant(state, grant, setOf("image", "video")))
+        assertEquals(state.copy(activeImageProfileId = "", activeVideoProfileId = "", managedMedia = grant), both)
+        assertEquals(state, ManagedMedia.withGrant(state, null, emptySet()))
+        assertNull(ManagedMedia.withGrant(image, grant, setOf("image")))
+        assertNull(ManagedMedia.withGrant(state, grant, setOf("speech")))
+        assertNull(ManagedMedia.withGrant(state, grant, setOf("video", "chat")))
+        assertNull(ManagedMedia.withGrant(state, null, setOf("image")))
+        val missing = grant.copy(slots = grant.slots - "image")
+        assertNull(ManagedMedia.withGrant(state, missing, setOf("image")))
+        val wrong = grant.copy(slots = mapOf("image" to grant.slots.getValue("video")))
+        assertNull(ManagedMedia.withGrant(state, wrong, setOf("image")))
+        val disabled = grant.copy(slots = mapOf("image" to grant.slots.getValue("image").copy(available = false)))
+        assertNull(ManagedMedia.withGrant(state, disabled, setOf("image")))
+    }
 }

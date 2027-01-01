@@ -5,6 +5,8 @@
 
 package ai.sol.next.os
 
+import ai.sol.next.skydive.SkydiveInkGeometry
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -27,14 +29,16 @@ import kotlin.math.roundToInt
 /** Shared translucent rounded bubble drawable for live announcements and ink captions. */
 class SolSkydiveBubble(density: Float, text: Paint) : ShapeDrawable(RectShape()) {
     companion object {
-        const val TEXT_SIZE = 17f
-        val typeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        const val TEXT_SIZE = 15f
+        const val TEXT_COLOR = 0xff111216.toInt()
+        const val BACKGROUND_COLOR = 0xf8fbfbfc.toInt()
+        val typeface: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
 
     private val unit = maxOf(density, text.textSize / TEXT_SIZE)
-    val side = (12 * unit).roundToInt()
+    val side = (10 * unit).roundToInt()
     val lineGap = (text.textSize * 19 / TEXT_SIZE).roundToInt() - text.getFontMetricsInt(null)
-    private val vertical = (8 * unit).roundToInt()
+    private val vertical = (6 * unit).roundToInt()
     val top = vertical + Math.floorDiv(lineGap, 2)
     val bottom = 2 * vertical + lineGap - top
     var cornerRadius = 0f
@@ -42,23 +46,93 @@ class SolSkydiveBubble(density: Float, text: Paint) : ShapeDrawable(RectShape())
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f
-        color = 0x26ffffff
+        color = 0x18000000
     }
 
     init {
-        paint.color = 0xf5111111.toInt()
-        paint.setShadowLayer(8 * density, 0f, 4 * density, 0x40000000)
+        paint.color = BACKGROUND_COLOR
+        paint.setShadowLayer(5 * density, 0f, 1.5f * density, 0x24000000)
         setPadding(side, top, side, bottom)
     }
 
     fun fit(lines: Int, height: Int) {
-        cornerRadius = if (lines == 1) height / 2f else minOf(24 * unit, height / 3f)
+        cornerRadius = minOf((if (lines == 1) 7f else 10f) * unit, height / 3f)
     }
 
     override fun onDraw(shape: Shape, canvas: Canvas, paint: Paint) {
         canvas.drawRoundRect(0f, 0f, shape.width, shape.height, cornerRadius, cornerRadius, paint)
+        outline.alpha = paint.alpha * 24 / 255
         val r = cornerRadius + 0.5f
         canvas.drawRoundRect(-0.5f, -0.5f, shape.width + 0.5f, shape.height + 0.5f, r, r, outline)
+    }
+}
+
+/** A measured, reusable annotation for the accessibility layer and fitted virtual-screen preview. */
+internal class SolInkCaption(
+    text: String,
+    unit: Float,
+    fontPx: Float,
+    maxWidth: Int,
+    maxHeight: Int,
+    maxLines: Int,
+    tint: Int = SolSkydiveBubble.TEXT_COLOR,
+    animate: Boolean = true,
+) {
+    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        // The protocol's default "white" text targets a dark legacy card. Keep explicit
+        // colored ink legible on the new light paper without changing freehand stroke colors.
+        color = when {
+            tint == Color.WHITE -> SolSkydiveBubble.TEXT_COLOR
+            Color.luminance(tint) <= 0.17f -> tint
+            else -> Color.rgb(Color.red(tint) * 2 / 5, Color.green(tint) * 2 / 5, Color.blue(tint) * 2 / 5)
+        }
+        typeface = SolSkydiveBubble.typeface
+        textSize = fontPx
+    }
+    private val bubble = SolSkydiveBubble(unit, paint)
+    val side = bubble.side
+    val topInset = bubble.top
+    private val wrap = ceil(Layout.getDesiredWidth(text, paint)).toInt()
+        .coerceIn(1, (maxWidth - 2 * side).coerceAtLeast(1))
+    private val lineHeight = (paint.getFontMetricsInt(null) + bubble.lineGap).coerceAtLeast(1)
+    private val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, wrap)
+        .setIncludePad(false)
+        .setLineSpacing(bubble.lineGap.toFloat(), 1f)
+        .setMaxLines(((maxHeight - bubble.top - bubble.bottom) / lineHeight).coerceIn(1, maxLines))
+        .setEllipsize(TextUtils.TruncateAt.END)
+        .build()
+    val width = wrap + 2 * side
+    val height = layout.height + bubble.top + bubble.bottom
+    private val rtl = layout.getParagraphDirection(0) < 0
+    private val reveal = if (animate) SkydiveInkGeometry.revealMs(text.length, layout.lineCount) else 0L
+    val animationMs = if (reveal == 0L) 0L else reveal + SkydiveInkGeometry.DOT_FADE_MS
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SolSkydiveBubble.TEXT_COLOR }
+
+    init {
+        bubble.fit(layout.lineCount, height)
+    }
+
+    fun draw(canvas: Canvas, left: Float, top: Float, ageMs: Long, alpha: Float = 1f) {
+        val visible = if (ageMs >= reveal || reveal == 0L) width else {
+            val progress = (ageMs / reveal.toFloat()).coerceIn(0f, 1f)
+            2 * side + (wrap * progress).roundToInt()
+        }
+        val start = if (rtl) width - visible else 0
+        val end = start + visible
+        val opacity = (alpha * 255).roundToInt().coerceIn(0, 255)
+        bubble.alpha = opacity
+        paint.alpha = opacity
+        dot.alpha = opacity
+        val save = canvas.save()
+        canvas.translate(left, top)
+        bubble.setBounds(start, 0, end, height)
+        bubble.draw(canvas)
+        val radius = paint.textSize * 0.4f * SkydiveInkGeometry.dotScale(ageMs, reveal)
+        if (radius > 0f) canvas.drawCircle(if (rtl) start.toFloat() else end.toFloat(), height / 2f, radius, dot)
+        if (visible < width) canvas.clipRect(start + side, 0, end - side, height)
+        canvas.translate(side.toFloat(), topInset.toFloat())
+        layout.draw(canvas)
+        canvas.restoreToCount(save)
     }
 }
 
@@ -105,9 +179,11 @@ class SolScreenInkOverlay @JvmOverloads constructor(
     private val d = resources.displayMetrics.density
     private val safeTop = 44 * d
     private val expiry = Runnable { prune() }
+    private var animateUntil = 0L
 
     fun clear() {
         removeCallbacks(expiry)
+        animateUntil = 0L
         if (!marks.clear()) return
         invalidate()
     }
@@ -131,7 +207,7 @@ class SolScreenInkOverlay @JvmOverloads constructor(
         val pixels = FloatArray(points.length()) { index ->
             val horizontal = index % 2 == 0
             val bound = if (horizontal) pictureWidth else pictureHeight
-            val position = points.getInt(index)
+            val position = points.optInt(index, -1)
             if (position !in 0 until bound) return false
             position.toFloat() / bound * (if (horizontal) width else height)
         }
@@ -151,8 +227,24 @@ class SolScreenInkOverlay @JvmOverloads constructor(
             marks.addStroke(pen(stroke, pixels, color, thickness), now)
         } else {
             if (pixels.size != 2 || text.isBlank() || text.length > 8192) return false
-            val (box, draw) = caption(text, pixels[0], pixels[1], color, thickness)
-            marks.addCaption(draw, box, now)
+            val margin = (10 * d).roundToInt()
+            val availableWidth = width - 2 * margin
+            val availableHeight = height - ceil(safeTop).toInt() - margin
+            if (availableWidth < 48 * d || availableHeight < 26 * d) return false
+            val caption = SolInkCaption(
+                text, d, thickness.coerceIn(14 * d, 36 * d),
+                availableWidth, availableHeight, maxLines = 8, tint = color,
+                animate = ValueAnimator.areAnimatorsEnabled(),
+            )
+            if (caption.width > availableWidth || caption.height > availableHeight) return false
+            val left = (pixels[0].roundToInt() - caption.side).coerceIn(margin, width - margin - caption.width)
+            val top = (pixels[1].roundToInt() - caption.topInset)
+                .coerceIn(ceil(safeTop).toInt(), height - margin - caption.height)
+            val box = SolInkMarks.Box(left, top, left + caption.width, top + caption.height)
+            marks.addCaption({ canvas ->
+                caption.draw(canvas, left.toFloat(), top.toFloat(), clock() - now)
+            }, box, now)
+            animateUntil = maxOf(animateUntil, now + caption.animationMs)
         }
         scheduleExpiry()
         invalidate()
@@ -182,42 +274,10 @@ class SolScreenInkOverlay @JvmOverloads constructor(
         }
     }
 
-    private fun caption(
-        text: String,
-        x: Float,
-        y: Float,
-        tint: Int,
-        sizePx: Float,
-    ): Pair<SolInkMarks.Box, (Canvas) -> Unit> {
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = tint
-            typeface = SolSkydiveBubble.typeface
-            textSize = sizePx.coerceIn(14 * d, 36 * d)
-        }
-        val bubble = SolSkydiveBubble(d, paint)
-        val margin = (12 * d).roundToInt()
-        val maxWrap = (width - 2 * margin - 2 * bubble.side).coerceAtLeast((64 * d).roundToInt())
-        val desired = ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceAtLeast(1)
-        val wrap = desired.coerceAtMost(maxWrap)
-        val lines = StaticLayout.Builder.obtain(text, 0, text.length, paint, wrap)
-            .setIncludePad(false)
-            .setLineSpacing(bubble.lineGap.toFloat(), 1f)
-            .setMaxLines(8)
-            .setEllipsize(TextUtils.TruncateAt.END)
-            .build()
-        val w = wrap + 2 * bubble.side
-        val h = lines.height + bubble.top + bubble.bottom
-        val left = (x.roundToInt() - bubble.side).coerceAtMost(width - w - margin).coerceAtLeast(margin)
-        val top = (y.roundToInt() - bubble.top).coerceAtMost(height - h - margin).coerceAtLeast(ceil(safeTop).toInt())
-        bubble.fit(lines.lineCount, h)
-        bubble.setBounds(left, top, left + w, top + h)
-        return SolInkMarks.Box(left, top, left + w, top + h) to { canvas ->
-            bubble.draw(canvas)
-            canvas.save()
-            canvas.translate((left + bubble.side).toFloat(), (top + bubble.top).toFloat())
-            lines.draw(canvas)
-            canvas.restore()
-        }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // Stored points are in physical pixels of the old target.
+        if (oldw > 0 && oldh > 0) clear()
     }
 
     override fun onDetachedFromWindow() {
@@ -228,5 +288,6 @@ class SolScreenInkOverlay @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         canvas.clipRect(0f, safeTop, width.toFloat(), height.toFloat())
         marks.forEach { it(canvas) }
+        if (clock() < animateUntil) postInvalidateOnAnimation()
     }
 }

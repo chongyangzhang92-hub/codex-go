@@ -2,6 +2,7 @@
 package ai.sol.next.canvas
 
 import ai.sol.next.canvas.orbit.PendingImeRequest
+import ai.sol.next.canvas.orbit.PendingImeRequest.Recovery
 import ai.sol.next.voice.SolRealtimeVoiceConfig
 import ai.sol.next.voice.SolVoiceEngineMode
 import kotlinx.coroutines.CoroutineStart
@@ -109,5 +110,41 @@ class MobileVoiceCaptureTest {
         assertTrue(fresh())
         assertSame(web, request.recover(3_540L))
         assertNull(request.recover(3_541L))
+    }
+
+    @Test fun blurCoverAndObservedKeyboardEachRetireBothDelayedRetries() {
+        val request = PendingImeRequest<Any>()
+        val web = Any()
+        for ((available, focused, visible) in listOf(
+            Triple(true, false, false), Triple(false, true, false), Triple(true, true, true),
+        )) {
+            val retry = requireNotNull(request.begin(web, 1_000L, true))
+            val posted = requireNotNull(request.guard(web, 1_010L))
+            assertEquals(Recovery.DONE, request.recovery(web, 1_160L, available, focused, true, visible))
+            assertFalse(retry())
+            assertFalse(posted())
+            assertNull(request.recover(1_380L))
+            // User dismissed the keyboard or closed the panel. No new tap yet.
+            assertEquals(Recovery.DONE, request.recovery(web, 1_380L, true, true, true, false))
+        }
+    }
+
+    @Test fun windowBounceKeepsEditorOwnershipButStaleCallbacksCannotCrossTaps() {
+        val request = PendingImeRequest<Any>()
+        val dock = Any()
+        val web = Any()
+        request.begin(dock, 1_000L, true)
+        val old = requireNotNull(request.guard(dock, 1_010L))
+        assertEquals(Recovery.AWAIT_WINDOW, request.recovery(dock, 1_020L, true, true, false, true))
+        assertTrue(old())
+        assertEquals(Recovery.SHOW, request.recovery(dock, 1_030L, true, true, true, false))
+        request.cancel(dock)
+        val fresh = requireNotNull(request.begin(dock, 1_050L, true))
+        assertFalse(old())
+        assertNull(request.guard(web, 1_060L))
+        assertEquals(Recovery.DONE, request.recovery(web, 1_060L, true, true, true, false))
+        assertTrue(fresh())
+        assertEquals(Recovery.DONE, request.recovery(dock, 3_551L, true, true, true, false))
+        assertFalse(fresh())
     }
 }

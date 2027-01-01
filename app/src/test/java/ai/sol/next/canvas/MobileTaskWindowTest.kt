@@ -29,6 +29,27 @@ class MobileTaskWindowTest {
         assertFalse(dock.visible(idle))
     }
 
+    @Test fun closingACollapsedCallWontResurrectTheBadgeOverChat() {
+        val dock = DockVisibility().apply { open(inApp = true) }
+        val idle = DockState(open = false)
+        val active = idle.copy(liveVoice = DockSkydiveState(active = true))
+        for (state in listOf(active, idle.copy(open = true), idle.copy(sharing = true),
+                idle.copy(working = true), idle.copy(control = true), idle.copy(confirm = true),
+                idle.copy(liveVoice = DockSkydiveState(error = "retry")))) {
+            dock.onCallClosed(state)
+            assertTrue(dock.showInApp)
+        }
+        dock.onCallClosed(idle)
+        assertFalse(dock.visible(idle))
+        assertTrue(dock.visible(active))
+        dock.update(inApp = false, preference = true)
+        assertTrue(dock.visible(idle))
+        dock.update(inApp = true, preference = true)
+        assertFalse(dock.visible(idle))
+        dock.open(inApp = true)
+        assertTrue(dock.visible(idle))
+    }
+
     @Test fun explicitOffSurvivesForegroundChangesAndOnlyAUserOpenShowsThePanelAgain() {
         val dock = DockVisibility()
         dock.open(inApp = true)

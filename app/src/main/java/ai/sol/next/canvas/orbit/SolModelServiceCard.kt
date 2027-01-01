@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -803,9 +804,13 @@ private class ModelPanel(private val app: SolNextApp, private val client: SolMod
     var notice by mutableStateOf<ModelNotice?>(null)
     var problem by mutableStateOf<StatusProblem?>(null)
     val recovery = ModelStatusRecovery()
+    private val catalogAge = ModelCatalogAge()
 
     fun resume(scope: CoroutineScope) {
-        if (!busy && recovery.onResume()) refresh(scope, automatic = true)
+        if (busy || !client.current()) return
+        val due = catalogAge.dueOnReturn(SystemClock.elapsedRealtime(),
+            usable = status != null && problem == null, editing = confirm != null || draftId != null)
+        if (recovery.onResume() || due) refresh(scope, automatic = true)
     }
 
     fun reconnected(scope: CoroutineScope) {
@@ -817,6 +822,7 @@ private class ModelPanel(private val app: SolNextApp, private val client: SolMod
         if (!automatic) recovery.reset()
         act(scope, ModelNotice.REFRESH) {
             status = client.status()
+            catalogAge.recorded(SystemClock.elapsedRealtime())
             visible = true
         }
     }

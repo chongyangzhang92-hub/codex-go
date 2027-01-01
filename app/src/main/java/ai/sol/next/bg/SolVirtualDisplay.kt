@@ -788,6 +788,12 @@ class SolVirtualDisplay(
     /** Zero-IPC cached top package name on this VirtualDisplay (updated on launch, health probe, and topPackage()). */
     fun cachedTopPackage(): String = lastKnownTopPkg
 
+    /** A previous helper may not implement this optional, read-only call. */
+    internal fun provesPackageAbsent(pkg: String): Boolean =
+        !isSecureProtected && aliveCached && runCatching {
+            shell.provesPackageAbsent(displayId, pkg)
+        }.getOrDefault(false) && aliveCached && !isSecureProtected
+
     /** Fast 64-bit quantized pixel hash of the current live frame (0-copy cached when available, fallback bitmap hash). */
     fun computeCurrentPixelHash(): Long {
         val cached = _lastPixelHash.get()
@@ -3149,8 +3155,32 @@ class SolVirtualDisplay(
         x: Int, y: Int, normalized: Boolean, width: Int, height: Int, claim: () -> Boolean,
     ): CliSingleInput = cliTapInside(x, y, normalized, width, height, null, claim)
 
+    /** A fresh native action is bound to its exact node, never to a subsequent hit test.
+     * Lack of acknowledgment is terminal for this attempt. Do not inject a second tap. */
+    internal fun clickNativeCheck(
+        x: Int, y: Int, width: Int, height: Int, button: NativeCheckTargets.Button,
+        owned: () -> Boolean, stillBound: () -> Boolean,
+    ): CliSingleInput {
+        if (displayId <= 0 || destroyed || removedBySystem.get() || isSecureProtected ||
+            x !in 0..999 || y !in 0..999 || width < 2 || height < 2) return CliSingleInput.BLOCKED
+        val vp = currentViewport(forceShellPoll = true)
+        if (vp.inputWidth != width || vp.inputHeight != height) return CliSingleInput.BLOCKED
+        fun attached() = !destroyed && !removedBySystem.get() && !isSecureProtected && liveInputViewport() == vp
+        fun current() = attached() && owned()
+        return CliSingleInput.send(::current) {
+            dispatchPointer({
+                SolPointerEvents.tap(displayId, pointerNorm(normToPx(x, width).toFloat(), width),
+                    pointerNorm(normToPx(y, height).toFloat(), height), SKYDIVE_CLI_TAP_DURATION_MS)
+            }) {
+                notifyActivityInteraction()
+                button.click(::current) { attached() && stillBound() } && current()
+            }
+        }
+    }
+
     internal fun cliTapInside(
         x: Int, y: Int, normalized: Boolean, width: Int, height: Int, bounds: SolTapSnap.Box?, claim: () -> Boolean,
+        stillOwned: () -> Boolean = { true },
     ): CliSingleInput {
         if (displayId <= 0 || destroyed || removedBySystem.get() || isSecureProtected) return CliSingleInput.BLOCKED
         val vp = currentViewport(forceShellPoll = true)
@@ -3174,7 +3204,8 @@ class SolVirtualDisplay(
             dispatchPointer({
                 SolPointerEvents.tap(displayId, pointerNorm(px.toFloat(), width), pointerNorm(py.toFloat(), height), tapDurationMs)
             }) {
-                current() && shell.injectMultiTouch(displayId, packet, tapDurationMs) && current()
+                // claim may consume a one-shot authorization. Only recheck a non-consuming guard here.
+                current() && stillOwned() && shell.injectMultiTouch(displayId, packet, tapDurationMs) && current()
             }
         }
     }
@@ -4020,10 +4051,13 @@ class SolVirtualDisplay(
         val vp = currentViewport(forceShellPoll = true)
         if (vp.inputWidth != width || vp.inputHeight != height) return CliSingleInput.BLOCKED
         val x = normToPx(segment[0], width)
-        val path = listOf(x to normToPx(segment[1], height), x to normToPx(segment[3], height))
+        val path = if (hold > 0) List(2) { x to normToPx(segment[1], height) }
+            else SolAntiFlingSwipe.buildDeceleratedPathNorm(segment[0],segment[1],segment[2],segment[3])
+                .map { (_, y) -> x to normToPx(y, height) }
+        val moveMs = if (hold > 0) hold else SolAntiFlingSwipe.scrollDurationMs(segment[1] - segment[3])
         return CliSingleInput.send(current) {
-            sendDrag(vp, path, 0L, if (hold > 0) hold else 150L, if (hold > 0) 0L else 70L,
-                canStart = current, stillOwned = current)
+            sendDrag(vp, path, 0L, moveMs, if (hold > 0) 0L else SolAntiFlingSwipe.SCROLL_TAIL_MS,
+                canStart = current, stillOwned = current, evenIntervals = hold == 0L)
         }
     }
 

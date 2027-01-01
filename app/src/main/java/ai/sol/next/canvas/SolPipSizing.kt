@@ -22,6 +22,15 @@ import kotlin.math.min
 object SolPipSizing {
     internal data class Controls(val showRefresh: Boolean, val showZoom: Boolean)
 
+    /** Direct chat and voice can own a live screen without a separate worker job.
+     * Offer a takeover that sends no touch to the app. Sharing keeps its own stop
+     * button, and a read-only or unavailable screen must not gain a new action. */
+    internal fun showHandoff(
+        workerRunning: Boolean, manual: Boolean, sharing: Boolean, interactive: Boolean,
+        slotNumber: Int?, displayId: Int?,
+    ): Boolean = !sharing && (manual || workerRunning ||
+        (interactive && slotNumber != null && displayId != null && displayId > 0))
+
     /** Back, handoff and the menu always have a stable position. A narrow preview
      * moves secondary controls into the menu instead of cropping the button row. */
     internal fun controls(widthDp: Float, handoff: Boolean, fontScale: Float): Controls {

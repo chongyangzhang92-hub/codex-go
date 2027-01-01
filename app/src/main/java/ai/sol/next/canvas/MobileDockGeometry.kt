@@ -14,9 +14,10 @@ internal data class DockArea(val width: Int, val height: Int) {
 }
 
 /** A transient resize (including the IME) must never overwrite a user-chosen anchor. */
-internal class DockPlacement {
-    private var right = true
-    private var anchor = .36f
+internal class DockPlacement(private val topBar: Boolean = false) {
+    private enum class Edge { LEFT, CENTER, RIGHT }
+    private var edge = if (topBar) Edge.CENTER else Edge.RIGHT
+    private var anchor = if (topBar) 0f else .36f
     private var open = false
     private var downX = 0f
     private var downY = 0f
@@ -26,7 +27,11 @@ internal class DockPlacement {
     private var maxX = 0
     private var maxY = 0
     private var displayHeight = 1
-    val snappedX: Int get() = if (right) maxX else 0
+    val snappedX: Int get() = when (edge) {
+        Edge.LEFT -> 0
+        Edge.CENTER -> maxX / 2
+        Edge.RIGHT -> maxX
+    }
     var area = DockArea(1, 1)
         private set
     var x = 0
@@ -86,8 +91,8 @@ internal class DockPlacement {
         }
         val targetY = (y + vertical.coerceIn(-1, 1) * maxOf(1, area.height / 5)).coerceIn(0, maxY)
         if (targetX == x && targetY == y) return false
-        if (horizontal != 0 && maxX > 0) right = targetX == maxX
-        if (targetY != y) anchor = (targetY + (area.height - maxY) * .5f) / displayHeight
+        if (horizontal != 0 && maxX > 0) edge = if (targetX == maxX) Edge.RIGHT else Edge.LEFT
+        if (targetY != y) anchor = if (targetY == 0) 0f else (targetY + (area.height - maxY) * .5f) / displayHeight
         x = targetX
         y = targetY
         return true
@@ -98,9 +103,15 @@ internal class DockPlacement {
     fun release(): Release {
         if (!armed) return Release.IGNORE
         if (dragging) {
-            if (maxX > 0) right = x * 2 >= maxX
-            if (y != startY && maxY > 0)
-                anchor = (y + (area.height - maxY) * .5f) / displayHeight
+            if (maxX > 0) edge = when {
+                topBar && x > maxX / 4 && x < maxX - maxX / 4 -> Edge.CENTER
+                x * 2 >= maxX -> Edge.RIGHT
+                else -> Edge.LEFT
+            }
+            if (y != startY && maxY > 0) {
+                if (topBar && y <= displayHeight / 24) y = 0
+                anchor = if (y == 0 && topBar) 0f else (y + (area.height - maxY) * .5f) / displayHeight
+            }
         }
         return if (cancel()) Release.SNAP else Release.CLICK
     }

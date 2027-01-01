@@ -127,6 +127,21 @@ internal class ModelNetworkRecovery(initial: Any?, initiallyReady: Boolean) {
     }
 }
 
+/** Refresh previously successful readings on return, never on a polling timer.
+ * A failed request must use the existing bounded recovery path. */
+internal class ModelCatalogAge {
+    private var observedAt: Long? = null
+
+    fun recorded(at: Long) { observedAt = at }
+
+    fun dueOnReturn(now: Long, usable: Boolean, editing: Boolean): Boolean {
+        val at = observedAt ?: return false
+        if (editing || !usable || now - at < 60_000L) return false
+        observedAt = null
+        return true
+    }
+}
+
 /** Each failure episode gets at most one reconnect and one foreground recovery. */
 internal class ModelStatusRecovery {
     private var pending = true

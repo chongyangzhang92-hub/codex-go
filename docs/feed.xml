@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2026-12-31T17:34:54Z</updated>
+  <updated>2027-01-01T13:52:13Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1131 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk" length="600050448" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2027-01-01:v0.4.0-build.1131</id>
+    <updated>2027-01-01T13:52:13Z</updated>
+    <summary>[Added] Talk directly in the floating window. Switch image and video generation back to built-in models separately while keeping your manual settings.
+[Improved] Voice replies start sooner and typing is smoother. When scrolling through a list, the assistant is better at checking the requested items and skipping unrelated ones.
+[Fixed] Fixed issues with detecting the end of replies through some relay services, accessing certain built-in models and entering text when connecting to GitHub.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1130 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130" />

@@ -17,6 +17,7 @@ import ai.sol.next.voice.SolFreeCloudVoice
 import ai.sol.next.voice.SolRealtimeVoiceConfig
 import ai.sol.next.voice.SolSenseVoiceModelManager
 import ai.sol.next.voice.SolSenseVoiceOnDeviceEngine
+import ai.sol.next.voice.SolTtsProvider
 import ai.sol.next.voice.SolVoiceEngineMode
 import ai.sol.next.voice.SolVoiceTts
 import ai.sol.next.voice.encodePcm16ToWav
@@ -72,6 +73,8 @@ internal class DockVoiceRoute private constructor(
                 .callTimeout(22, TimeUnit.SECONDS).build()
         }
 
+        private val connections by lazy { VoiceHttpConnections(http) }
+
         fun from(profile: ProviderProfile?): DockVoiceRoute? {
             val p = profile ?: return null
             if (p.protocol.lowercase() !in ai.sol.next.core.net.SolProviderGateway.automaticModes &&
@@ -126,37 +129,42 @@ internal class DockVoiceRoute private constructor(
 
     /** Preserve a valid empty transcript so continuous capture can listen for another utterance. */
     suspend fun transcribeClip(wav: ByteArray, conversation: Boolean = false): String {
-        val raw = post(transcription(wav), 128 * 1024, conversation).toString(Charsets.UTF_8).trim()
+        val data = post(transcription(wav), 128 * 1024, conversation)
+        if (conversation) return conversationTranscript(data)
+        val raw = data.toString(Charsets.UTF_8).trim()
         if (raw.isEmpty() || raw.startsWith('{') && !raw.endsWith('}')) throw java.io.EOFException()
         if (!raw.startsWith("{")) throw VoiceFailure(MobileDockVoice.ERROR_MODEL)
         val result = SolCloudAsrClient(http).parseTranscriptionText(raw) ?: throw VoiceFailure(MobileDockVoice.ERROR_MODEL)
         return SolCloudAsrClient.cleanTranscript(result)
     }
 
-    /** Continuous speech has one transient retry. The manual recording workflow stays single-send. */
-    suspend fun transcribeLive(wav: ByteArray, current: () -> Boolean): String? {
-        repeat(2) { attempt ->
-            currentCoroutineContext().ensureActive()
-            if (!current()) return null
-            try {
-                val text = withTimeout(15_000L) { transcribe(wav) }
-                return text?.takeIf { current() }
-            } catch (_: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-            } catch (_: VoiceFailure) {
-                return null
-            } catch (_: IOException) {
-                currentCoroutineContext().ensureActive()
+    /** Cloud-only continuous speech retains one transient retry. Manual dictation stays single-send. */
+    suspend fun transcribeLive(
+        wav: ByteArray,
+        session: DockLiveAsr = DockLiveAsr(SystemClock::elapsedRealtime),
+        capture: Long = 0L,
+        localReady: () -> Boolean = { false },
+        local: suspend () -> String = { "" },
+        onDenied: (Int) -> Unit = {},
+        current: () -> Boolean,
+    ): String? = session.recognize(capture, wav.size, current, localReady, local, onDenied) {
+        // Preserve the HTTP status and require a real JSON string. In
+        // particular a 200 error envelope must never become a voice command.
+        try {
+            withContext(Dispatchers.IO) {
+                if (current()) transcribeClip(wav, conversation = true) else ""
             }
-            if (attempt == 0) delay(160L)
+        } catch (_: VoiceFailure) {
+            ""
+        } catch (_: IllegalArgumentException) {
+            ""
         }
-        return null
     }
 
     suspend fun synthesize(text: String) = post(speech(text), 8 * 1024 * 1024)
 
     private suspend fun post(request: Request, limit: Int, conversation: Boolean = false) = suspendCancellableCoroutine<ByteArray> { cont ->
-        val call = http.newCall(request.singleVoiceUpload())
+        val call = connections.forUrl(request.url).newCall(request.singleVoiceUpload())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
@@ -301,6 +309,60 @@ internal class MobileDockVoiceService : Service() {
     }
 }
 
+/** One budget per read, before any playback. Never cancel a later chunk or submit a second request. */
+internal class SponsoredSpeechLead(
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val verified: () -> Boolean,
+) {
+    companion object {
+        const val TIMEOUT_MS = 1_500L
+
+        fun builtIn(config: SolRealtimeVoiceConfig): Boolean =
+            config.engineMode == SolVoiceEngineMode.AUTO && config.useBuiltInFreeCloudVoice &&
+                !config.cloudTtsEnabled && config.cloudTtsProvider == SolTtsProvider.SYSTEM_BUILTIN &&
+                !config.customRealtimeConfigured
+    }
+
+    private var first = true
+    private var prepareBy: Long? = null
+    private var denied = false
+    var timedOut = false
+        private set
+
+    suspend fun synthesize(request: suspend () -> ByteArray): ByteArray {
+        val budgeted = first && verified()
+        first = false
+        if (budgeted) prepareBy = clockMs() + TIMEOUT_MS
+        return try {
+            if (!budgeted) request()
+            else withTimeoutOrNull(TIMEOUT_MS) { request() } ?: run {
+                timedOut = true
+                byteArrayOf()
+            }
+        } catch (failure: SpeechServiceError) {
+            if (failure.status == 401 || failure.status == 403) denied = true
+            throw failure
+        }
+    }
+
+    // Only the first audio part can use the original synthesis deadline.
+    // This waiter alone starts the player, so yielding here cannot replay audio.
+    suspend fun awaitPrepared(ready: Deferred<Boolean>): Boolean {
+        val by = prepareBy ?: return ready.await()
+        prepareBy = null
+        val remaining = (by - clockMs()).coerceIn(250L, TIMEOUT_MS)
+        withTimeoutOrNull(remaining) { ready.await() }?.let { return it }
+        currentCoroutineContext().ensureActive()
+        if (ready.isCompleted || denied || !verified()) return ready.await()
+        // Voice verification can synchronously finish player preparation.
+        if (ready.isCompleted) return ready.await()
+        timedOut = true
+        return false
+    }
+
+    fun permitsFallback() = !denied && (!timedOut || verified())
+}
+
 /** Main-thread controller for a single user-initiated turn. close() also invalidates late callbacks. */
 internal class MobileDockVoice(
     private val app: SolNextApp,
@@ -323,12 +385,26 @@ internal class MobileDockVoice(
         val stop = AtomicBoolean()
         var mic: DockMic? = null
         var onStop: (() -> Unit)? = null
+        val playback = MobileSpeechPlayback()
         var player: MediaPlayer? = null
         var reader: SpokenReader? = null
     }
 
     private val recognizer = SpokenRecognizer(app)
     private var current: Turn? = null
+    // The binder belongs to this conversation, never the process or next account.
+    private var sessionReader: SpokenReader? = null
+    fun warmReader() {
+        if (!offlineReader || sessionReader != null || !unlocked() ||
+            !localOnly && (app.managedVoice("speech") != null || route()?.recognizes == false)) return
+        val language = ai.sol.next.i18n.SolI18n.resolveForContext(app, app.settings.appLanguage.value).toSpeechLocale()
+        sessionReader = SpokenReader(app, true).apply { warmUp(language) }
+    }
+    fun releaseReader() {
+        val reader = sessionReader
+        sessionReader = null
+        reader?.close()
+    }
     private fun owner() = app.auth.account.value?.let { it.uid to it.loggedInAtMs }
     private fun voiceProfile() = if (offlineReader) explicitConversationVoice(app) else app.ccSwitch.explicitModuleProfile("voice")
     private fun route() = DockVoiceRoute.from(voiceProfile())
@@ -353,12 +429,14 @@ internal class MobileDockVoice(
         val turn = current ?: return
         current = null
         turn.stop.set(true)
+        turn.playback.cancel()
         turn.scope.cancel()
         turn.mic?.close()
         recognizer.close()
-        turn.reader?.close()
-        runCatching { turn.player?.release() }
+        turn.reader?.let { if (it === sessionReader) it.stop() else it.close() }
+        val player = turn.player
         turn.player = null
+        runCatching { player?.release() }
     }
 
     fun stop() {
@@ -700,16 +778,18 @@ internal class MobileDockVoice(
         val profile = if (turn.policy.localOnly) null else voiceProfile()
         val managed = turn.policy.speech
         val route = if (sponsored != null || managed != null) null else DockVoiceRoute.from(profile)?.takeUnless { it.recognizes }
-        fun speakLocally() {
-            if (!turn.policy.current()) return finish(false)
-            val language = ai.sol.next.i18n.SolI18n.resolveForContext(app, app.settings.appLanguage.value).toSpeechLocale()
+        fun language() = ai.sol.next.i18n.SolI18n.resolveForContext(app, app.settings.appLanguage.value).toSpeechLocale()
+        fun speakLocally(warm: SpokenReader? = null, permitted: () -> Boolean = { true }) {
+            if (!live(turn) || turn.stop.get() || !turn.policy.current()) return finish(false)
+            val locale = language()
             turn.scope.launch {
                 delay(12_000L + text.length * 750L)
                 finish(false)
             }
-            val reader = SpokenReader(app, offlineReader || turn.policy.localOnly || sponsored != null)
+            val reader = warm ?: sessionReader ?: SpokenReader(app, offlineReader || turn.policy.localOnly || sponsored != null)
             turn.reader = reader
-            reader.speak(text, language, ::finish)
+            if (warm == null) reader.speak(text, locale, ::finish)
+            else reader.speakIfWarm(text, locale, { permitted() && language() == locale }, ::finish)
         }
         if (turn.policy.localOnly || managed == null && route == null && sponsored == null) return speakLocally()
         // Called by player callbacks as well as the request coroutine. If the
@@ -723,20 +803,26 @@ internal class MobileDockVoice(
             false
         }
         turn.scope.launch {
-            var startedPlayback = false
+            val warm = sessionReader
+            fun authorized() = managed == null && sponsored?.permitsLocalRead() == true && allowed()
+            val lead = SponsoredSpeechLead {
+                offlineReader && warm != null && sessionReader === warm && authorized() &&
+                    SponsoredSpeechLead.builtIn(app.realtimeVoicePrefs.state.value) && warm.warmOffline(language())
+            }
             val ok = try {
                 MobileSpeechQueue.read(
-                    SpokenText.chunks(text.trim(), 800).filterNot { it.isBlank() },
+                    MobileSpeechQueue.parts(text, shortLead = offlineReader && sponsored != null && managed == null),
                     allowed = ::allowed,
                     synthesize = { part ->
-                        withContext(Dispatchers.IO) {
-                            if (!allowed()) throw VoiceFailure(ERROR_SETTINGS)
-                            managed?.synthesizeAudio(app, part) ?: route?.synthesize(part) ?: checkNotNull(sponsored).read(part)
+                        lead.synthesize {
+                            withContext(Dispatchers.IO) {
+                                if (!allowed()) throw VoiceFailure(ERROR_SETTINGS)
+                                managed?.synthesizeAudio(app, part) ?: route?.synthesize(part) ?: checkNotNull(sponsored).read(part)
+                            }
                         }
                     },
                     play = { bytes, nearEnd ->
-                        startedPlayback = true
-                        play(turn, bytes, ::allowed, if (managed == null) nearEnd else null)
+                        play(turn, bytes, ::allowed, if (managed == null) nearEnd else null, lead)
                     },
                 )
             } catch (e: CancellationException) {
@@ -745,44 +831,24 @@ internal class MobileDockVoice(
                 false
             }
             // Never repeat an already audible chunk after a network or playback failure.
-            if (!ok && !startedPlayback && managed == null && sponsored != null && allowed()) speakLocally()
-            else finish(ok)
+            if (!ok && lead.permitsFallback() && turn.playback.claimFallback(::authorized)) {
+                if (lead.timedOut) {
+                    speakLocally(checkNotNull(warm)) { sessionReader === warm && authorized() }
+                } else speakLocally()
+            } else finish(ok)
         }
     }
 
     private suspend fun play(
-        turn: Turn, bytes: ByteArray, allowed: () -> Boolean, nearEnd: (() -> Unit)?,
+        turn: Turn, bytes: ByteArray, allowed: () -> Boolean, nearEnd: (() -> Unit)?, lead: SponsoredSpeechLead,
     ): Boolean {
         if (bytes.isEmpty()) return false
-        val done = CompletableDeferred<Boolean>()
         val player = MediaPlayer()
         var tail: Job? = null
         turn.player = player
         try {
             player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            player.setOnCompletionListener { done.complete(true) }
-            player.setOnErrorListener { _, _, _ -> done.complete(false); true }
-            player.setOnPreparedListener {
-                if (turn.player !== it || done.isCompleted || !allowed()) {
-                    done.complete(false)
-                    return@setOnPreparedListener
-                }
-                if (runCatching { it.start() }.isFailure) {
-                    done.complete(false)
-                    return@setOnPreparedListener
-                }
-                if (nearEnd == null) return@setOnPreparedListener
-                val duration = runCatching { it.duration }.getOrNull() ?: return@setOnPreparedListener
-                tail = turn.scope.launch {
-                    // Unknown, paused or stalled playback falls back to serial synthesis.
-                    val ready = MobileSpeechQueue.awaitTail(duration) {
-                        if (turn.player !== player || done.isCompleted) null
-                        else runCatching { if (player.isPlaying) player.currentPosition else null }.getOrNull()
-                    }
-                    if (ready) nearEnd()
-                }
-            }
             player.setDataSource(object : MediaDataSource() {
                 override fun getSize() = bytes.size.toLong()
                 override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
@@ -793,13 +859,36 @@ internal class MobileDockVoice(
                 }
                 override fun close() {}
             })
-            player.prepareAsync()
-            return withTimeoutOrNull(360_000L) { done.await() } == true
+            return turn.playback.play(
+                allowed = { turn.player === player && allowed() },
+                lead = lead,
+                prepare = { part ->
+                    player.setOnCompletionListener { part.complete(true) }
+                    player.setOnErrorListener { _, _, _ -> part.complete(false); true }
+                    player.setOnPreparedListener { part.prepared() }
+                    player.prepareAsync()
+                },
+                start = { player.start() },
+                onStarted = started@{ part ->
+                    if (android.util.Log.isLoggable("SolVoiceFlow", android.util.Log.VERBOSE))
+                        android.util.Log.v("SolVoiceFlow", "speech_playback=player_start")
+                    if (nearEnd == null) return@started
+                    val duration = runCatching { player.duration }.getOrNull() ?: return@started
+                    tail = turn.scope.launch {
+                        // Unknown, paused or stalled playback falls back to serial synthesis.
+                        val ready = MobileSpeechQueue.awaitTail(duration) {
+                            if (turn.player !== player || part.finished) null
+                            else runCatching { if (player.isPlaying) player.currentPosition else null }.getOrNull()
+                        }
+                        if (ready && turn.player === player && !part.finished) nearEnd()
+                    }
+                },
+            )
         } finally {
             tail?.cancel()
             if (turn.player === player) {
                 turn.player = null
-                player.release()
+                runCatching { player.release() }
             }
         }
     }

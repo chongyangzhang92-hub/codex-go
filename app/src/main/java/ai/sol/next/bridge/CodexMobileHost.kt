@@ -12,6 +12,11 @@ import org.json.JSONArray
 
 /** One phone session. Neither the desktop nor a LAN gateway has access to its listener. */
 internal object CodexMobileHost {
+    // Validate the entire marker again at the process boundary, including stderr.
+    private val rpcTimingMarker by lazy {
+        Regex("""SOL_RPC (thread_started|(?:config_read|config_requirements_read|fs_create_(?:unique_)?directory|thread_read|thread_start|turn_start)(?:_(?:error_)?ms=[0-9]{1,6})?)""")
+    }
+
     internal fun ByteArray.toHex() = joinToString("") { "%02x".format(it.toInt() and 255) }
     class Endpoint(
         val port: Int, val nonce: String, model: String, val workspace: File,
@@ -103,6 +108,9 @@ internal object CodexMobileHost {
                 put("TZ", java.util.TimeZone.getDefault().id)
                 put("CODEX_CLI_PATH", File(app.termuxEnv.binDir,"codex").absolutePath)
                 put("SOL_WEB_PARENT", android.os.Process.myPid().toString())
+                if (android.util.Log.isLoggable("SolVoiceFlow", android.util.Log.VERBOSE)) {
+                    put("SOL_WEB_RPC_TIMING", "1")
+                } else remove("SOL_WEB_RPC_TIMING")
                 put("SOL_WEB_ARGS", JSONArray(session.args).toString())
                 put("SOL_WEB_SESSION", nonce)
                 session.actions?.let { put("SOL_WEB_ACTION_GUARD", it.secret) }
@@ -177,7 +185,17 @@ internal object CodexMobileHost {
                                 share?.pushPipe?.get() === pipe -> session.actions?.receive(line)
                             line.startsWith("SOL_SCREEN_") && share?.pushPipe?.get() === pipe ->
                                 share?.pushFeedback(line)
-                            line == "SOL_TURN_ACTIVE" -> taskActive(true)
+                            line.startsWith("SOL_RPC ") -> {
+                                if (line.length <= 64 && rpcTimingMarker.matches(line)) {
+                                    inferenceStage { "cli_" + line.substringAfter(' ') }
+                                }
+                                continue
+                            }
+                            line == "SOL_CLI_READY" -> inferenceStage { "cli_ready" }
+                            line == "SOL_TURN_ACTIVE" -> {
+                                inferenceStage { "cli_active" }
+                                taskActive(true)
+                            }
                             line == "SOL_TURN_IDLE" -> taskActive(false)
                             line=="SOL_WINDOW_READY" -> { window=true; stage="初始化界面" }
                             line=="SOL_API_LOGIN_ERROR" -> {

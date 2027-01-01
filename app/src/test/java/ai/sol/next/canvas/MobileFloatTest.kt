@@ -111,4 +111,51 @@ class MobileFloatTest {
         assertNull(call.copy(screens=screens,open=false).currentMonitor())
         assertNull(call.copy(liveVoice=DockSkydiveState(active=true)).currentMonitor())
     }
+
+    @Test fun hangupDropsOnlyThePreviewBorrowedByThisCall(){
+        val main=DockState(open=true,screens=listOf(screen))
+        val connecting=DockSkydiveState(active=true,session=DockVoiceSession(fromMonitor=false))
+        val listening=connecting.copy(target=screen,listening=true)
+        val ended=DockSkydiveState()
+        val panel=main.withVoice(connecting).withVoice(listening).copy(monitor=screen)
+        assertEquals(screen,panel.currentMonitor())
+        assertTrue(panel.protectPanel(false))
+        for (result in listOf(ended,ended.copy(error="interrupted"))) {
+            val idle=panel.withVoice(result)
+            assertTrue(idle.open)
+            assertFalse(idle.grid)
+            assertNull(idle.monitor)
+            assertNull(idle.currentMonitor())
+            assertTrue(idle.canSubmitEditor)
+            assertTrue(idle.canStartSkydive)
+            assertTrue(idle.protectPanel(true))
+        }
+        val selected=monitor.withVoice(listening.copy(session=DockVoiceSession(fromMonitor=true)))
+        assertEquals(screen,selected.withVoice(ended).currentMonitor())
+        val taken=selected.copy(screens=listOf(screen.copy(revision=screen.revision+1,manual=true)))
+        assertNull(taken.withVoice(ended).currentMonitor())
+        val folded=panel.copy(open=false,grid=false,monitor=null).withVoice(listening.copy(muted=true))
+        assertFalse(folded.open)
+        assertFalse(folded.grid)
+        assertFalse(folded.withVoice(ended).open)
+    }
+
+    @Test fun onlyCallControlsSurviveAllocationAndPreviewUpdatesWithinOneCall(){
+        val pending=DockSkydiveState(active=true,session=DockVoiceSession(fromMonitor=false))
+        val starting=DockState(open=true).withVoice(pending)
+        val active=monitor.withVoice(pending.copy(target=screen,listening=true))
+        val rotated=screen.copy(generation=screen.generation+1)
+        val changed=active.copy(monitor=rotated,liveVoice=active.liveVoice.copy(target=rotated))
+        for ((down,up) in listOf(starting to active, active to changed, active to
+                active.copy(liveVoice=active.liveVoice.copy(muted=true)))) {
+            assertFalse(down.acceptsControlPress(up,callControl=false))
+            assertTrue(down.acceptsControlPress(up,callControl=true))
+        }
+        val replaced=active.copy(liveVoice=active.liveVoice.copy(session=DockVoiceSession(fromMonitor=false)))
+        for(next in listOf(active.copy(open=false),active.withVoice(DockSkydiveState()),replaced)){
+            assertFalse(active.acceptsControlPress(next,callControl=true))
+            assertFalse(active.acceptsControlPress(next,callControl=false))
+        }
+        assertFalse(DockSkydiveState(active=true).sameCall(DockSkydiveState(active=true)))
+    }
 }

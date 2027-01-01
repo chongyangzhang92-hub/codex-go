@@ -742,19 +742,18 @@ internal object MyDotWire {
             // Isolated pool with resilient IPv4-first cached DNS, HTTP/2 ping keepalive, and no built-in trial signers.
             interceptors().clear()
             networkInterceptors().clear()
-        }.connectionPool(ConnectionPool(8, 3, TimeUnit.MINUTES))
-            .pingInterval(25, TimeUnit.SECONDS)
+        }.pingInterval(25, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
             .cookieJar(CookieJar.NO_COOKIES)
             .connectTimeout(12, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS)
-            .callTimeout(180, TimeUnit.SECONDS).build()
+            .callTimeout(180, TimeUnit.SECONDS).build().let { VoiceHttpConnections(it) }
     }
     private val byok by byokLazy
 
     internal fun evictIdleConnections() {
         if (byokLazy.isInitialized()) {
-            runCatching { byok.connectionPool.evictAll() }
+            runCatching { byok.evictIdleConnections() }
         }
     }
 
@@ -791,7 +790,7 @@ internal object MyDotWire {
             .header("Accept-Encoding", "identity")
             .header("Cache-Control", "no-store").build()
         val sent = AtomicBoolean()
-        val http = byok.newBuilder().addNetworkInterceptor { chain ->
+        val http = byok.forUrl(url).newBuilder().addNetworkInterceptor { chain ->
             if (!current() || chain.request().url != url || !sent.compareAndSet(false, true)) throw IOException()
             val outbound = chain.request().newBuilder()
             if (wire == Gateway.PROTO_ANTHROPIC) outbound.header("anthropic-version", "2023-06-01")

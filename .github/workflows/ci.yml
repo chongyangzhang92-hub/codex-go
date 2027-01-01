@@ -36,6 +36,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test managed model catalogue checks offline
+        run: node --test scripts/model-portal/check_managed_catalog.test.mjs scripts/model-portal/check_upstream_inventory.test.mjs
       - name: Verify localized demo pages, captions and video sitemap
         run: node scripts/build-watch.mjs --check
       - name: Verify zero Python files, zero secret leaks, and no plaintext paper files

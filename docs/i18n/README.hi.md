@@ -1,21 +1,21 @@
 > **Enjoying `codex go`?** Built independently — free, BYOK, no root. Tap **[☆ Star on GitHub](https://github.com/chongyangzhang92-hub/codex-go)** to support the author, and **[💬 join the official X User Group](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l)** ([@sqr5u4](https://x.com/sqr5u4))!
 
 <h1 align="center">codex go</h1>
-<p align="center"><sub>Android · ARM64 · 0.3.9 · Build 1130</sub></p>
+<p align="center"><sub>Android · ARM64 · 0.4.0 · Build 1131</sub></p>
 
 <p align="center"><strong>Codex CLI सीधे आपके Android फ़ोन पर चलता है</strong></p>
 
 
 <p align="center">💬 <a href="https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l"><strong>Join Official X User Group · 加入官方 X 用户交流群</strong></a> · <a href="https://x.com/sqr5u4">@sqr5u4</a></p>
 
-> **Android Build 1130**
+> **Android Build 1131**
 >
-> - [नया] फ़्लोटिंग विंडो हर वर्चुअल स्क्रीन का ड्राफ़्ट अलग रखती है। और निर्देश भेजने के लिए Enter दबाएँ।
-> - [सुधार] विंडो खिसकाने, प्रीव्यू देखने और वर्चुअल स्क्रीन चलाने पर तेज़ प्रतिक्रिया मिलती है, जिससे आप जल्दी नियंत्रण ले सकते हैं।
-> - [ठीक किया] फ़्लोटिंग विंडो में कभी-कभी कीबोर्ड न खुलने, स्क्रीन बदलते समय गलत टैप और कुछ काम दो बार होने की समस्याएँ ठीक की गईं।
+> - [नया] फ़्लोटिंग विंडो में सीधे बोलकर बातचीत करें। अपनी मैन्युअल सेटिंग बनाए रखते हुए तस्वीरों और वीडियो के लिए अलग-अलग बिल्ट-इन मॉडल पर वापस जा सकते हैं।
+> - [सुधार] आवाज़ में जवाब जल्दी शुरू होता है और टाइप करना आसान हुआ है। सूची स्क्रॉल करते समय सहायक अब ज़्यादा सटीकता से बताए गए विकल्पों पर टिक लगाता है और बाकी छोड़ देता है।
+> - [ठीक किया] कुछ रिले सेवाओं में जवाब का अंत पहचानने, कुछ बिल्ट-इन मॉडल इस्तेमाल करने और GitHub से जुड़ते समय टाइप करने में आने वाली समस्याएँ ठीक की गईं।
 > - **Platform Scope (Important)**: Full background virtual-screen automation is **Android 10–17 only**. Native **iOS (SwiftUI, iOS 17+)** and **HarmonyOS (2/3/4 & NEXT 5.0+)** editions are now available — **note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`)**.
 > - **Which File to Download & How to Install**:
->   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.3.9-build.1130-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
+>   - **Android 10–17 & HarmonyOS 2/3/4**: Download [`Sol-Next-v0.4.0-build.1131-arm64.apk`](https://dl.solnext.app/fast/) and tap to install directly.
 >   - **iOS 17+**: Download prebuilt [`CodexGo-v0.3.8-build.1085-iOS.ipa`](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) and sideload via AltStore / SideStore / Sideloadly / TrollStore, or build [`ios/`](../../ios/README.md) in Xcode 16+.
 >   - **HarmonyOS NEXT 5.0+**: Open [`harmonyos/`](../../harmonyos/README.md) in Huawei DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or open the ARM64 `.apk` via Huawei EasyAbroad (卓易通).
 
@@ -29,7 +29,7 @@
     </td>
     <td>
       This earlier recording shows DeepSeek V4.1 Flash (1214) opening Douyin on a floating virtual screen. The main chat and keyboard stay visible.<br><br>
-      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1130 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
+      <a href="https://dl.solnext.app/fast/?lang=en"><strong>Download Build 1131 (Android ARM64)</strong></a> · <a href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131">Release Notes</a> · <a href="https://solnext.app/demo.html">All Real-Phone Demos</a>
     </td>
   </tr>
 </table>
@@ -144,19 +144,19 @@
 
 <p><sub>ऐप का नया नाम codex go है और अब इसमें Codex का आइकन दिखता है। पैकेज का नाम और हस्ताक्षर पहले जैसे ही हैं। Chongyang इसे स्वतंत्र रूप से प्रकाशित करते हैं। यह OpenAI से स्वतंत्र परियोजना है। मॉडल के लिए इंटरनेट और API कुंजी की ज़रूरत पड़ सकती है।</sub></p>
 
-<p align="center"><a href="https://dl.solnext.app/fast/">डाउनलोड करें · Android 0.3.9 · ARM64</a>　·　<a href="https://solnext.app/demo.html">पुराने वर्शन के डेमो का संग्रह</a></p>
+<p align="center"><a href="https://dl.solnext.app/fast/">डाउनलोड करें · Android 0.4.0 · ARM64</a>　·　<a href="https://solnext.app/demo.html">पुराने वर्शन के डेमो का संग्रह</a></p>
 
 <p>एक ही चैट में सवाल पूछें, काम सौंपें और काम के दौरान निर्देश बदलें। 17 टूल खोलने के लिए /assist लिखें और खोजने से पहले तस्वीर का हिस्सा चुनकर जाँचने के लिए /circle लिखें। काम बाँटने का सुझाव मिलने पर आप एक स्क्रीन या कई वर्चुअल स्क्रीन चुन सकते हैं।</p>
 
-## डाउनलोड करें · v0.3.9 · ARM64 Build 1130
+## डाउनलोड करें · v0.4.0 · ARM64 Build 1131
 
-[ARM64 · 1130](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.3.9-build.1130/Sol-Next-v0.3.9-build.1130-arm64.apk) · [Universal · ARM64 + x86_64 · पुराना संस्करण 1059 · 779.7 MiB · केवल मैन्युअल अपडेट](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
+[ARM64 · 1131](https://dl.solnext.app/fast/) · [GitHub · ARM64](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk) · [Universal · ARM64 + x86_64 · पुराना संस्करण 1059 · 779.7 MiB · केवल मैन्युअल अपडेट](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) · [SHA-256](../../SHA256SUMS.txt)
 
 <p>मौजूदा वर्शन हटाए बिना उसी पर अपडेट इंस्टॉल करें। कुछ सुविधाओं के लिए अनुमति देनी होती है या एआई मॉडल सेट अप करना होता है।</p>
 
-Android 10+ · ARM64 APK 1130 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
+Android 10+ · ARM64 APK 1131 · [Apache-2.0](../../LICENSE) · [codex go](https://solnext.app/)
 
-[इस वर्शन में बदलाव](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.3.9-build.1130) · [परीक्षण के नतीजे और सीमाएँ](../guides/v036-verification.md) · [समुदाय](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
+[इस वर्शन में बदलाव](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131) · [परीक्षण के नतीजे और सीमाएँ](../guides/v036-verification.md) · [समुदाय](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [English](../../README.md) · [中文](../../README.zh-CN.md)
 
 <details>
 <summary>पुराने वर्शन के डेमो का संग्रह</summary>

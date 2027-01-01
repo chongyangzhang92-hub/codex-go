@@ -2,6 +2,7 @@
 package ai.sol.next.bridge
 
 import ai.sol.next.core.json.SseJsonDeltaFastPath
+import ai.sol.next.auth.ManagedExchangeDiagnostic
 import ai.sol.next.auth.ManagedFailureSignal
 import ai.sol.next.auth.ManagedFailureStage
 import ai.sol.next.auth.SolModelServiceProtocol as Service
@@ -115,8 +116,9 @@ internal object ManagedResponsesStream {
         replay: ToolReasoningCache.Route? = null,
         packing: ChatToolPacking? = null,
         visibleTools: Set<String>? = null,
+        misrouted: Boolean = false,
     ) = transfer(source, Turn(out, model, request, delivery, managed = false, replay = replay,
-        packing = packing, visibleTools = visibleTools))
+        packing = packing, visibleTools = visibleTools, misrouted = misrouted))
 
     /** Provider-native adapters write validated events directly, skipping synthetic Chat SSE. */
     internal fun forwardNative(
@@ -317,6 +319,18 @@ internal object ManagedResponsesStream {
     )
     private val chatTextPlan = SseJsonDeltaFastPath.compile(chatTextPaths)
 
+    // A relay that answered /responses with Chat chunks has already broken
+    // its declared protocol. Keep the narrower wire contract on this path only.
+    private object RelayFields {
+        val errors = setOf("error", "response.error")
+        val root = setOf("object", "choices", "id", "created", "model", "usage", "service_tier", "system_fingerprint")
+        val choice = setOf("index", "delta", "finish_reason", "logprobs")
+        val delta = setOf("role", "content", "reasoning", "reasoning_content", "refusal", "tool_calls")
+        val call = setOf("index", "id", "type", "function")
+        val usage = setOf("prompt_tokens", "completion_tokens", "total_tokens", "prompt_cache_hit_tokens",
+            "prompt_cache_miss_tokens")
+    }
+
     private class Turn(
         private val out: OutputStream,
         private val model: String,
@@ -326,6 +340,7 @@ internal object ManagedResponsesStream {
         private val replay: ToolReasoningCache.Route? = null,
         private val packing: ChatToolPacking? = null,
         private val visibleTools: Set<String>? = null,
+        private val misrouted: Boolean = false,
     ) {
         var committed = false
             private set
@@ -583,6 +598,11 @@ internal object ManagedResponsesStream {
 
         fun fail(io: IOException? = null) {
             if (terminal || wireBroken) return
+            if (managed) {
+                val stage = if (io != null && io !is StreamFormatException) ManagedFailureStage.INTERRUPTED
+                    else safeFailure().managedStage
+                ManagedExchangeDiagnostic.committedFailure(stage)
+            }
             terminal = true
             if (io is java.net.SocketTimeoutException) {
                 failureCode = "upstream_timeout"
@@ -617,13 +637,115 @@ internal object ManagedResponsesStream {
             }
         }
 
-        private fun acceptFrame(data: SseEventData, event: String) {
+        private fun rejectRelay(reason: NativeStreamFailure): Nothing {
+            // A reasoning-only first chunk may have kept the wire uncommitted.
+            // Deliver the fixed failure on this same response, without exposing reasoning.
+            begin()
+            interrupted(reason.code, reason.reason)
+        }
+
+        private fun acceptRelayFrame(payload: String, label: String, atEof: Boolean) {
+            val generic = label.isEmpty() || label == "message"
+            if (label in RelayFields.errors) {
+                // An error event is terminal even if its data looks like a chunk or [DONE].
+                val reason = try {
+                    NativeStreamFailure.provider(ChatCompletionValidation.requireArguments(payload))
+                } catch (_: IllegalArgumentException) {
+                    NativeStreamFailure.SERVICE
+                }
+                rejectRelay(reason)
+            }
+            if (payload == "[DONE]") {
+                check(!atEof || calls.isEmpty())
+                check(generic || label == "done")
+                return complete()
+            }
+            check(label != "done")
+            if (payload.isEmpty()) {
+                check(generic || label in heartbeats)
+                return
+            }
+            if (label in heartbeats && payload in heartbeats) return
+            // The text fast path does not inspect every key. Validate this
+            // entire frame before forwarding even one delta or staging a call.
+            val chunk = ChatCompletionValidation.requireArguments(payload)
+            if (generic) {
+                val error = (chunk["error"] ?: JsonNull) != JsonNull || chunk.string("type") in RelayFields.errors
+                if (error || "choices" !in chunk && "usage" !in chunk) {
+                    val reason = NativeStreamFailure.provider(chunk)
+                    if (error || reason != NativeStreamFailure.SERVICE) rejectRelay(reason)
+                }
+            }
+            // A clean EOF can delimit a diagnostic, never the release of a pending tool batch.
+            check(!atEof || calls.isEmpty())
+            if (label in heartbeats || generic && chunk.string("type") in heartbeats) {
+                check(chunk.keys.all { it == "type" || it == "timestamp" || it == "time" })
+                check("type" !in chunk || chunk.string("type") in heartbeats)
+                check(chunk.values.all { it is JsonPrimitive })
+                return
+            }
+            check(chunk.keys.all { it in RelayFields.root })
+            check("object" !in chunk || chunk.string("object") == "chat.completion.chunk")
+            if ("id" in chunk) {
+                val id = checkNotNull(chunk.string("id"))
+                check(id.isNotBlank() && (upstreamId == null || id == upstreamId))
+            }
+            if ("model" in chunk) {
+                val name = checkNotNull(chunk.string("model"))
+                check(name.isNotBlank() && (upstreamModel == null || name == upstreamModel))
+            }
+            if ("created" in chunk) {
+                val stamp = chunk["created"] as JsonPrimitive
+                check(!stamp.isString && (stamp.content.toLongOrNull() ?: -1) >= 0)
+            }
+            chunk.string("system_fingerprint")
+            chunk.string("service_tier")
+            val counts = chunk.optionalObject("usage")
+            counts?.forEach { (key, _) ->
+                if (key == "prompt_tokens_details" || key == "completion_tokens_details") {
+                    counts.optionalObject(key)?.let { details ->
+                        details.keys.forEach { field ->
+                            check(field.endsWith("_tokens"))
+                            details.count(field)
+                        }
+                    }
+                } else {
+                    check(key in RelayFields.usage)
+                    counts.count(key)
+                }
+            }
+            val choices = chunk["choices"]?.takeUnless { it == JsonNull }?.let { it as JsonArray }
+            if (choices.isNullOrEmpty()) {
+                // A separate final usage record may omit choices altogether.
+                check(finish != null && !counts.isNullOrEmpty())
+            } else {
+                val choice = choices.single() as JsonObject
+                check(choice.keys.all { it in RelayFields.choice })
+                check((choice["logprobs"] ?: JsonNull) == JsonNull)
+                val delta = choice.optionalObject("delta")
+                check(delta != null || choice.string("finish_reason") != null || finish != null)
+                if (delta != null) {
+                    check(delta.keys.all { it in RelayFields.delta })
+                    check((delta["refusal"] ?: JsonNull) == JsonNull)
+                    delta.string("reasoning")
+                    delta.string("reasoning_content")
+                }
+            }
+            // Shared validation still owns stop reasons, usage arithmetic,
+            // parallel calls, arguments and the advertised tool catalog.
+            accept(chunk)
+        }
+
+        private fun acceptFrame(data: SseEventData, event: String, atEof: Boolean = false) {
             if (data.isEmpty()) {
+                if (misrouted && event in RelayFields.errors) rejectRelay(NativeStreamFailure.SERVICE)
                 check(event != "done")
+                if (misrouted) check(event.isEmpty() || event in heartbeats)
                 return
             }
             val from = data.offset
             val raw = data.take()
+            if (misrouted) return acceptRelayFrame(raw.substring(from).trim(' ', '\t'), event, atEof)
             if (event in heartbeats) {
                 // A ping must not swallow a provider error, a call, or accounting.
                 val payload = raw.substring(from).trim()
@@ -648,7 +770,7 @@ internal object ManagedResponsesStream {
             var first = true
             var afterCr = false
             var eventSize = 0L
-            var event = ""
+            var event: String? = null
             val data = SseEventData()
             while (remaining > 0) {
                 if (afterCr && source.request(1) && source.buffer[0] == 10.toByte()) {
@@ -661,13 +783,13 @@ internal object ManagedResponsesStream {
                     // batches still need a blank-line-terminated [DONE], and a
                     // managed reply must always carry both [DONE] and final usage.
                     missingEnd()
-                    check(calls.isEmpty())
+                    check(misrouted || calls.isEmpty())
                     if (source.buffer.size > 0) {
                         val line = source.buffer.readByteArray().decodeToString(throwOnInvalidSequence = true)
                         check(line.startsWith("data:"))
                         data.append(line)
                     }
-                    if (!data.isEmpty() || event.isNotEmpty()) acceptFrame(data, event)
+                    if (!data.isEmpty() || !event.isNullOrEmpty()) acceptFrame(data, event.orEmpty(), atEof = true)
                     if (!terminal) {
                         check(!managed && calls.isEmpty() && finish != null && text.isNotEmpty())
                         complete()
@@ -682,10 +804,10 @@ internal object ManagedResponsesStream {
                 first = false
                 when {
                     line.isEmpty() -> {
-                        acceptFrame(data, event)
+                        acceptFrame(data, event.orEmpty())
                         if (terminal) return
                         eventSize = 0L
-                        event = ""
+                        event = null
                         drainBufferedText(source)
                         progressIfIdle()
                     }
@@ -693,9 +815,11 @@ internal object ManagedResponsesStream {
                     line == "data" -> data.append("data:")
                     line.startsWith("event:") -> {
                         val name = line.substring(6).trim()
-                        check(event.isEmpty() || event == name)
+                        // Keep an explicit empty reset distinct from a missing field on the strict path.
+                        check(event == null || event == name || !misrouted && event.isEmpty())
                         check(name.isEmpty() || name == "message" || name == "chat.completion.chunk" ||
-                            name in heartbeats || name == "done" || (!managed && name == "delta"))
+                            name in heartbeats || name == "done" || (!managed && name == "delta") ||
+                            misrouted && name in RelayFields.errors)
                         event = name
                     }
                     line.startsWith(':') || line.startsWith("id:") || line.startsWith("retry:") -> Unit
@@ -849,6 +973,12 @@ internal object ManagedResponsesStream {
         }
 
         private fun appendCall(part: JsonObject) {
+            if (misrouted) {
+                check(part.keys.all { it in RelayFields.call })
+                part.optionalObject("function")?.let { fn ->
+                    check(fn.keys.all { it == "name" || it == "arguments" })
+                }
+            }
             ChatCompletionValidation.requireToolFragment(part)
             flushPendingText(true)
             val callId = part.string("id")?.takeIf { managed || it.isNotEmpty() }

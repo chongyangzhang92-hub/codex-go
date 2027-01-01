@@ -38,6 +38,29 @@ class SolFreeCloudVoiceTest {
         server.shutdown()
     }
 
+    @Test fun cancelledClipsDoNotMakeTheNextUtteranceWaitForServiceRecovery() {
+        val client = SolFreeCloudVoiceClient(baseUrl = server.url("/v1/voice").toString(), asrHttp = http, ttsHttp = http)
+        repeat(6) {
+            var cancelled = false
+            val out = client.transcribeWav(ByteArray(320), onCall = { cancelled = true }, isCancelled = { cancelled })
+            assertTrue(out is SolAsrResult.Failure)
+            assertFalse(client.isAsrCoolingDown())
+        }
+        assertEquals(0, server.requestCount)
+        server.enqueue(MockResponse().setBody("""{"text":"下一句"}"""))
+        assertEquals("下一句", (client.transcribeWav(ByteArray(320)) as SolAsrResult.Text).text)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun nonTextJsonIsNeverAnInstruction() {
+        val client = SolFreeCloudVoiceClient(baseUrl = server.url("/v1/voice").toString(), asrHttp = http, ttsHttp = http)
+        for (literal in listOf("null", "false", "404", "{}", "[]")) {
+            server.enqueue(MockResponse().setBody("""{"text":$literal}"""))
+            assertTrue(client.transcribeWav(ByteArray(320)) is SolAsrResult.Failure)
+        }
+        assertEquals(5, server.requestCount)
+    }
+
     @Test
     fun freeCloudAsrUploadsMultipartWithClientHeaderAndNoApiKeyRequired() {
         server.enqueue(MockResponse().setBody("""{"text":"<|zh|><|NEUTRAL|>打开微信发消息","language":"zh"}"""))

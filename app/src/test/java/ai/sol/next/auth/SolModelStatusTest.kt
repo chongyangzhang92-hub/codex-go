@@ -200,4 +200,20 @@ class SolModelStatusTest {
         assertEquals(listOf("read","other","activate"), events)
         assertEquals("next", SolModelStatus.serialized(owner) { "next" })
     }
+
+    @Test fun returningToSettingsRefreshesOnlyStaleSuccessfulReadsOutsideEditing() {
+        val age = ModelCatalogAge()
+        fun due(time: Long, usable: Boolean = true, editing: Boolean = false) =
+            age.dueOnReturn(time, usable, editing)
+        assertFalse(due(1_000_000))
+        age.recorded(1_000)
+        assertFalse(due(99))
+        assertFalse(due(60_999))
+        assertFalse(due(61_000, editing = true))
+        assertTrue(due(61_000))
+        assertFalse(due(120_000))
+        age.recorded(130_000)
+        assertFalse(due(220_000, usable = false))
+        assertTrue(due(220_000))
+    }
 }

@@ -7,9 +7,10 @@
 
 package ai.sol.next.bg
 
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
+import ai.sol.next.os.SolInkCaption
+import ai.sol.next.skydive.SkydiveInkGeometry
+import ai.sol.next.skydive.SkydivePointerPainter
+import ai.sol.next.ui.theme.SolTheme
 import android.os.SystemClock
 import android.view.View
 import androidx.compose.foundation.Canvas
@@ -32,9 +33,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +62,7 @@ import kotlin.math.sin
  * 4. Zero frame ticks when idle (`hasActiveAnimations == false`).
  */
 object SkydiveVirtualHud {
-    enum class Kind { TAP, DOUBLE_TAP, LONG_PRESS, SWIPE, PINCH, TYPE, HIGHLIGHT, CIRCLE, POINTER, POLYLINE }
+    enum class Kind { TAP, DOUBLE_TAP, LONG_PRESS, SWIPE, PINCH, TYPE, HIGHLIGHT, CIRCLE, POINTER, POLYLINE, CAPTION }
 
     data class Event(
         val kind: Kind,
@@ -76,6 +77,7 @@ object SkydiveVirtualHud {
         val points: FloatArray? = null,
         val strokeWidthNorm: Float = 2.6f,
         val scale: Float = 1f,
+        val travelMs: Long = 0L,
         @Volatile var expiresAtMs: Long = startMs + durationMs,
     ) {
         fun expired(nowMs: Long): Boolean = nowMs >= expiresAtMs
@@ -89,7 +91,7 @@ object SkydiveVirtualHud {
         @Volatile var fromY: Float = 500f
         @Volatile var moveStartMs: Long = 0L
         @Volatile var moveDurationMs: Long = 180L
-        @Volatile var lastPressMs: Long = 0L
+        @Volatile var lastPressMs: Long = -1_000L
         @Volatile var cursorActiveUntil: Long = 0L
         @Volatile var statusPill: String = ""
         @Volatile var statusPillStartMs: Long = 0L
@@ -104,7 +106,6 @@ object SkydiveVirtualHud {
     private const val COBALT = 0xFF5A8CFFL
     private const val EMERALD = 0xFF2DD4BFL
     private const val AMBER = 0xFFF59E0BL
-    private const val INK_DARK = 0xFF161522L
     private const val SUPERSEDED_INK_MS = 1_400L
     private const val IDLE_PERIOD_MS = 4_800L
     private const val IDLE_FADE_OUT_MS = 150f
@@ -128,6 +129,9 @@ object SkydiveVirtualHud {
 
     private fun clamp(v: Float): Float = v.coerceIn(0f, 1000f)
 
+    private fun labelText(text: String, maxLength: Int = 120): String =
+        text.trim().take(maxLength).dropLastWhile { it.isHighSurrogate() }
+
     private fun state(displayId: Int): DisplayState =
         states.computeIfAbsent(displayId) {
             DisplayState(displayVersions.computeIfAbsent(it) { MutableStateFlow(0L) })
@@ -142,7 +146,7 @@ object SkydiveVirtualHud {
 
     internal fun emitStatusAt(displayId: Int, text: String, durationMs: Long, now: Long) {
         if (displayId <= 0) return
-        val clean = text.trim().take(48)
+        val clean = labelText(text, 48)
         if (clean.isEmpty()) return
         val st = state(displayId)
         st.statusPill = clean
@@ -153,7 +157,7 @@ object SkydiveVirtualHud {
 
     /** Moves only the gliding Joyride cursor without creating a highlight box (for hover / drag tracking). */
     fun emitPointer(displayId: Int, nx: Float, ny: Float, label: String = "", holdMs: Long = 2_400L) {
-        if (displayId <= 0) return
+        if (displayId <= 0 || !nx.isFinite() || !ny.isFinite()) return
         val now = SystemClock.uptimeMillis()
         val st = state(displayId)
         moveCursor(st, nx, ny, now, holdMs.coerceIn(800L, 12_000L), travelMs = 130L)
@@ -162,7 +166,7 @@ object SkydiveVirtualHud {
     }
 
     fun emitTap(displayId: Int, nx: Float, ny: Float, longPress: Boolean = false, label: String = "") {
-        if (displayId <= 0) return
+        if (displayId <= 0 || !nx.isFinite() || !ny.isFinite()) return
         val now = SystemClock.uptimeMillis()
         val st = state(displayId)
         moveCursor(st, nx, ny, now, 3_200L, travelMs = 150L, isPress = true)
@@ -184,7 +188,7 @@ object SkydiveVirtualHud {
     }
 
     fun emitDoubleTap(displayId: Int, nx: Float, ny: Float, label: String = "双击") {
-        if (displayId <= 0) return
+        if (displayId <= 0 || !nx.isFinite() || !ny.isFinite()) return
         val now = SystemClock.uptimeMillis()
         val st = state(displayId)
         moveCursor(st, nx, ny, now, 3_200L, travelMs = 140L, isPress = true)
@@ -214,7 +218,7 @@ object SkydiveVirtualHud {
         gestureMs: Long = 260L,
         label: String = "",
     ) {
-        if (displayId <= 0) return
+        if (displayId <= 0 || !nx1.isFinite() || !ny1.isFinite() || !nx2.isFinite() || !ny2.isFinite()) return
         val now = SystemClock.uptimeMillis()
         val st = state(displayId)
         val travel = gestureMs.coerceIn(140L, 900L)
@@ -224,6 +228,7 @@ object SkydiveVirtualHud {
         st.cursorY = clamp(ny2)
         st.moveStartMs = now
         st.moveDurationMs = travel
+        st.lastPressMs = -1_000L
         st.cursorActiveUntil = now + max(2_400L, gestureMs + 1_500L)
         pauseIdle(st, now, travel)
         if (label.isNotBlank()) setStatusPill(st, label, now, 2_200L)
@@ -237,6 +242,7 @@ object SkydiveVirtualHud {
                 label = label.take(28),
                 startMs = now,
                 durationMs = max(1_200L, gestureMs + 800L),
+                travelMs = travel,
                 color = COBALT,
             ),
         )
@@ -251,7 +257,7 @@ object SkydiveVirtualHud {
         gestureMs: Long = 320L,
         label: String = "",
     ) {
-        if (displayId <= 0) return
+        if (displayId <= 0 || !cx.isFinite() || !cy.isFinite() || !scale.isFinite()) return
         val now = SystemClock.uptimeMillis()
         val st = state(displayId)
         moveCursor(st, cx, cy, now, max(2_400L, gestureMs + 1_400L), travelMs = 150L)
@@ -275,13 +281,24 @@ object SkydiveVirtualHud {
     }
 
     fun emitType(displayId: Int, nx: Float = -1f, ny: Float = -1f, preview: String = "") {
+        emitTypeAt(displayId, nx, ny, preview, SystemClock.uptimeMillis())
+    }
+
+    // Input can be a password or a private message. Keep neither a preview nor its length.
+    internal fun emitTypeAt(
+        displayId: Int, nx: Float, ny: Float,
+        @Suppress("UNUSED_PARAMETER") preview: String, now: Long,
+    ) {
         if (displayId <= 0) return
-        val now = SystemClock.uptimeMillis()
         val st = state(displayId)
-        if (nx >= 0f && ny >= 0f) moveCursor(st, nx, ny, now, 2_800L, travelMs = 150L)
-        val lbl = if (preview.isBlank()) "输入文字"
-        else "输入: ${if (preview.length > 14) preview.take(14) + "…" else preview}"
+        val lbl = "输入文字"
         setStatusPill(st, lbl, now, 2_400L)
+        if (nx !in 0f..1000f || ny !in 0f..1000f) {
+            // Focus-only input has no known location. Never pulse at the previous tap.
+            pruneAndBump(st, now)
+            return
+        }
+        moveCursor(st, nx, ny, now, 2_800L, travelMs = 150L)
         st.events.add(
             Event(
                 kind = Kind.TYPE,
@@ -298,6 +315,24 @@ object SkydiveVirtualHud {
         pruneAndBump(st, now)
     }
 
+    /** Official single-coordinate captions and Universal captions must not move or press a cursor. */
+    internal fun emitCaptionAt(
+        displayId: Int, nx: Float, ny: Float, label: String,
+        durationMs: Long, colorArgb: Long, now: Long,
+    ) {
+        if (displayId <= 0 || !nx.isFinite() || !ny.isFinite() || label.isBlank()) return
+        val st = state(displayId)
+        supersedeOldInk(st, now)
+        st.events.add(
+            Event(
+                kind = Kind.CAPTION, nx1 = clamp(nx), ny1 = clamp(ny), nx2 = clamp(nx), ny2 = clamp(ny),
+                label = labelText(label), startMs = now, durationMs = durationMs.coerceIn(1_000L, 15_000L),
+                color = colorArgb,
+            ),
+        )
+        pruneAndBump(st, now)
+    }
+
     fun emitHighlight(
         displayId: Int,
         nx1: Float,
@@ -309,17 +344,19 @@ object SkydiveVirtualHud {
         durationMs: Long = 3_500L,
         colorArgb: Long = EMERALD,
     ) {
-        if (displayId <= 0) return
+        if (displayId <= 0 || !nx1.isFinite() || !ny1.isFinite() || !nx2.isFinite() || !ny2.isFinite()) return
         val now = SystemClock.uptimeMillis()
-        val st = state(displayId)
         val k = when (style.lowercase()) {
             "circle" -> Kind.CIRCLE
             "pointer" -> Kind.POINTER
+            "caption" -> Kind.CAPTION
             else -> Kind.HIGHLIGHT
         }
         val cx = (clamp(nx1) + clamp(nx2)) * 0.5f
         val cy = (clamp(ny1) + clamp(ny2)) * 0.5f
         val dur = durationMs.coerceIn(1_000L, 15_000L)
+        if (k == Kind.CAPTION) return emitCaptionAt(displayId, cx, cy, label, dur, colorArgb, now)
+        val st = state(displayId)
         moveCursor(st, cx, cy, now, max(2_200L, dur), travelMs = 160L)
         if (k == Kind.POINTER) {
             if (label.isNotBlank()) setStatusPill(st, label, now, 2_400L)
@@ -327,7 +364,6 @@ object SkydiveVirtualHud {
             return
         }
         supersedeOldInk(st, now)
-        if (label.isNotBlank()) setStatusPill(st, label, now, min(dur, 3_600L))
         st.events.add(
             Event(
                 kind = k,
@@ -335,7 +371,7 @@ object SkydiveVirtualHud {
                 ny1 = clamp(ny1),
                 nx2 = clamp(nx2),
                 ny2 = clamp(ny2),
-                label = label.take(40),
+                label = labelText(label),
                 startMs = now,
                 durationMs = dur,
                 color = colorArgb,
@@ -353,8 +389,13 @@ object SkydiveVirtualHud {
         strokeWidthNorm: Float = 2.8f,
         durationMs: Long = 4_500L,
     ) {
-        if (displayId <= 0 || normalizedPoints.size < 2 || normalizedPoints.size % 2 != 0) return
+        if (displayId <= 0 || normalizedPoints.size !in 2..8192 || normalizedPoints.size % 2 != 0 ||
+            normalizedPoints.any { !it.isFinite() } || !strokeWidthNorm.isFinite()
+        ) return
         val now = SystemClock.uptimeMillis()
+        if (normalizedPoints.size == 2 && label.isNotBlank()) {
+            return emitCaptionAt(displayId, normalizedPoints[0], normalizedPoints[1], label, durationMs, colorArgb, now)
+        }
         val st = state(displayId)
         supersedeOldInk(st, now)
         val clamped = FloatArray(normalizedPoints.size) { i -> clamp(normalizedPoints[i]) }
@@ -362,7 +403,6 @@ object SkydiveVirtualHud {
         val lastY = clamped[clamped.size - 1]
         val dur = durationMs.coerceIn(1_000L, 15_000L)
         moveCursor(st, lastX, lastY, now, max(2_200L, dur), travelMs = 170L)
-        if (label.isNotBlank()) setStatusPill(st, label, now, min(dur, 3_600L))
         st.events.add(
             Event(
                 kind = Kind.POLYLINE,
@@ -370,7 +410,7 @@ object SkydiveVirtualHud {
                 ny1 = clamped[1],
                 nx2 = lastX,
                 ny2 = lastY,
-                label = label.take(40),
+                label = labelText(label),
                 startMs = now,
                 durationMs = dur,
                 color = colorArgb,
@@ -396,7 +436,7 @@ object SkydiveVirtualHud {
     }
 
     private fun setStatusPill(st: DisplayState, text: String, now: Long, durMs: Long) {
-        val clean = text.trim().take(48)
+        val clean = labelText(text, 48)
         if (clean.isEmpty()) return
         st.statusPill = clean
         st.statusPillStartMs = now
@@ -407,7 +447,7 @@ object SkydiveVirtualHud {
     private fun supersedeOldInk(st: DisplayState, now: Long) {
         val cap = now + SUPERSEDED_INK_MS
         for (e in st.events) {
-            if (e.kind == Kind.POLYLINE || e.kind == Kind.CIRCLE || e.kind == Kind.HIGHLIGHT) {
+            if (e.kind == Kind.POLYLINE || e.kind == Kind.CIRCLE || e.kind == Kind.HIGHLIGHT || e.kind == Kind.CAPTION) {
                 if (e.expiresAtMs > cap) e.expiresAtMs = cap
             }
         }
@@ -436,7 +476,13 @@ object SkydiveVirtualHud {
         return (strength * (-3.5 * sin(phase) - 0.75 * sin(2.0 * phase))).toFloat()
     }
 
-    private fun moveCursor(
+    internal fun movement(now: Long, start: Long, durationMs: Long): Float {
+        if (durationMs <= 0L) return 1f
+        val remaining = 1f - ((now - start) / durationMs.toFloat()).coerceIn(0f, 1f)
+        return 1f - remaining * remaining * remaining
+    }
+
+    internal fun moveCursor(
         st: DisplayState,
         nx: Float,
         ny: Float,
@@ -445,16 +491,15 @@ object SkydiveVirtualHud {
         travelMs: Long = 180L,
         isPress: Boolean = false,
     ) {
-        val prevDur = st.moveDurationMs.coerceAtLeast(1L).toFloat()
-        val t = ((now - st.moveStartMs) / prevDur).coerceIn(0f, 1f)
-        val ease = 1f - (1f - t) * (1f - t)
-        st.fromX += (st.cursorX - st.fromX) * ease
-        st.fromY += (st.cursorY - st.fromY) * ease
+        val snap = isPress || now >= st.cursorActiveUntil
+        val ease = movement(now, st.moveStartMs, st.moveDurationMs)
+        st.fromX = if (snap) clamp(nx) else st.fromX + (st.cursorX - st.fromX) * ease
+        st.fromY = if (snap) clamp(ny) else st.fromY + (st.cursorY - st.fromY) * ease
         st.cursorX = clamp(nx)
         st.cursorY = clamp(ny)
         st.moveStartMs = now
-        st.moveDurationMs = travelMs.coerceIn(60L, 600L)
-        if (isPress) st.lastPressMs = now
+        st.moveDurationMs = if (snap) 0L else travelMs.coerceIn(60L, 600L)
+        st.lastPressMs = if (isPress) now else -1_000L
         pauseIdle(st, now, if (isPress) max(st.moveDurationMs, PRESS_BOUNCE_MS) else st.moveDurationMs)
         st.cursorActiveUntil = max(st.cursorActiveUntil, now + holdMs)
     }
@@ -499,6 +544,26 @@ object SkydiveVirtualHud {
     }
 }
 
+/** The set of labels is bounded by the events in this display generation. */
+private class HudCaptions(private val animate: Boolean) {
+    private val captions = HashMap<String, SolInkCaption>()
+    private var width = 0
+    private var height = 0
+    private var unit = 0f
+
+    fun get(text: String, w: Int, h: Int, scale: Float): SolInkCaption {
+        if (width != w || height != h || unit != scale) {
+            captions.clear()
+            width = w
+            height = h
+            unit = scale
+        }
+        return captions.getOrPut(text) {
+            SolInkCaption(text, scale, 14f * scale, w, h, maxLines = 4, animate = animate)
+        }
+    }
+}
+
 /**
  * Lightweight zero-idle-overhead Joyride / Skydive visual HUD overlay for Compose virtual-screen previews.
  * Maps normalized `0..1000` events into the exact fitted input rectangle (including letterboxed landscape apps).
@@ -512,56 +577,37 @@ fun SkydiveHudOverlay(
     inputWidth: Int = contentWidth,
     inputHeight: Int = contentHeight,
 ) {
-    if (displayId <= 0) return
+    if (displayId <= 0 || minOf(contentWidth, contentHeight, inputWidth, inputHeight) <= 0) return
     val view = LocalView.current
     val displayVersion = remember(displayId) { SkydiveVirtualHud.versionFor(displayId) }
     val ver by displayVersion.collectAsState()
     var frameNowMs by remember(displayId) { mutableLongStateOf(0L) }
 
-    LaunchedEffect(displayId, ver, view) {
+    val reduced = SolTheme.reduceMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
+    LaunchedEffect(displayId, ver, view, reduced) {
         fun viewVisible(): Boolean = view.isAttachedToWindow && view.isShown &&
             view.windowVisibility == View.VISIBLE && view.alpha > 0f
-        if (!SkydiveVirtualHud.hasActiveAnimations(displayId) || !viewVisible()) {
-            frameNowMs = 0L
-            return@LaunchedEffect
-        }
-        while (SkydiveVirtualHud.hasActiveAnimations(displayId) && viewVisible()) {
-            withFrameNanos {
-                frameNowMs = SystemClock.uptimeMillis()
+        while (SkydiveVirtualHud.hasActiveAnimations(displayId)) {
+            // A temporarily hidden/reattaching preview may return before the mark expires.
+            // Only visible animated drawings need a frame clock. Never replay an expired mark.
+            if (!viewVisible() || reduced) {
+                frameNowMs = if (viewVisible()) SystemClock.uptimeMillis() else 0L
+                delay(100L)
+            } else {
+                withFrameNanos { frameNowMs = SystemClock.uptimeMillis() }
             }
         }
         frameNowMs = 0L
     }
 
-    val now = frameNowMs
-    if (now <= 0L) return
-    val st = SkydiveVirtualHud.stateOrNull(displayId) ?: return
-
-    // Remembered native Paints and Skia Paths so zero heap allocations occur per animation frame.
-    val bubbleFillPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0xF2111116.toInt()
-        }
-    }
-    val bubbleOutlinePaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = 0x38FFFFFF
-        }
-    }
-    val bubbleTextPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-    }
-    val bubbleRect = remember { RectF() }
+    val pointer = remember { SkydivePointerPainter() }
     val scratchPath = remember { Path() }
-    val cursorShadowPath = remember { Path() }
-    val cursorPath = remember { Path() }
-
+    val captions = remember(displayId, ver, reduced) { HudCaptions(!reduced) }
     Canvas(modifier = modifier) {
+        // Reading time here invalidates only the drawing, never its parent PiP or wall.
+        val now = frameNowMs
+        if (now <= 0L) return@Canvas
+        val st = SkydiveVirtualHud.stateOrNull(displayId) ?: return@Canvas
         val cw = size.width
         val ch = size.height
         if (cw <= 1f || ch <= 1f) return@Canvas
@@ -579,7 +625,11 @@ fun SkydiveHudOverlay(
         val dstH = rect[3]
         val dstRight = dstLeft + dstW
         val dstBottom = dstTop + dstH
-        val u = (dstW / 180f).coerceIn(0.6f, 2.2f)
+        val short = min(dstW, dstH)
+        if (short < 2f) return@Canvas
+        val u = (short / 180f).coerceIn(0.65f, max(0.65f, density))
+        val cursorUnit = min(short / 42f, u * SkydiveInkGeometry.CURSOR_UNIT)
+        val labelUnit = (short / 190f).coerceIn(0.8f, max(0.8f, density))
 
         fun easeOut(x: Float): Float {
             val inv = 1f - x.coerceIn(0f, 1f)
@@ -591,52 +641,38 @@ fun SkydiveHudOverlay(
             return t * t * ((tension + 1f) * t + tension) + 1f
         }
 
-        fun drawBubblePill(
-            text: String,
-            anchorX: Float,
-            anchorY: Float,
-            alpha: Float,
-            centeredX: Boolean = true,
-            sizeScale: Float = 1f,
+        fun drawCaption(
+            text: String, x: Float, top: Float, bottom: Float, alpha: Float,
+            age: Long, atTextOrigin: Boolean = false, status: Boolean = false,
         ) {
-            if (text.isBlank() || alpha <= 0.02f || dstW < 110f) return
-            val fontPx = (8.8f * u * sizeScale).coerceIn(10f, 28f)
-            bubbleTextPaint.textSize = fontPx
-            bubbleTextPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
-            bubbleFillPaint.alpha = (alpha * 238f).toInt().coerceIn(0, 238)
-            bubbleOutlinePaint.alpha = (alpha * 68f).toInt().coerceIn(0, 68)
-            bubbleOutlinePaint.strokeWidth = max(1f, 0.7f * u)
-
-            val padH = 6.5f * u * sizeScale
-            val padV = 3.5f * u * sizeScale
-            val maxTextW = (dstW - 2f * (padH + 6f * u)).coerceAtLeast(36f)
-            var displayTxt = text
-            var textW = bubbleTextPaint.measureText(displayTxt)
-            if (textW > maxTextW && displayTxt.length > 4) {
-                val keep = ((displayTxt.length * (maxTextW / textW)).toInt() - 1).coerceAtLeast(3)
-                displayTxt = displayTxt.take(keep) + "…"
-                textW = bubbleTextPaint.measureText(displayTxt)
+            if (text.isBlank() || alpha <= 0.02f) return
+            val margin = 8f * labelUnit
+            val width = (dstW - 2f * margin).toInt()
+            val height = (dstH - 2f * margin).toInt()
+            if (width < 48f * labelUnit || height < 28f * labelUnit) return
+            val caption = captions.get(text, width, height, labelUnit)
+            if (caption.width > width || caption.height > height) return
+            val origin = if (atTextOrigin) x - caption.side else x - caption.width * 0.5f
+            val left = origin.coerceIn(dstLeft + margin, max(dstLeft + margin, dstRight - margin - caption.width))
+            val minTop = dstTop + margin
+            val maxBottom = dstBottom - margin
+            val y = when {
+                status -> minTop
+                atTextOrigin -> (top - caption.topInset).coerceIn(minTop, max(minTop, maxBottom - caption.height))
+                else -> SkydiveInkGeometry.captionTop(
+                    top, bottom, caption.height.toFloat(), minTop, maxBottom, gap = 6f * labelUnit,
+                )
             }
-            val fm = bubbleTextPaint.fontMetrics
-            val textH = fm.descent - fm.ascent
-            val pillW = textW + padH * 2f
-            val pillH = textH + padV * 2f
-            val margin = 5f * u
-            val rawLeft = if (centeredX) anchorX - pillW * 0.5f else anchorX
-            val left = rawLeft.coerceIn(dstLeft + margin, (dstRight - margin - pillW).coerceAtLeast(dstLeft + margin))
-            val top = anchorY.coerceIn(dstTop + margin, (dstBottom - margin - pillH).coerceAtLeast(dstTop + margin))
-            val radius = pillH * 0.5f
-
             drawIntoCanvas { canvas ->
-                val nc = canvas.nativeCanvas
-                bubbleRect.set(left, top, left + pillW, top + pillH)
-                nc.drawRoundRect(bubbleRect, radius, radius, bubbleFillPaint)
-                nc.drawRoundRect(bubbleRect, radius, radius, bubbleOutlinePaint)
-                val baseline = top + padV - fm.ascent
-                nc.drawText(displayTxt, left + padH, baseline, bubbleTextPaint)
+                caption.draw(canvas.nativeCanvas, left, y, if (status) caption.animationMs else age, alpha)
             }
         }
 
+        // Do not paint a mark over a different screen in the wall or into a letterbox.
+        drawIntoCanvas {
+            it.save()
+            it.clipRect(dstLeft, dstTop, dstRight, dstBottom)
+        }
         for (e in st.events) {
             val age = now - e.startMs
             val effectiveDur = (e.expiresAtMs - e.startMs).coerceAtLeast(1L)
@@ -655,52 +691,28 @@ fun SkydiveHudOverlay(
                 SkydiveVirtualHud.Kind.DOUBLE_TAP,
                 SkydiveVirtualHud.Kind.LONG_PRESS,
                 SkydiveVirtualHud.Kind.TYPE -> {
-                    val maxR = (if (e.kind == SkydiveVirtualHud.Kind.LONG_PRESS) 22f else 17f) * u
-                    // Joyride signature dark-ink-rimmed white pulse ring (first 340ms)
-                    if (age <= 340L) {
-                        val rp = (age / 340f).coerceIn(0f, 1f)
-                        val pulseR = maxR * (0.28f + 0.88f * easeOut(rp))
-                        val pulseA = (1f - rp).coerceIn(0f, 1f)
+                    if (reduced) continue
+                    val longPress = e.kind == SkydiveVirtualHud.Kind.LONG_PRESS
+                    val duration = if (longPress) 480f else 210f
+                    fun pulse(elapsed: Long) {
+                        if (elapsed < 0L || elapsed >= duration) return
+                        val progress = elapsed / duration
+                        val radius = (if (longPress) 13f else 10f) * u * (0.25f + 0.75f * easeOut(progress))
+                        val opacity = (1f - progress) * 0.7f
                         drawCircle(
-                            color = Color(0xFF161522).copy(alpha = pulseA * 0.90f),
-                            radius = pulseR,
-                            center = Offset(x1, y1),
-                            style = Stroke(width = 3.2f * u),
+                            color = Color(0xff0b0d12).copy(alpha = opacity * 0.46f),
+                            radius = radius, center = Offset(x1, y1), style = Stroke(width = 2f * u),
                         )
                         drawCircle(
-                            color = Color.White.copy(alpha = pulseA * 0.96f),
-                            radius = pulseR,
-                            center = Offset(x1, y1),
-                            style = Stroke(width = 1.9f * u),
+                            color = Color.White.copy(alpha = opacity),
+                            radius = radius, center = Offset(x1, y1), style = Stroke(width = u),
                         )
                     }
-                    // Accent feedback ring
-                    val r1 = maxR * (0.24f + 0.76f * easeOut(min(1f, p * 1.45f)))
-                    drawCircle(
-                        color = baseColor.copy(alpha = fade * 0.22f),
-                        radius = r1 * 0.56f,
-                        center = Offset(x1, y1),
-                    )
-                    drawCircle(
-                        color = baseColor.copy(alpha = fade * 0.88f),
-                        radius = r1,
-                        center = Offset(x1, y1),
-                        style = Stroke(width = 1.9f * u),
-                    )
-                    // Second delayed pulse ring for DOUBLE_TAP
-                    if (e.kind == SkydiveVirtualHud.Kind.DOUBLE_TAP && age >= 110L && age <= 520L) {
-                        val rp2 = ((age - 110L) / 410f).coerceIn(0f, 1f)
-                        val r2 = maxR * 1.38f * (0.30f + 0.70f * easeOut(rp2))
-                        drawCircle(
-                            color = Color.White.copy(alpha = (1f - rp2) * 0.88f),
-                            radius = r2,
-                            center = Offset(x1, y1),
-                            style = Stroke(width = 1.7f * u),
-                        )
-                    }
+                    pulse(age)
+                    if (e.kind == SkydiveVirtualHud.Kind.DOUBLE_TAP) pulse(age - 110L)
                 }
                 SkydiveVirtualHud.Kind.PINCH -> {
-                    val prog = easeOut(min(1f, p * 1.9f))
+                    val prog = if (reduced) 1f else easeOut(min(1f, p * 1.9f))
                     val startOff = if (e.scale >= 1f) 11f * u else 28f * u
                     val endOff = if (e.scale >= 1f) 30f * u else 10f * u
                     val curOff = startOff + (endOff - startOff) * prog
@@ -731,7 +743,7 @@ fun SkydiveHudOverlay(
                     }
                 }
                 SkydiveVirtualHud.Kind.SWIPE -> {
-                    val prog = easeOut(min(1f, p * 2.0f))
+                    val prog = if (reduced) 1f else SkydiveVirtualHud.movement(now, e.startMs, e.travelMs)
                     val cx = x1 + (x2 - x1) * prog
                     val cy = y1 + (y2 - y1) * prog
                     drawLine(
@@ -774,6 +786,7 @@ fun SkydiveHudOverlay(
                 SkydiveVirtualHud.Kind.POLYLINE -> {
                     val pts = e.points
                     var topY = y1
+                    var bottomY = y1
                     var midX = x1
                     if (pts != null && pts.size >= 4) {
                         var minY = Float.MAX_VALUE
@@ -791,6 +804,7 @@ fun SkydiveHudOverlay(
                             val sy = dstTop + (pts[i + 1] / 1000f) * dstH
                             scratchPath.lineTo(sx, sy)
                             minY = min(minY, sy)
+                            bottomY = max(bottomY, sy)
                             minX = min(minX, sx)
                             maxX = max(maxX, sx)
                         }
@@ -820,8 +834,11 @@ fun SkydiveHudOverlay(
                         )
                     }
                     if (e.label.isNotBlank()) {
-                        drawBubblePill(e.label, midX, topY - 20f * u, fade)
+                        drawCaption(e.label, midX, topY, bottomY, fade, age)
                     }
+                }
+                SkydiveVirtualHud.Kind.CAPTION -> {
+                    drawCaption(e.label, (x1 + x2) / 2f, (y1 + y2) / 2f, y2, fade, age, atTextOrigin = true)
                 }
                 SkydiveVirtualHud.Kind.HIGHLIGHT,
                 SkydiveVirtualHud.Kind.CIRCLE,
@@ -838,7 +855,7 @@ fun SkydiveHudOverlay(
                         top -= 10f * u
                         bottom += 10f * u
                     }
-                    val pulse = 0.85f + 0.15f * sin(now * 0.01).toFloat()
+                    val pulse = if (reduced) 1f else 0.85f + 0.15f * sin(now * 0.01).toFloat()
                     if (e.kind == SkydiveVirtualHud.Kind.CIRCLE) {
                         drawOval(
                             color = baseColor.copy(alpha = fade * 0.14f * pulse),
@@ -881,77 +898,44 @@ fun SkydiveHudOverlay(
                         )
                     }
                     if (e.label.isNotBlank()) {
-                        drawBubblePill(e.label, (left + right) * 0.5f, top - 20f * u, fade)
+                        drawCaption(e.label, (left + right) * 0.5f, top, bottom, fade, age)
                     }
                 }
             }
         }
 
-        // Joyride translucent top announcement pill (shown on full PiP / Stage previews, skipped on tiny cards)
-        if (now < st.statusPillUntil && st.statusPill.isNotBlank() && dstW >= 150f) {
-            val rem = st.statusPillUntil - now
-            val pillAlpha = if (rem < 300L) (rem / 300f).coerceIn(0f, 1f) else 1f
-            drawBubblePill(
-                text = st.statusPill,
-                anchorX = dstLeft + dstW * 0.5f,
-                anchorY = dstTop + 8f * u,
-                alpha = pillAlpha,
-                centeredX = true,
-                sizeScale = 0.94f,
-            )
+        if (now in st.statusPillStartMs until st.statusPillUntil && st.statusPill.isNotBlank() &&
+            st.events.none {
+                !it.expired(now) && it.label == st.statusPill &&
+                    (it.kind == SkydiveVirtualHud.Kind.CAPTION || it.kind == SkydiveVirtualHud.Kind.POLYLINE ||
+                        it.kind == SkydiveVirtualHud.Kind.HIGHLIGHT || it.kind == SkydiveVirtualHud.Kind.CIRCLE)
+            }
+        ) {
+            val opacity = if (reduced) 1f else ((st.statusPillUntil - now) / 300f).coerceIn(0f, 1f)
+            drawCaption(st.statusPill, dstLeft + dstW * 0.5f, dstTop, dstTop, opacity, 0L, status = true)
         }
 
-        // Joyride gliding cursor: idle rocking + edge-flip + Overshoot press-bounce + dark-ink rim
         if (now < st.cursorActiveUntil) {
-            val durF = st.moveDurationMs.coerceAtLeast(1L).toFloat()
-            val moveP = easeOut(((now - st.moveStartMs) / durF).coerceIn(0f, 1f))
-            val nx = st.fromX + (st.cursorX - st.fromX) * moveP
-            val ny = st.fromY + (st.cursorY - st.fromY) * moveP
+            val progress = if (reduced) 1f else SkydiveVirtualHud.movement(now, st.moveStartMs, st.moveDurationMs)
+            val nx = st.fromX + (st.cursorX - st.fromX) * progress
+            val ny = st.fromY + (st.cursorY - st.fromY) * progress
             val cx = dstLeft + (nx / 1000f) * dstW
             val cy = dstTop + (ny / 1000f) * dstH
-            val rem = st.cursorActiveUntil - now
-            val alpha = if (rem < 420L) (rem / 420f).coerceIn(0f, 1f) else 1f
-
-            val flipX = if (cx + 16f * u > dstRight) -1f else 1f
-            val flipY = if (cy + 16f * u > dstBottom) -1f else 1f
+            val opacity = if (reduced) 1f else ((st.cursorActiveUntil - now) / 420f).coerceIn(0f, 1f)
+            val flipX = SkydiveInkGeometry.direction(cx, dstLeft, dstRight, cursorUnit)
+            val flipY = SkydiveInkGeometry.direction(cy, dstTop, dstBottom, cursorUnit)
             val pressAge = now - st.lastPressMs
-            val bounceT = if (pressAge in 0L..190L) overshoot(pressAge / 190f, 2.0f) else 1f
-            val pressScaleX = if (pressAge in 0L..190L) 0.82f + 0.18f * bounceT else 1f
-            val pressScaleY = if (pressAge in 0L..190L) 0.74f + 0.26f * bounceT else 1f
-            val rockDeg = SkydiveVirtualHud.idleRockAngle(st, now)
-
-            drawCircle(
-                color = Color(0xFF38BDF8).copy(alpha = alpha * 0.22f),
-                radius = 7.5f * u,
-                center = Offset(cx, cy),
-            )
-            withTransform({
-                translate(left = cx, top = cy)
-                rotate(degrees = rockDeg, pivot = Offset.Zero)
-                scale(scaleX = flipX * pressScaleX, scaleY = flipY * pressScaleY, pivot = Offset.Zero)
-            }) {
-                cursorShadowPath.reset()
-                cursorShadowPath.moveTo(0f, 1.2f * u)
-                cursorShadowPath.lineTo(2.4f * u, 15.2f * u)
-                cursorShadowPath.lineTo(6.3f * u, 11.2f * u)
-                cursorShadowPath.lineTo(12.2f * u, 10.2f * u)
-                cursorShadowPath.close()
-
-                cursorPath.reset()
-                cursorPath.moveTo(0f, 0f)
-                cursorPath.lineTo(2.4f * u, 14.0f * u)
-                cursorPath.lineTo(6.3f * u, 10.0f * u)
-                cursorPath.lineTo(12.2f * u, 9.0f * u)
-                cursorPath.close()
-
-                drawPath(cursorShadowPath, color = Color(0x5A10142C).copy(alpha = alpha * 0.55f))
-                drawPath(cursorPath, color = Color(0xFF161522).copy(alpha = alpha * 0.96f))
-                drawPath(
-                    cursorPath,
-                    color = Color.White.copy(alpha = alpha * 0.98f),
-                    style = Stroke(width = 1.6f * u, join = StrokeJoin.Round),
+            val bounce = if (!reduced && pressAge in 0L..190L) overshoot(pressAge / 190f) else 1f
+            drawIntoCanvas { canvas ->
+                pointer.draw(
+                    canvas.nativeCanvas, cx, cy, cursorUnit,
+                    scaleX = flipX * (0.82f + 0.18f * bounce),
+                    scaleY = flipY * (0.74f + 0.26f * bounce),
+                    rotation = if (reduced) 0f else SkydiveVirtualHud.idleRockAngle(st, now),
+                    opacity = opacity,
                 )
             }
         }
+        drawIntoCanvas { it.restore() }
     }
 }

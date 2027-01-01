@@ -129,8 +129,11 @@ internal class SolShellUiTree {
             // The counter and its sibling labels can be invalidated at different times.
             // Do not let a previous card survive a receipt in the helper's node cache.
             val refreshEach = fresh && (Build.VERSION.SDK_INT < 34 || !ua.clearCache())
-            val roots = allAppRootsOnDisplay(ua, displayId, maxRoots = 3)
+            var onlyApplicationWindow = -1
+            val roots = allAppRootsOnDisplay(ua, displayId, maxRoots = 3) { onlyApplicationWindow = it }
             val primaryRoot = roots.firstOrNull() ?: return@runCatching ""
+            val rootWindow = primaryRoot.windowId
+            val unambiguous = roots.size == 1 && rootWindow >= 0 && rootWindow == onlyApplicationWindow
             val pkg = primaryRoot.packageName?.toString().orEmpty()
             val sb = StringBuilder(6144)
             sb.append("#PKG=").append(pkg).append('\n')
@@ -139,7 +142,7 @@ internal class SolShellUiTree {
             roots.forEach { root -> queue.addLast(root); parents?.addLast(0) }
             // Only a single application root can attest that another hit under
             // the same point is the actual ancestor of a leaf button.
-            val containers = if (parents != null && roots.size == 1 && primaryRoot.windowId >= 0)
+            val containers = if (parents != null && unambiguous)
                 ArrayDeque<Int>().apply { addLast(0) } else null
             var seen = 0
             val rect = Rect()
@@ -151,6 +154,8 @@ internal class SolShellUiTree {
                     seen++
                     try {
                         if (refreshEach && !node.refresh()) return@runCatching ""
+                        if (fresh && displayId > Display.DEFAULT_DISPLAY && node.windowId != rootWindow)
+                            return@runCatching ""
                         if (displayId > Display.DEFAULT_DISPLAY && node.packageName?.toString() != pkg) {
                             if (fresh) return@runCatching ""
                             continue
@@ -173,8 +178,11 @@ internal class SolShellUiTree {
                             .append(desc).append('\t')
                             .append(hint).append('\t')
                             .append(viewId).append('\t')
+                        val checked = if (fresh && effectiveVisible && displayId > Display.DEFAULT_DISPLAY) {
+                            CheckNodeAction.checked(node) ?: return@runCatching ""
+                        } else node.isChecked
                         appendTsvFlags(sb, enabled, node.isClickable, node.isEditable, node.isCheckable,
-                            node.isChecked, node.isScrollable, node.isSelected)
+                            checked, node.isScrollable, node.isSelected)
                         sb.append(if (effectiveVisible) '1' else '0').append('\t')
                             .append(if (password) '1' else '0').append('\t')
                             .append(clipped.cx).append('\t')
@@ -208,7 +216,7 @@ internal class SolShellUiTree {
                         // Optional root-only trailer. Older readers consume the same first 16
                         // columns. Never combine a background window with its foreground dialog
                         // for a counted sequence. No window identity is emitted when ambiguous.
-                        val window = if (seen == 1 && parents != null && roots.size == 1) node.windowId else -1
+                        val window = if (seen == 1 && parents != null && unambiguous) rootWindow else -1
                         finishTsvRow(sb, enabled, window)
                         val marker = if (parents == null || seen <= roots.size || !effectiveVisible || !enabled || password ||
                             children !in 1..5 || node.isScrollable || node.isClickable || node.isEditable ||
@@ -217,16 +225,30 @@ internal class SolShellUiTree {
                             txt.isEmpty() && desc.isEmpty() && hint.isEmpty() &&
                                 !node.isSelected && !node.isFocused)
                         else CliTreeElements.marker(seen, children, rect.height(), h)
-                        for (i in 0 until children) {
-                            val child = node.getChild(i)
-                            if (child == null) {
-                                if (fresh) return@runCatching ""
-                                continue
-                            }
+                        // Only after clearCache succeeded for this read. Older devices keep
+                        // their per-node refresh. Hint only within the same passive container.
+                        val canWarm = fresh && !refreshEach && safe && !node.isClickable &&
+                            (cls == "android.widget.LinearLayout" || cls == "android.widget.GridLayout") &&
+                            pkg.isNotEmpty() && node.windowId == rootWindow &&
+                            children < 720 - seen - queue.size
+                        val complete = ShellChildPrefetch.visit(
+                            count = children,
+                            strict = fresh,
+                            canWarm = canWarm,
+                            getChild = { node.getChild(it) },
+                            nativeLabel = { child ->
+                                if (child.windowId == node.windowId && child.packageName?.toString() == pkg &&
+                                    child.isCheckable && !child.isEditable && child.childCount == 0 &&
+                                    !isPasswordNode(child) && child.className?.toString() == "android.widget.CheckBox"
+                                ) child.text else null
+                            },
+                            warm = { separator -> node.findAccessibilityNodeInfosByText(separator) },
+                        ) { child ->
                             queue.addLast(child)
                             parents?.addLast(marker)
                             containers?.addLast(carry)
                         }
+                        if (!complete) return@runCatching ""
                     } finally {
                         safeRecycle(node)
                     }
@@ -724,11 +746,17 @@ internal class SolShellUiTree {
         ua: UiAutomation,
         displayId: Int,
         maxRoots: Int = 3,
+        onExclusiveApplication: ((Int) -> Unit)? = null,
     ): List<AccessibilityNodeInfo> {
         val out = mutableListOf<AccessibilityNodeInfo>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val byDisplay = runCatching { ua.windowsOnAllDisplays.get(displayId) }.getOrNull()
             if (!byDisplay.isNullOrEmpty()) {
+                // Background roots can outlive a modal. Only attest the unfiltered window set.
+                byDisplay.singleOrNull()?.let { window ->
+                    if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.id >= 0)
+                        onExclusiveApplication?.invoke(window.id)
+                }
                 val candidates = byDisplay
                     .filter {
                         it.type == AccessibilityWindowInfo.TYPE_APPLICATION ||

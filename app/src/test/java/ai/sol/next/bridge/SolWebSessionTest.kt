@@ -615,6 +615,16 @@ class SolWebSessionTest {
         )
     }
 
+    @Test fun unavailablePreferencesDoNotForceALocaleOrHideCancellationAfterLogin() {
+        for (e in listOf(ClassCastException(), SecurityException(), IllegalStateException())) {
+            assertEquals(null, SolEmbeddedAgentRuntime.localeStoreOrNull<String> { throw e })
+        }
+        val cancelled = kotlinx.coroutines.CancellationException("cancelled")
+        val error = runCatching { SolEmbeddedAgentRuntime.localeStoreOrNull<String> { throw cancelled } }.exceptionOrNull()
+        assertTrue(error === cancelled)
+        assertEquals("en", SolEmbeddedAgentRuntime.localeStoreOrNull { "en" })
+    }
+
     @Test fun historicalSeededChineseMigrationPolicyPreservesGenuineChoicesAndAppliesPendingLogin() {
         val cwd = temp.newFolder("ws-migrate").canonicalFile
         val codex = File(SolEmbeddedAgentRuntime.webHome(temp.root, "owner-migrate"), ".codex")

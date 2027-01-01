@@ -12,7 +12,10 @@ import ai.sol.next.SolNextApp
 import ai.sol.next.superapp.managedVoice
 import ai.sol.next.superapp.transcribeAudio
 import ai.sol.next.canvas.MobileVoicePreRoll
+import ai.sol.next.bg.CheckTurnReceipt
 import ai.sol.next.bg.SkydiveActionPolicy
+import ai.sol.next.bg.SkydiveFeedback
+import ai.sol.next.bg.SkydiveVirtualCore.ScreenRead
 import ai.sol.next.bg.SolShellUiTree
 import ai.sol.next.bg.SolVirtualDisplay
 import ai.sol.next.voice.SolVoiceTts
@@ -23,9 +26,14 @@ import android.os.Vibrator
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.pow
 import ai.sol.next.assist.SpokenRecognizer
+import ai.sol.next.canvas.DockLiveAsr
 import ai.sol.next.canvas.DockVoiceRoute
+import ai.sol.next.canvas.LocalDecodeWindow
 import ai.sol.next.canvas.MobileVoiceGate
+import ai.sol.next.canvas.MobileVoicePolicy
 import ai.sol.next.canvas.MobileVoiceRules
+import ai.sol.next.canvas.sameVoiceRoute
+import ai.sol.next.canvas.sharedTextVoice
 import ai.sol.next.skydive.SkydiveVoiceRecoveryPolicy.Overlap
 import ai.sol.next.skydive.SkydiveVoiceRecoveryPolicy.VisionRetry
 import ai.sol.next.os.SolA11yImeInjector
@@ -40,7 +48,9 @@ import ai.sol.next.voice.SolCloudAsrClient
 import ai.sol.next.voice.SolFreeCloudVoice
 import ai.sol.next.voice.SolSenseVoiceModelManager
 import ai.sol.next.voice.SolSenseVoiceOnDeviceEngine
+import ai.sol.next.voice.SpeechFallbackWarmup
 import ai.sol.next.voice.SolVoiceAudioRouter
+import ai.sol.next.voice.SolVoiceEngineMode
 import ai.sol.next.voice.encodePcm16ToWav
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
@@ -101,9 +111,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -139,6 +153,11 @@ internal object SkydiveVoiceActionSync {
     fun shouldSpeakBeforeAction(actionType: String): Boolean =
         actionType == "done" || actionType == "need_user"
 
+    fun terminalFailure(diagnostic: String) =
+        diagnostic.startsWith("protected") || diagnostic == "already_on_main_display" ||
+            diagnostic == "app_not_installed" || diagnostic == "launch_conflict" ||
+            diagnostic.contains("submit_unconfirmed")
+
     fun verifiedOutcomeSpeech(
         action: SolUniversalSkydiveEngine.ActionInstruction,
         decisionSay: String,
@@ -151,6 +170,8 @@ internal object SkydiveVoiceActionSync {
             if (explicit.isNotEmpty()) return explicit
             return when {
                 diagnostic.startsWith("protected") -> "这一步涉及敏感或受保护操作，需要你手动确认。"
+                diagnostic == "launch_conflict" -> "该应用或虚拟屏正在使用，已停止打开。"
+                diagnostic.contains("submit_unconfirmed") -> "没有确认提交结果，已暂停。请核对屏幕，避免重复提交。"
                 diagnostic.startsWith("already_on_main_display") ->
                     if (action.text.isNotBlank()) "「${action.text}」正在主屏前台使用，请先切回 Codex Go 再打开。"
                     else "该应用正在主屏前台使用，请先切回 Codex Go 再打开。"
@@ -170,6 +191,57 @@ internal object SkydiveVoiceActionSync {
             "open_app" -> if (action.text.isNotBlank()) "已打开${action.text}" else null
             else -> null
         }
+    }
+}
+
+/** One ledger per goal, shared by early, final and live-video actions. */
+internal class SkydiveVoiceActionHistory {
+    private var failed: SolUniversalSkydiveEngine.ActionInstruction? = null
+    private var failures = 0
+
+    fun outcome(action: SolUniversalSkydiveEngine.ActionInstruction, ok: Boolean, diagnostic: String, cells: Int): String {
+        if (ok) {
+            if (action.type != "wait" && action.type != "zoom") {
+                failed = null
+                failures = 0
+            }
+            if (action.type == "type_text") return if (action.submit) "type_text -> submitted" else "type_text -> ok"
+            return "${action.type}(${action.text.ifBlank { "${action.x},${action.y}" }}) -> ok"
+        }
+        // After a submit, further model steps must never suggest another click or Enter.
+        if (diagnostic.contains("submit_unconfirmed")) return "submit_unconfirmed: stop and verify, do not replay"
+        val key = if (action.hasCoords) action.copy(elementId = null) else action
+        failures = if (key == failed) failures + 1 else 1
+        failed = key
+        val visible = if (action.type == "type_text") action.copy(text = "editor") else action
+        return SkydiveLiveFrameAnalyzer.formatAntiLoopHint(visible, diagnostic.ifBlank { "failed" }, cells, failures)
+    }
+}
+
+internal fun skydiveNeedsFrame(treeOnly: Boolean, sparse: Boolean, verifyOcr: Boolean,
+                               wantJpeg: Boolean, zoom: Boolean): Boolean =
+    !treeOnly && (sparse || verifyOcr || wantJpeg || zoom)
+
+internal object SkydiveVoiceSubmission {
+    fun isSubmit(action: SolUniversalSkydiveEngine.ActionInstruction): Boolean =
+        action.type == "type_text" && action.submit || action.type == "press_key" &&
+            SkydiveInput.key(action.key) in setOf("enter", "search", "send", "go", "done")
+
+    // The OS key acknowledgement only describes delivery. There is no second input path here.
+    suspend fun once(current: () -> Boolean, send: suspend () -> Boolean, verify: suspend () -> Boolean): Boolean {
+        if (!current()) return false
+        send()
+        return current() && verify() && current()
+    }
+
+    fun confirmed(before: ScreenRead, after: ScreenRead, windowChanged: Boolean): Boolean {
+        if (before.displayId <= 0 || before.displayId != after.displayId || before.pkg.isBlank() ||
+            before.pkg != after.pkg || before.translatedRoot || after.translatedRoot ||
+            before.items.isEmpty() || after.items.isEmpty() || after.items.any { it.isPassword }) return false
+        val message = SkydiveFeedback.Message(before.items).update(after.items)
+        if (message == SkydiveFeedback.Update.FAILED) return false
+        return windowChanged && before.items != after.items || message == SkydiveFeedback.Update.VISIBLE ||
+            SkydiveFeedback.controlsChanged(before.items, after.items)
     }
 }
 
@@ -289,6 +361,9 @@ class SolUniversalSkydiveService : Service() {
     @Volatile private var vision: UniversalSkydiveModelSession? = null
     private val modelSupportsImage get() = vision?.supportsImage == true
     private var activeGoalJob: Job? = null
+    private var runningInstruction = ""
+    // A cancelled Binder call may still be returning when a replacement utterance arrives.
+    private val actionLane = Mutex()
     private var voiceJob: Job? = null
     private var takeoverWatchJob: Job? = null
     private var frameMonitorJob: Job? = null
@@ -309,9 +384,22 @@ class SolUniversalSkydiveService : Service() {
     @Volatile private var aecAvailable = false
     @Volatile private var routeGeneration = 0L
     @Volatile private var captureGeneration = 0L
+    private class VoiceAuthorizationDenied : Exception()
+    private val transcription = LiveTranscription()
+
+    private fun invalidateCapture() {
+        captureGeneration++
+        transcription.interrupt()
+        speakerChecks.invalidate()
+    }
     private var routeName = ""
     private var activePackage = ""
     private var lastOutcome = ""
+    private val traceVoice by lazy { Log.isLoggable("SolVoiceFlow", Log.VERBOSE) }
+    // Opt-in aggregate timings only. Never record audio, screen data, or transcripts.
+    private inline fun voiceTrace(message: () -> String) {
+        if (traceVoice) Log.v("SolVoiceFlow", message())
+    }
     private var observationJob: Job? = null
     @Volatile private var rollingObservation: Observation? = null
     private data class Observation(
@@ -324,6 +412,7 @@ class SolUniversalSkydiveService : Service() {
     private data class CapturedVoiceClip(
         val pcm: ByteArray,
         val overlap: Overlap,
+        val captureEndedMs: Long,
     )
 
     // Optional MediaProjection frame grabber (for OCR fusion on WebView/games & multimodal JPEG)
@@ -342,10 +431,12 @@ class SolUniversalSkydiveService : Service() {
     @Volatile private var micGateEchoUntilMs = 0L
     @Volatile private var echoUntilMs = 0L
     @Volatile private var generation = 0L
+    @Volatile private var checkReceipt: CheckTurnReceipt? = null
     @Volatile private var ttsGeneration = 0L
     private var ttsWatchdog: Runnable? = null
     @Volatile private var ownGestureInFlight = false
     private val sessionMemory = ArrayDeque<String>(10)
+    private var lastQuestion: SkydiveQuestion.Exchange? = null
     @Volatile private var lastObservedSigs: Set<String> = emptySet()
     @Volatile private var closed = false
 
@@ -475,8 +566,7 @@ class SolUniversalSkydiveService : Service() {
                     end("模型配置已变更，当前任务已停止")
                     return@observeInvalidation
                 }
-                captureGeneration++
-                speakerChecks.invalidate()
+                invalidateCapture()
                 interruptInput(fromScreenTouch = false)
                 interruptTts()
                 continuationJob?.cancel()
@@ -576,6 +666,8 @@ class SolUniversalSkydiveService : Service() {
                 startScreenCapture(projectionIntent, cw, ch)
             }
             overlays = SolSkydiveOverlays(accessNonNull, 3_600L, connectingLabel = "正在启动 $modelLabel 实时操控…")
+            overlays?.installLiveControls(voiceMode, muted, ::submitLiveText, ::stopCurrentTask,
+                ::clearLiveInk, ::setMicrophoneMuted)
             gesture = SolSkydiveGesture(accessNonNull, screen, overlays!!, 10_000L)
             SolSkydiveWidget.refresh(this)
             accessNonNull.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
@@ -602,7 +694,8 @@ class SolUniversalSkydiveService : Service() {
                 if (voiceMode) {
                     startContinuousVoice()
                 } else {
-                    launchGoal(task, endAfterDone = true)
+                    // The main-screen control bar remains available for typed corrections.
+                    launchGoal(task, endAfterDone = false)
                 }
             }
         } catch (e: Exception) {
@@ -744,16 +837,15 @@ class SolUniversalSkydiveService : Service() {
                     rollingObservation = null
                     liveFrameRing.reset()
                     if (taken) {
-                        generation++
-                        interruptTts()
-                        if (activeGoalJob?.isActive == true) {
-                            activeGoalJob?.cancel()
-                            activeGoalJob = null
-                        }
+                        // Cancelling the goal invalidates its generation. Preserve its
+                        // last confirmed progress without waiting for another frame.
+                        val receipt = checkReceipt?.interrupted(generation)
+                        cancelLiveTurn()
                         resumePhase()
                         ai.sol.next.bg.SkydiveVirtualHud.emitStatus(vd.displayId, "用户接管中")
                         _state.update {
-                            it.copy(busy = false, statusText = "你已接管虚拟屏 · 操作完点「交回」或开口继续")
+                            if (receipt == null) it.copy(busy = false, statusText = "你已接管虚拟屏 · 操作完点「交回」或开口继续")
+                            else it.copy(busy = false, statusText = "你已接管 · $receipt", lastAiReply = receipt)
                         }
                     } else {
                         // A human may have changed the page and left it motionless.
@@ -831,11 +923,14 @@ class SolUniversalSkydiveService : Service() {
                 val nowMs = SystemClock.uptimeMillis()
                 val epoch = vd.frameEpoch
                 val (_, grid) = vd.captureLumaBaseline()
+                val channel = liveVideoChannel
+                val pkg = vd.cachedTopPackage()
+                val observed = if (channel == null && _state.value.busy)
+                    checkReceipt?.recentWindow(generation, vd.displayId, pkg, nowMs) else null
                 val transition = liveFrameRing.onFrame(
                     frameEpoch = epoch, uptimeMs = nowMs, grid = grid,
-                    packageName = vd.cachedTopPackage(), windowSig = quickVirtualWindowSig(vd.displayId),
+                    packageName = pkg, windowSig = observed ?: quickVirtualWindowSig(vd.displayId),
                 )
-                val channel = liveVideoChannel
                 if (channel != null && channel.isReady && available()) {
                     val active = _state.value.busy || speechInFlight
                     if (SkydiveLiveVideoProtocol.observesChange(transition.diffCells, transition.majorChange, active) ||
@@ -851,7 +946,7 @@ class SolUniversalSkydiveService : Service() {
                     val version = generation
                     warming = launch prewarm@{
                         if (!available() || generation != version || _state.value.busy || muted) return@prewarm
-                        val snap = runCatching { observeScreen(lastObservedSigs, treeOnly = !modelSupportsImage) }.getOrNull()
+                        val snap = runCatching { observeScreen(lastObservedSigs) }.getOrNull()
                         if (snap != null && isActive && available() && generation == version && !muted &&
                             !_state.value.busy && snap.frame == vd.frameEpoch) rollingObservation = snap
                     }
@@ -906,7 +1001,11 @@ class SolUniversalSkydiveService : Service() {
         queue.offer(channel, vd.frameEpoch, 64, true)
     }
 
-    private fun enqueueHandoff(goal: String, text: String, snap: SolSpatialScreenMap.Snapshot?): Boolean {
+    private suspend fun enqueueHandoff(
+        goal: String, text: String, snap: SolSpatialScreenMap.Snapshot?, expected: Long,
+    ): Boolean = quietInput(expected) {
+        if (vision?.current() != true || slotHumanTakenOver) return@quietInput false
+        lastActionDiagnostic = ""
         val owner = handoffOwner?.takeIf { it == currentOwner() }
         val queued = owner != null && buildCodexHandoffPayload(goal, text, snap).let { payload ->
             dockTicket?.let { DockSkydiveVoice.enqueue(this, it, payload) }
@@ -922,7 +1021,7 @@ class SolUniversalSkydiveService : Service() {
         overlays?.announce(summary)
         _state.update { it.copy(busy = false, statusText = summary) }
         speakSynced(summary)
-        return queued
+        queued
     }
 
     private fun buildCodexHandoffPayload(goal: String, explicitText: String, snap: SolSpatialScreenMap.Snapshot?): String {
@@ -950,6 +1049,7 @@ class SolUniversalSkydiveService : Service() {
         if (active !== this || closed) return
         if (fromScreenTouch && (ownGestureInFlight || virtualScreenMode)) return
         generation++
+        checkReceipt = null
         if (fromScreenTouch) interruptTts()
         gesture?.cancel()
         if (activeGoalJob?.isActive == true) {
@@ -968,6 +1068,7 @@ class SolUniversalSkydiveService : Service() {
         if (current.current()) return current
         stopObserving()
         synchronized(sessionMemory) { sessionMemory.clear() }
+        lastQuestion = null
         lastObservedSigs = emptySet()
         lastPlaybackText = ""
         activePackage = ""
@@ -976,11 +1077,81 @@ class SolUniversalSkydiveService : Service() {
         return current
     }
 
+    private fun ownsLiveSession() = Looper.myLooper() == Looper.getMainLooper() &&
+        active === this && !closed && dockTicket?.let { DockSkydiveVoice.bound(this, it) } != false
+
+    // The recording pipeline can already be transcribing an earlier utterance when
+    // the user presses Stop or sends a correction. Retire its capture ID as well
+    // as the action and speech generations. The microphone session stays open.
+    private fun cancelLiveTurn(keepQuestion: Boolean = false) {
+        invalidateCapture()
+        speechInFlight = false
+        continuationJob?.cancel()
+        continuationJob = null
+        stitcher.reset()
+        stopObserving()
+        systemTurn?.complete(null to SpeechRecognizer.ERROR_CLIENT)
+        interruptTts(immediateBargeIn = true)
+        interruptInput(fromScreenTouch = false)
+        runningInstruction = ""
+        lastOutcome = ""
+        if (!keepQuestion) lastQuestion = null
+    }
+
+    fun stopCurrentTask(): Boolean {
+        if (!ownsLiveSession()) return false
+        val receipt = checkReceipt?.interrupted(generation)
+        cancelLiveTurn()
+        val message = when {
+            receipt != null -> "任务已停止 · $receipt"
+            muted || !_state.value.voiceMode -> "任务已停止 · 仍可打字"
+            else -> "任务已停止 · 继续听你说"
+        }
+        _state.update { it.copy(busy = false, statusText = message, lastAiReply = receipt ?: it.lastAiReply) }
+        resumePhase()
+        touchSessionActivity()
+        overlays?.announce(message)
+        return true
+    }
+
+    fun clearLiveInk(): Boolean {
+        if (!ownsLiveSession()) return false
+        if (!virtualScreenMode) return overlays?.clearLiveInk() == true
+        val vd = boundVd ?: return false
+        val slot = boundSlotId ?: return false
+        if (!app.vscreenPool.ownsSkydiveDisplay(slot, vd)) return false
+        ai.sol.next.bg.SkydiveVirtualHud.clear(vd.displayId)
+        return true
+    }
+
+    fun submitLiveText(text: String): Boolean {
+        val value = text.trim()
+        if (value.isBlank() || !ownsLiveSession()) return false
+        if (SkydiveLiveControl.isStop(value)) return stopCurrentTask()
+        if (slotHumanTakenOver || vision?.current() != true) return false
+        if (virtualScreenMode) {
+            val vd = boundVd ?: return false
+            val slot = boundSlotId ?: return false
+            if (vd.isSecureProtected || !vd.aliveCached || !app.vscreenPool.ownsSkydiveDisplay(slot, vd)) return false
+        }
+        rememberInterruptedGoal()
+        cancelLiveTurn(keepQuestion = true)
+        touchSessionActivity()
+        dispatchTranscript(value, typed = true)
+        return true
+    }
+
+    private fun rememberInterruptedGoal() {
+        if (runningInstruction.isNotBlank() && _state.value.busy && vision?.current() == true) {
+            rememberTurn(runningInstruction, "此指令已被用户打断。仅供理解后续指代，按用户新要求执行，不要重复已做的操作。")
+        }
+    }
+
     fun setMicrophoneMuted(value: Boolean) {
-        if (muted == value) return
+        if (!ownsLiveSession() || muted == value) return
         muted = value
-        captureGeneration++
-        speakerChecks.invalidate()
+        overlays?.updateControlsMuted(value)
+        invalidateCapture()
         if (value) {
             if (dockTicket != null) {
                 routeGeneration++
@@ -1111,7 +1282,7 @@ class SolUniversalSkydiveService : Service() {
                     runCatching { root?.recycle() }
                 }
             }
-            if (treeOnly || (!isSparse && !verifyOcr && !wantJpeg && zoom == null)) return baseSnap to null
+            if (!skydiveNeedsFrame(treeOnly, isSparse, verifyOcr, wantJpeg, zoom != null)) return baseSnap to null
             return withContext(Dispatchers.Default) {
                 if (!vd.aliveCached || vd.isSecureProtected || boundVd !== vd || slotHumanTakenOver ||
                     boundSlotId?.let { app.vscreenPool.ownsSkydiveDisplay(it, vd) } != true) return@withContext baseSnap to null
@@ -1142,8 +1313,8 @@ class SolUniversalSkydiveService : Service() {
         }
 
         // 2. Grab optional live screen bitmap when needed (OCR spatial fusion for sparse/WebView/games OR multimodal JPEG).
-        if (treeOnly || mediaProjection == null ||
-            (!isSparse && !verifyOcr && !wantJpeg && zoom == null)) return baseSnap to null
+        if (mediaProjection == null ||
+            !skydiveNeedsFrame(treeOnly, isSparse, verifyOcr, wantJpeg, zoom != null)) return baseSnap to null
         return withContext(Dispatchers.Default) {
             fromFrame(baseSnap, isSparse, grabLatestBitmap())
         }
@@ -1192,14 +1363,180 @@ class SolUniversalSkydiveService : Service() {
         ) maybeConnectLiveVideoChannel()
     }
 
+    private fun voiceDestination(goal: String) =
+        if (!virtualScreenMode || dockTicket == null) null
+        else ai.sol.next.bg.SkydiveReadNavigation.parse(goal)?.takeIf { it.receipt != null }
+
+    /** One final model choice, then verify native windows on this call's display.
+     * A takeover, correction or uncertain receipt ends the operation without replay. */
+    private suspend fun runVoiceNavigation(
+        goal: String, request: ai.sol.next.bg.SkydiveReadNavigation, expected: Long, v: UniversalSkydiveModelSession,
+    ): String {
+        val paused = "操作已暂停。"
+        val receipt = request.receipt ?: return paused
+        val vd = boundVd ?: return paused
+        val slot = boundSlotId ?: return paused
+        val ticket = dockTicket ?: return paused
+        val display = vd.displayId
+        val job = currentCoroutineContext()[Job] ?: return paused
+        fun current() = job.isActive && !closed && expected == generation && !slotHumanTakenOver &&
+            display > 0 && vd.displayId == display && boundVd === vd && boundSlotId == slot &&
+            virtualScreenMode && !vd.isSecureProtected && overlays?.editingLiveText != true &&
+            !speakerChecks.waiting(captureGeneration) && pendingAsr.get() == 0 &&
+            dockTicket == ticket && DockSkydiveVoice.bound(this@SolUniversalSkydiveService, ticket) &&
+            vision === v && v.current() && app.vscreenPool.ownsSkydiveDisplay(slot, vd)
+
+        phase(SkydiveVoicePhase.THINKING)
+        val pkg = withContext(Dispatchers.IO) { app.skydiveCore.resolveNavigationApp(request) }
+            ?: return "没有找到唯一匹配的应用，未执行操作。"
+        if (!current()) return paused
+        val answer = v.decide(SkydiveVoiceNavigation.SYSTEM, SkydiveVoiceNavigation.prompt(goal), jpegBase64 = null)
+        currentCoroutineContext().ensureActive()
+        if (!current()) return paused
+        if (!SkydiveVoiceNavigation.accepts(answer, request)) return "没能确认要打开的位置，未执行操作。"
+        return actionLane.withLock {
+            if (!current()) return@withLock paused
+            val launch = SolUniversalSkydiveEngine.ActionInstruction(type = "open_app", text = request.app)
+            val opening = observeScreen(lastObservedSigs, treeOnly = true)
+            val epoch = vd.frameEpoch
+            val reused = opening.screen.packageName == pkg && withContext(Dispatchers.IO) { vd.topPackage().trim() == pkg }
+            if (!current()) return@withLock paused
+            if (!executeGuardedLocked(launch, opening, goal, expected, pkg, ::current))
+                return@withLock lastActionUserMessage.ifBlank { "未能确认目标应用，已暂停。" }
+            if (!current()) return@withLock paused
+            val arrived = withContext(Dispatchers.IO) {
+                app.skydiveCore.confirmVoiceDestination(slot, vd, display, pkg, request, epoch, reused, ::current)
+            }
+            voiceTrace { "voice_destination_confirmed=$arrived" }
+            if (arrived && current()) receipt else "没有确认到指定页面，已暂停，未重复操作。"
+        }
+    }
+
+    /** The voice model must select the exact requested app before a scoped run.
+     * A user correction, ownership change or stale display invalidates all remaining input. */
+    private suspend fun runCheckOrder(
+        goal: String, order: ai.sol.next.bg.SkydiveCheckOrder, expected: Long, v: UniversalSkydiveModelSession,
+        spoken: Boolean,
+    ): String {
+        val vd = boundVd ?: return "虚拟屏已断开，未执行选择。"
+        val slot = boundSlotId ?: return "虚拟屏已断开，未执行选择。"
+        val ownerJob = currentCoroutineContext()[Job]
+        fun attached() = ownerJob?.isActive == true && !closed && expected == generation &&
+            !slotHumanTakenOver && !vd.isSecureProtected && boundVd === vd && boundSlotId == slot &&
+            !speakerChecks.waiting(captureGeneration) && pendingAsr.get() == 0 && vision === v
+        fun current() = attached() &&
+            dockTicket?.let { DockSkydiveVoice.bound(this@SolUniversalSkydiveService, it) } != false &&
+            v.current() && app.vscreenPool.ownsSkydiveDisplay(slot, vd) && attached()
+        phase(SkydiveVoicePhase.THINKING)
+        val pkg = withContext(Dispatchers.IO) { app.skydiveCore.resolveCheckApp(order) }
+            ?: return "未能唯一确认应用，没有点击。"
+        if (!current()) return "操作已暂停。"
+        val approval = v.decide(SkydiveVoiceOrder.SYSTEM,
+            SkydiveVoiceOrder.prompt(goal, order), jpegBase64 = null)
+        currentCoroutineContext().ensureActive()
+        if (!SkydiveVoiceOrder.accepts(approval, order)) return "没有核准这批选择，未点击。"
+        val started = actionLane.withLock {
+            if (!current()) return@withLock "操作已暂停。"
+            val launch = SolUniversalSkydiveEngine.ActionInstruction(type = "open_app", text = order.app)
+            val opening = observeScreen(lastObservedSigs, treeOnly = true)
+            if (!current() || !executeGuardedLocked(launch, opening, goal, expected, pkg, ::current)) {
+                voiceTrace {
+                    when (lastActionDiagnostic) {
+                        "launch_conflict" -> "check_launch=occupied"
+                        "already_on_main_display" -> "check_launch=phone"
+                        "protected_display", "protected_target" -> "check_launch=protected"
+                        else -> "check_launch=unconfirmed"
+                    }
+                }
+                return@withLock lastActionUserMessage.ifBlank { "未能确认目标应用，没有选择任何项目。" }
+            }
+            if (!current()) return@withLock "操作已暂停。"
+            val receipt = CheckTurnReceipt(expected, order.count)
+            checkReceipt = receipt
+            withContext(Dispatchers.IO) {
+                try {
+                    ai.sol.next.bg.SkydiveCheckRunner(app, slot, vd, pkg, ::current, ::current, ::attached, receipt)
+                        .run(order, spoken = spoken) { count ->
+                            if (current()) _state.update { it.copy(statusText = "已核对 $count/${order.count} 项") }
+                        }.text
+                } finally {
+                    receipt.endWindowObservation()
+                }
+            }
+        }
+        return started
+    }
+
+    /**
+     * A question has one final answer. Nothing from this request, including
+     * malformed JSON or a streamed click, can enter an input or handoff path.
+     */
+    private suspend fun answerQuestion(
+        question: SkydiveQuestion,
+        goal: String,
+        previous: SkydiveQuestion.Exchange?,
+        v: UniversalSkydiveModelSession,
+        expected: Long,
+        capture: Long,
+        voiceInput: Boolean,
+        endAfterDone: Boolean,
+    ) {
+        val owner = currentCoroutineContext()[Job]
+        fun current() = owner?.isActive == true && generation == expected && ownsLiveSession() &&
+            (!voiceInput || !muted && captureGeneration == capture) && !slotHumanTakenOver &&
+            overlays?.editingLiveText != true && v.current()
+        if (!current()) return
+        phase(SkydiveVoicePhase.THINKING)
+        val screen = question == SkydiveQuestion.SCREEN
+        voiceTrace { "question_start screen=$screen" }
+        // No screen or action history on general knowledge requests, even if
+        // the prior user turn just opened an app on this display.
+        val observation = if (screen) cachedObservation(requireImage = true)
+            ?: observeScreen(lastObservedSigs) else null
+        if (!current()) return
+        val result = if (observation == null || sameSurface(observation)) {
+            val prompt = question.prompt(goal, previous, observation?.screen?.promptText)
+            question.decode(v.decide(question.system, prompt, observation?.jpeg))
+        } else null
+        if (!current() || speechInFlight || pendingAsr.get() != 0 || stitcher.pending.isNotBlank()) return
+        val stale = observation != null && !sameSurface(observation)
+        val text = when {
+            stale -> "页面已切换，请重新提问。"
+            result == null -> "没能取得可靠回答，未操作手机。"
+            else -> result.text
+        }
+        if (!stale && result != null) {
+            if (observation != null) {
+                if (!virtualScreenMode || boundVd?.frameEpoch == observation.frame) {
+                    result.ink?.let { renderInk(SolUniversalSkydiveEngine.groundInk(it, observation.screen)) }
+                }
+            } else lastQuestion = SkydiveQuestion.Exchange(goal.take(500), text.take(500))
+        }
+        voiceTrace { "question_answer valid=${!stale && result != null}" }
+        _state.update { it.copy(busy = false, statusText = text, lastAiReply = text) }
+        overlays?.announce(text)
+        speakSynced(text)
+        if (endAfterDone) {
+            while (playingTts && current()) delay(50L)
+            if (current()) end(text, timedOut = true)
+        }
+    }
+
     private fun launchGoal(
         goal: String,
         endAfterDone: Boolean,
         initialSnapshot: Observation? = null,
+        question: SkydiveQuestion? = SkydiveQuestion.route(goal, lastQuestion),
+        voiceInput: Boolean = false,
     ) {
         activeGoalJob?.cancel()
         val startGen = ++generation
+        checkReceipt = null
+        val capture = captureGeneration
+        val previous = lastQuestion
+        lastQuestion = null
         activeGoalJob = scope.launch {
+            runningInstruction = if (question == null) goal else ""
             _state.update { it.copy(busy = true, statusText = "正在理解：$goal") }
             overlays?.announce("正在思考：${goal.take(24)}")
             val history = mutableListOf<String>()
@@ -1207,13 +1544,52 @@ class SolUniversalSkydiveService : Service() {
             var lastHash = 0L
             var stuckCount = 0
             var pendingZoom: Observation? = null
-            var lastFailedActionKey = ""
-            var sameFailureCount = 0
+            val actions = SkydiveVoiceActionHistory()
             var pendingTools: PendingToolOutputs? = null
             val progress = SkydiveGoalProgress()
             lastOutcome = ""
+            fun recordAction(step: Int, action: SolUniversalSkydiveEngine.ActionInstruction, ok: Boolean,
+                             source: Observation, origin: String = "") {
+                progress.record(action.type, ok)
+                lastOutcome = action.type + if (ok) " ok" else " " + lastActionDiagnostic.ifBlank { "failed" }
+                val result = actions.outcome(action, ok, lastActionDiagnostic, liveFrameRing.lastObservedDiffCells())
+                history += "step $step$origin: $result"
+                if (ok) liveFrameRing.recordNote(
+                    frameEpoch = boundVd?.frameEpoch ?: source.frame, uptimeMs = SystemClock.uptimeMillis(),
+                    packageName = source.screen.packageName, note = lastOutcome,
+                )
+            }
+            fun stopOnFailure(action: SolUniversalSkydiveEngine.ActionInstruction): Boolean {
+                if (lastActionDiagnostic == "voice_input_pending") return true
+                if (!SkydiveVoiceActionSync.terminalFailure(lastActionDiagnostic)) return false
+                val message = SkydiveVoiceActionSync.verifiedOutcomeSpeech(
+                    action, "", false, lastActionDiagnostic, lastActionUserMessage,
+                ) ?: "这一步需要你手动确认。"
+                _state.update { it.copy(statusText = message) }
+                overlays?.announce(message)
+                speakSynced(message)
+                rememberTurn(goal, message)
+                return true
+            }
             try {
                 val v = vision ?: return@launch
+                if (question != null) {
+                    answerQuestion(question, goal, previous, v, startGen, capture, voiceInput, endAfterDone)
+                    return@launch
+                }
+                val checks = if (virtualScreenMode) ai.sol.next.bg.SkydiveCheckOrder.parse(goal) else null
+                val destination = if (checks == null) voiceDestination(goal) else null
+                if (checks != null || destination != null) {
+                    val summary = if (checks != null) runCheckOrder(goal, checks, startGen, v, spoken = voiceInput)
+                        else runVoiceNavigation(goal, checkNotNull(destination), startGen, v)
+                    if (ownsLiveSession() && generation == startGen && v.current()) {
+                        rememberTurn(goal, summary)
+                        _state.update { it.copy(statusText = summary, lastAiReply = summary) }
+                        overlays?.announce(summary)
+                        if (!speechInFlight && pendingAsr.get() == 0) speakSynced(summary)
+                    }
+                    return@launch
+                }
                 for (step in 1..MAX_STEPS_PER_GOAL) {
                     ensureActive()
                     if (closed || generation != startGen) return@launch
@@ -1250,25 +1626,14 @@ class SolUniversalSkydiveService : Service() {
                         val reflex = SolUniversalSkydiveEngine.matchScreenAwareReflex(goal, snap)
                         if (reflex != null && SkydiveActionGuard.allows(reflex.action, snap, goal, true, app.settings.currentSensitivePolicy())) {
                             val ok = executeGuarded(reflex.action, source, goal, startGen)
-                            progress.record(reflex.action.type, ok)
-                            lastOutcome = reflex.action.type + if (ok) " ok" else " " + lastActionDiagnostic
+                            recordAction(step, reflex.action, ok, source, " (local)")
                             if (ok) {
                                 rememberTurn(goal, reflex.label)
                                 _state.update { it.copy(statusText = reflex.label) }
                                 speakSynced(reflex.say.ifBlank { "已${reflex.label}" })
                                 return@launch
                             }
-                            if (lastActionDiagnostic.startsWith("protected")) {
-                                val failMsg = SkydiveVoiceActionSync.verifiedOutcomeSpeech(
-                                    reflex.action, reflex.say, ok = false,
-                                    diagnostic = lastActionDiagnostic, userMessage = lastActionUserMessage,
-                                ) ?: "这一步需要你手动确认。"
-                                _state.update { it.copy(statusText = failMsg) }
-                                speakSynced(failMsg)
-                                rememberTurn(goal, failMsg)
-                                return@launch
-                            }
-                            history += lastOutcome
+                            if (stopOnFailure(reflex.action)) return@launch
                             if (lastActionDiagnostic.startsWith("stale_screen")) continue
                         }
                     }
@@ -1351,11 +1716,7 @@ class SolUniversalSkydiveService : Service() {
                                 if (SkydiveActionGuard.allows(action, snap, goal, true, app.settings.currentSensitivePolicy())) {
                                     earlyAction = candidate.copy(action = action)
                                     // Structured child of this goal, canceled by touch, takeover and barge-in.
-                                    earlyActionResult = async {
-                                        val ok = v.current() && executeGuarded(action, source, goal, startGen)
-                                        progress.record(action.type, ok)
-                                        ok
-                                    }
+                                    earlyActionResult = async { v.current() && executeGuarded(action, source, goal, startGen) }
                                 }
                             }
                         }
@@ -1429,7 +1790,7 @@ class SolUniversalSkydiveService : Service() {
                                         return@launch
                                     }
                                     "codex_handoff" -> {
-                                        val queued = enqueueHandoff(goal, grounded.text, snap)
+                                        val queued = enqueueHandoff(goal, grounded.text, snap, startGen)
                                         pendingTools = pendingTools?.copy(
                                             ok = queued, detail = if (queued) "queued, awaiting delivery" else "not queued",
                                         )
@@ -1437,12 +1798,11 @@ class SolUniversalSkydiveService : Service() {
                                     }
                                     else -> {
                                         val ok = executeGuarded(grounded, source, goal, startGen)
-                                        val outcome = grounded.type + if (ok) " ok" else " " + lastActionDiagnostic.ifBlank { "failed" }
-                                        lastOutcome = outcome
-                                        pendingTools = pendingTools?.copy(ok = ok, detail = outcome)
-                                        progress.record(grounded.type, ok)
                                         ensureActive()
                                         if (closed || generation != startGen || !v.current()) return@launch
+                                        recordAction(step, grounded, ok, source, " (live_stream)")
+                                        pendingTools = pendingTools?.copy(ok = ok, detail = lastOutcome)
+                                        if (!ok && stopOnFailure(grounded)) return@launch
                                         val spoken = SkydiveVoiceActionSync.verifiedOutcomeSpeech(
                                             action = grounded,
                                             decisionSay = liveDecision.say,
@@ -1454,14 +1814,6 @@ class SolUniversalSkydiveService : Service() {
                                             _state.update { it.copy(statusText = spoken) }
                                             speakSynced(spoken)
                                         }
-                                        if (!ok && (lastActionDiagnostic.startsWith("protected") ||
-                                                lastActionDiagnostic == "already_on_main_display" ||
-                                                lastActionDiagnostic == "app_not_installed")
-                                        ) {
-                                            rememberTurn(goal, spoken ?: lastActionDiagnostic)
-                                            return@launch
-                                        }
-                                        history += "step $step (live_stream): $outcome"
                                         continue
                                     }
                                 }
@@ -1488,6 +1840,7 @@ class SolUniversalSkydiveService : Service() {
                         Log.w("SolUniversalSkydive", "Model decide failed on step=$step (img=${jpegBase64 != null}): ${err.javaClass.simpleName}")
                         val retry = SkydiveVoiceRecoveryPolicy.visionRetry(
                             err, jpegBase64 != null, earlyActionResult != null, v.current(),
+                            speechQueued = clauses.emittedChars > 0,
                         )
                         if (retry != VisionRetry.SAME_REQUEST) null else {
                             phase(SkydiveVoicePhase.RECONNECTING, "连接中断，正在重试…")
@@ -1503,12 +1856,21 @@ class SolUniversalSkydiveService : Service() {
                         }
                     }
                     if (!v.current() || generation != startGen) return@launch
-                    if (rawReply == null) {
+                    // Account for an early action once, even if its JSON envelope was truncated,
+                    // contradicted it, or never arrived. A lost submit receipt is terminal.
+                    val ran = earlyActionResult?.await()
+                    if (ran != null) {
+                        ensureActive()
+                        if (closed || generation != startGen || !v.current()) return@launch
+                        val action = checkNotNull(earlyAction).action
+                        recordAction(step, action, ran, source, " (streamed)")
+                        if (!ran && stopOnFailure(action)) return@launch
+                    }
+                    val decision = rawReply?.let { SolUniversalSkydiveEngine.parseDecision(it) }
+                    if (rawReply == null || (decision == null && clauses.emittedChars > 0)) {
                         streamedTurn?.finish()
-                        if (earlyActionResult != null) {
-                            val ok = earlyActionResult?.await() == true
-                            lastOutcome = earlyAction?.action?.type + if (ok) " ok" else " " + lastActionDiagnostic
-                            history += "$lastOutcome (stream interrupted, re-observe, do not replay)"
+                        if (ran != null) {
+                            history += "stream interrupted, re-observe, do not replay"
                             continue
                         }
                         val msg = "模型响应中断，请再说一次"
@@ -1520,11 +1882,9 @@ class SolUniversalSkydiveService : Service() {
                     }
 
                     if (closed || generation != startGen) return@launch
-                    val decision = SolUniversalSkydiveEngine.parseDecision(rawReply)
                     if (decision == null) {
                         streamedTurn?.finish()
-                        val dispatched = earlyActionResult?.await()
-                        history += "step $step: parse_error, early action=" + earlyAction?.action?.type + " result=" + dispatched
+                        history += "step $step: parse_error, early action=" + earlyAction?.action?.type + " result=" + ran
                         continue
                     }
 
@@ -1544,7 +1904,6 @@ class SolUniversalSkydiveService : Service() {
                     val batch = decision.steps.ifEmpty { listOf(decision.action) }.map {
                         SolUniversalSkydiveEngine.groundAction(it, snap)
                     }
-                    val ran = earlyActionResult?.await()
                     if (ran != null && earlyAction?.action != batch.first()) {
                         history += "early action " + earlyAction?.action?.type + " result=" + ran + ", plan changed; re-observe"
                         continue
@@ -1556,8 +1915,6 @@ class SolUniversalSkydiveService : Service() {
                         if (closed || generation != startGen) return@launch
                         if (!v.current()) return@launch
                         if (bIdx == 0 && ran != null) {
-                            lastOutcome = act.type + if (ran) " ok" else " " + lastActionDiagnostic.ifBlank { "failed" }
-                            history += "step $step: $lastOutcome (streamed)"
                             if (!ran) {
                                 val failMsg = SkydiveVoiceActionSync.verifiedOutcomeSpeech(
                                     act, decision.say, ok = false,
@@ -1569,16 +1926,10 @@ class SolUniversalSkydiveService : Service() {
                                     speakSynced(failMsg)
                                     stepSpoken = true
                                 }
-                                if (lastActionDiagnostic.startsWith("protected") ||
-                                    lastActionDiagnostic == "already_on_main_display" ||
-                                    lastActionDiagnostic == "app_not_installed"
-                                ) {
-                                    rememberTurn(goal, failMsg ?: lastActionDiagnostic)
-                                    return@launch
-                                }
                                 break
                             }
                             lastSucceededAct = act
+                            if (SkydiveVoiceSubmission.isSubmit(act)) break
                             continue
                         }
                         when (act.type) {
@@ -1615,7 +1966,7 @@ class SolUniversalSkydiveService : Service() {
                             }
                             "codex_handoff" -> {
                                 streamedTurn?.finish()
-                                enqueueHandoff(goal, act.text, snap)
+                                enqueueHandoff(goal, act.text, snap, startGen)
                                 return@launch
                             }
                             "zoom" -> {
@@ -1633,28 +1984,11 @@ class SolUniversalSkydiveService : Service() {
                                     break
                                 }
                                 val ok = executeGuarded(act, fresh, goal, startGen)
-                                progress.record(act.type, ok)
-                                lastOutcome = act.type + if (ok) " ok" else " " + lastActionDiagnostic.ifBlank { "failed" }
-                                if (ok) {
-                                    lastFailedActionKey = ""
-                                    sameFailureCount = 0
-                                    liveFrameRing.recordNote(
-                                        frameEpoch = boundVd?.frameEpoch ?: source.frame,
-                                        uptimeMs = SystemClock.uptimeMillis(),
-                                        packageName = snap.packageName,
-                                        note = "${act.type} ok",
-                                    )
-                                    history += "step $step: " + act.type + "(" + act.text.ifBlank { "${act.x},${act.y}" } + ") -> ok"
-                                } else {
-                                    val failKey = "${act.type}:${act.elementId ?: act.targetLabel.ifBlank { "${act.x},${act.y}" }}"
-                                    sameFailureCount = if (failKey == lastFailedActionKey) sameFailureCount + 1 else 1
-                                    lastFailedActionKey = failKey
-                                    history += "step $step: " + SkydiveLiveFrameAnalyzer.formatAntiLoopHint(
-                                        action = act,
-                                        diagnostic = lastActionDiagnostic.ifBlank { "failed" },
-                                        diffCells = liveFrameRing.lastObservedDiffCells(),
-                                        repeatCount = sameFailureCount,
-                                    )
+                                ensureActive()
+                                if (closed || generation != startGen || !v.current()) return@launch
+                                recordAction(step, act, ok, fresh)
+                                if (!ok) {
+                                    if (stopOnFailure(act)) return@launch
                                     val failMsg = SkydiveVoiceActionSync.verifiedOutcomeSpeech(
                                         act, decision.say, ok = false,
                                         diagnostic = lastActionDiagnostic, userMessage = lastActionUserMessage,
@@ -1665,16 +1999,10 @@ class SolUniversalSkydiveService : Service() {
                                         speakSynced(failMsg)
                                         stepSpoken = true
                                     }
-                                    if (lastActionDiagnostic.startsWith("protected") ||
-                                        lastActionDiagnostic == "already_on_main_display" ||
-                                        lastActionDiagnostic == "app_not_installed"
-                                    ) {
-                                        rememberTurn(goal, failMsg ?: lastActionDiagnostic)
-                                        return@launch
-                                    }
                                     break
                                 }
                                 lastSucceededAct = act
+                                if (SkydiveVoiceSubmission.isSubmit(act)) break
                             }
                         }
                     }
@@ -1701,13 +2029,17 @@ class SolUniversalSkydiveService : Service() {
                 throw e
             } catch (e: Exception) {
                 Log.w("SolUniversalSkydive", "Goal interrupted: " + e.javaClass.simpleName)
-                _state.update { it.copy(statusText = "这次操作没完成，请再试一次") }
+                if (generation == startGen && !closed) {
+                    val message = if (question != null) "回答中断，未操作手机。" else "这次操作没完成，请再试一次"
+                    _state.update { it.copy(statusText = message) }
+                }
             } finally {
                 pendingTools?.let { feedback ->
                     feedback.channel.finishTools(feedback.calls, feedback.ok, feedback.detail, feedback.epoch)
                     reconnectIfRetired(feedback.channel)
                 }
                 if (generation == startGen) {
+                    checkReceipt = null
                     activeGoalJob = null
                     _state.update { it.copy(busy = false) }
                     touchSessionActivity()
@@ -1722,6 +2054,7 @@ class SolUniversalSkydiveService : Service() {
         if (virtualScreenMode) {
             boundVd?.let { vd ->
                 val tint = ai.sol.next.os.SolScreenInkOverlay.parseInkColor(ink.color).toLong() and 0xFFFFFFFFL
+                val radius = if (ink.kind == "caption") 0 else ink.radius
                 when (ink.kind) {
                     "clear" -> ai.sol.next.bg.SkydiveVirtualHud.clear(vd.displayId)
                     "arrow" -> ai.sol.next.bg.SkydiveVirtualHud.emitSwipe(
@@ -1735,12 +2068,12 @@ class SolUniversalSkydiveService : Service() {
                     )
                     else -> ai.sol.next.bg.SkydiveVirtualHud.emitHighlight(
                         displayId = vd.displayId,
-                        nx1 = (ink.x - ink.radius).coerceIn(0, 999).toFloat(),
-                        ny1 = (ink.y - ink.radius).coerceIn(0, 999).toFloat(),
-                        nx2 = (ink.x + ink.radius).coerceIn(0, 999).toFloat(),
-                        ny2 = (ink.y + ink.radius).coerceIn(0, 999).toFloat(),
+                        nx1 = (ink.x - radius).coerceIn(0, 999).toFloat(),
+                        ny1 = (ink.y - radius).coerceIn(0, 999).toFloat(),
+                        nx2 = (ink.x + radius).coerceIn(0, 999).toFloat(),
+                        ny2 = (ink.y + radius).coerceIn(0, 999).toFloat(),
                         label = ink.text,
-                        style = if (ink.kind == "caption") "box" else "circle",
+                        style = if (ink.kind == "caption") "caption" else "circle",
                         colorArgb = tint,
                     )
                 }
@@ -1754,23 +2087,51 @@ class SolUniversalSkydiveService : Service() {
         }
     }
 
+    private suspend fun quietInput(expected: Long, input: suspend () -> Boolean): Boolean {
+        val capture = captureGeneration
+        val result = speakerChecks.withQuietInput(capture, actionLane, current = {
+            !closed && generation == expected && (capture == captureGeneration || muted)
+        }, input = input)
+        if (result != true && generation == expected && !closed &&
+            (result == null || lastActionDiagnostic == "voice_input_pending" ||
+                (speakerChecks.waiting(captureGeneration) && !SkydiveVoiceActionSync.terminalFailure(lastActionDiagnostic)))) {
+            // A proposal that outlived the speech window is no longer fresh.
+            // Do not ask the model to retry it or narrate a failure over speech.
+            lastActionDiagnostic = "voice_input_pending"
+            lastActionUserMessage = ""
+            _state.update { it.copy(statusText = "听到新的语音，已暂停这一步") }
+        }
+        return result == true
+    }
+
     private suspend fun executeGuarded(
         action: SolUniversalSkydiveEngine.ActionInstruction,
         source: Observation,
         goal: String,
         expectedGeneration: Long,
+    ): Boolean = quietInput(expectedGeneration) { executeGuardedLocked(action, source, goal, expectedGeneration) }
+
+    private suspend fun executeGuardedLocked(
+        action: SolUniversalSkydiveEngine.ActionInstruction,
+        source: Observation,
+        goal: String,
+        expectedGeneration: Long,
+        verifiedLaunch: String? = null,
+        stillOwned: () -> Boolean = { true },
     ): Boolean {
-        fun current() = !closed && expectedGeneration == generation && !slotHumanTakenOver && vision?.current() == true &&
+        currentCoroutineContext().ensureActive()
+        lastActionDiagnostic = ""
+        lastActionUserMessage = ""
+        fun current() = !closed && expectedGeneration == generation && !slotHumanTakenOver &&
+            overlays?.editingLiveText != true && vision?.current() == true &&
             dockTicket?.let { DockSkydiveVoice.bound(this@SolUniversalSkydiveService, it) } != false
         fun reject(message: String): Boolean {
             lastActionDiagnostic = message
             return false
         }
         // Wait before (never after) revalidating the page and target.
-        val captureId = captureGeneration
-        if (speakerChecks.waiting(captureId) &&
-            !speakerChecks.awaitQuiet(captureId) { captureGeneration == captureId && current() }
-        ) return reject("voice_input_pending")
+        if (SkydiveLiveControl.paced(action.type)) SkydivePace.beforeAction(app)
+        if (speakerChecks.waiting(captureGeneration)) return reject("voice_input_pending")
         if (!current()) return false
         val verifyOcr = SkydiveActionGuard.requiresOcr(action, source.screen)
         suspend fun checkTarget() = captureSpatialSnapshot(emptySet(), treeOnly = !verifyOcr,
@@ -1804,8 +2165,10 @@ class SolUniversalSkydiveService : Service() {
         }
         if (!SkydiveActionGuard.allows(effectiveAction, live, goal, false, app.settings.currentSensitivePolicy())) return reject("protected_target")
         if (!current()) return false
+        if (speakerChecks.waiting(captureGeneration)) return reject("voice_input_pending")
         if (!playingTts) phase(SkydiveVoicePhase.ACTING)
-        val settled = effectiveAction.type in listOf("click", "double_click", "long_press", "scroll", "drag", "open_app", "type_text", "wait")
+        val settled = effectiveAction.type in listOf("click", "double_click", "long_press", "scroll", "drag", "open_app", "type_text", "wait") ||
+            SkydiveVoiceSubmission.isSubmit(effectiveAction)
         val baseline = if (settled) null else vd?.captureLumaBaseline()
         if (vd == null && effectiveAction.type == "type_text" && effectiveAction.hasCoords) {
             val editor = SkydiveActionGuard.editorForInput(effectiveAction, live) ?: return reject("stale_screen (ambiguous editor)")
@@ -1825,7 +2188,11 @@ class SolUniversalSkydiveService : Service() {
             }
         }
         if (!current()) return false
-        val ok = executeAction(effectiveAction)
+        val ok = if (verifiedLaunch != null) {
+            if (!virtualScreenMode || effectiveAction.type != "open_app" || !stillOwned()) return false
+            touchSessionActivity()
+            executeActionOnVirtualDisplay(effectiveAction, verifiedLaunch, stillOwned)
+        } else executeAction(effectiveAction)
         if (!ok || !current()) return false
         when {
             effectiveAction.type == "wait" -> delay(effectiveAction.waitMs)
@@ -1871,6 +2238,10 @@ class SolUniversalSkydiveService : Service() {
 
     private suspend fun executeAction(act: SolUniversalSkydiveEngine.ActionInstruction): Boolean {
         lastActionUserMessage = ""
+        if (overlays?.editingLiveText == true) {
+            lastActionDiagnostic = "protected_window"
+            return false
+        }
         if (speakerChecks.waiting(captureGeneration)) {
             lastActionDiagnostic = "voice_input_pending"
             return false
@@ -1977,10 +2348,11 @@ class SolUniversalSkydiveService : Service() {
                         SolShellUiTree.focusedEditorKey(0, editor) != null && resolveSafeWindow()?.let {
                             it.first == safe.first && it.second == safe.second
                         } == true
+                    fun canWrite() = stillSafe() && !speakerChecks.waiting(captureGeneration)
                     val outcome = SkydiveActionPolicy.verifyText(act.text, act.clear, read = {
                         if (!stillSafe()) null else if (editor.isShowingHintText) "" else editor.text?.toString().orEmpty()
                     }, signals = ai.sol.next.bg.SkydiveReadback.mainWindow(safe.second)) { method, original, expected ->
-                        if (!stillSafe() || SolShellUiTree.focusedEditorKey(0, editor, original) == null) false else when (method) {
+                        if (!canWrite() || SolShellUiTree.focusedEditorKey(0, editor, original) == null) false else when (method) {
                             SkydiveActionPolicy.Write.SET_TEXT -> editor.performAction(
                                 AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
                                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expected)
@@ -1989,14 +2361,14 @@ class SolUniversalSkydiveService : Service() {
                             SkydiveActionPolicy.Write.PASTE -> access.performClipboardPasteOnDisplay(0, expected, clearFirst = true)
                             SkydiveActionPolicy.Write.IME -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                 safe.third?.windowId == safe.first && SolShellUiTree.selectVerifiedDraft(0, editor, original) &&
-                                stillSafe() && safe.third == access.currentImeBinding() && SolA11yImeInjector.commitTextDirect(
+                                canWrite() && safe.third == access.currentImeBinding() && SolA11yImeInjector.commitTextDirect(
                                     access, safe.third, expected, clearFirst = false, expectedPackage = safe.second,
                                 )
                             SkydiveActionPolicy.Write.INJECT -> false
                         }
                     }
                     if (!outcome.changed) lastActionDiagnostic = "no_ui_change (${outcome.mode})"
-                    outcome.changed && (!act.submit || (stillSafe() && access.performImeAction("enter")))
+                    outcome.changed && (!act.submit || (canWrite() && access.performImeAction("enter")))
                 } finally {
                     runCatching { editor.recycle() }
                 }
@@ -2004,20 +2376,27 @@ class SolUniversalSkydiveService : Service() {
             "press_key" -> {
                 val safe = resolveSafeWindow() ?: return false
                 overlays?.dismissGreeting()
-                SkydiveInput.pressDefault(access, act.key, safe.first, safe.second, safe.third, ::openAppDrawer)
+                !speakerChecks.waiting(captureGeneration) &&
+                    SkydiveInput.pressDefault(access, act.key, safe.first, safe.second, safe.third, ::openAppDrawer)
             }
             else -> false
         }
     }
 
-    private suspend fun executeActionOnVirtualDisplay(act: SolUniversalSkydiveEngine.ActionInstruction): Boolean =
+    private suspend fun executeActionOnVirtualDisplay(
+        act: SolUniversalSkydiveEngine.ActionInstruction, verifiedLaunch: String? = null,
+        stillOwned: () -> Boolean = { true },
+    ): Boolean =
         withContext(Dispatchers.IO) {
             val vd = boundVd ?: return@withContext false
             val slotId = boundSlotId ?: return@withContext false
             val job = currentCoroutineContext()[Job]
-            fun canAct() = job?.isActive == true && !closed && !slotHumanTakenOver && boundVd === vd &&
+            fun canAct() = job?.isActive == true && stillOwned() && !closed && !slotHumanTakenOver && boundVd === vd &&
                 dockTicket?.let { DockSkydiveVoice.bound(this@SolUniversalSkydiveService, it) } != false &&
                 app.vscreenPool.ownsSkydiveDisplay(slotId, vd) && vision?.current() == true
+            // Recheck before each new injection, but keep verifying an event
+            // already dispatched. In particular never replay an uncertain Enter.
+            fun canInput() = canAct() && !speakerChecks.waiting(captureGeneration)
             fun verified(out: ai.sol.next.bg.SkydiveActionOutcome): Boolean {
                 if (!out.changed) lastActionDiagnostic = when {
                     out.mode.startsWith("protected_") || out.mode.startsWith("stale_") -> out.mode
@@ -2025,18 +2404,55 @@ class SolUniversalSkydiveService : Service() {
                 }
                 return out.changed
             }
-            if (!canAct()) return@withContext false
+            suspend fun submitOnce(pkg: String, win: String): Boolean {
+                // A changed frame can be an editor cursor or a suggestion. Verify a native
+                // transition after Enter, even when the input transport loses its reply.
+                fun read() = app.skydiveCore.readScreenTree(vd, recordState = false, refreshNodes = true,
+                    sequenceRead = true, freshShell = true)
+                fun sameEditor() = canAct() && pkg.isNotBlank() && pkg == vd.topPackage().trim() &&
+                    win == quickVirtualWindowSig(vd.displayId) && !speakerChecks.waiting(captureGeneration)
+                lastActionDiagnostic = "submit_unconfirmed"
+                if (!sameEditor()) return false
+                val before = read()
+                if (before.displayId != vd.displayId || before.pkg != pkg || before.translatedRoot ||
+                    before.items.isEmpty() || before.items.any { it.isPassword } ||
+                    (act.type == "type_text" && before.items.singleOrNull { it.editable && it.focused } == null) ||
+                    !sameEditor()) return false
+                val confirmed = SkydiveVoiceSubmission.once(::canAct,
+                    send = { SkydiveInput.pressVirtual(vd, "enter", ::sameEditor) },
+                    verify = {
+                        val deadline = SystemClock.uptimeMillis() + 750L
+                        var visible = false
+                        while (canAct()) {
+                            val seen = vd.frameSequence.value
+                            val after = read()
+                            val nowWindow = quickVirtualWindowSig(vd.displayId)
+                            val changed = win.isNotBlank() && nowWindow.isNotBlank() && nowWindow != win
+                            if (SkydiveVoiceSubmission.confirmed(before, after, changed)) {
+                                visible = true
+                                break
+                            }
+                            val remaining = deadline - SystemClock.uptimeMillis()
+                            if (remaining <= 0 || !canAct()) break
+                            SkydiveFeedback.waitForPulse(vd.frameSequence, seen, minOf(85L, remaining), minGap = 30L)
+                        }
+                        visible
+                    })
+                if (confirmed) lastActionDiagnostic = ""
+                return confirmed
+            }
+            if (!canInput()) return@withContext false
             vd.boostPreview(if (act.type == "open_app") 5_000L else 1_500L)
             val ok = when (act.type) {
                 "wait" -> true
                 "back" -> vd.injectKey(android.view.KeyEvent.KEYCODE_BACK)
                 "home", "spotlight" -> {
                     vd.startComponent(SolSkydiveHomeActivity.COMPONENT_NAME) ||
-                        vd.injectKey(android.view.KeyEvent.KEYCODE_HOME)
+                        (canInput() && vd.injectKey(android.view.KeyEvent.KEYCODE_HOME))
                 }
                 "recents" -> vd.injectKey(android.view.KeyEvent.KEYCODE_APP_SWITCH)
                 "open_app" -> {
-                    val pkg = ai.sol.next.bg.SkydiveVirtualCore.lookupFastAppAlias(act.text)
+                    val pkg = verifiedLaunch ?: ai.sol.next.bg.SkydiveVirtualCore.lookupFastAppAlias(act.text)
                         ?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
                         ?: resolveLaunchablePackage(act.text)
                     if (pkg == null) {
@@ -2045,6 +2461,7 @@ class SolUniversalSkydiveService : Service() {
                         return@withContext false
                     }
                     val d0Fg = SolOsAccessibilityService.instance?.foregroundPackageOnDefaultDisplay()
+                        ?.takeIf { it.isNotBlank() } ?: SolOsAccessibilityService.foregroundPkg.value
                     if (d0Fg.equals(pkg, ignoreCase = true)) {
                         val message = "「${act.text}」正在主屏前台使用，请先切回 Codex Go，再让我在虚拟屏打开。"
                         lastActionDiagnostic = "already_on_main_display"
@@ -2053,47 +2470,62 @@ class SolUniversalSkydiveService : Service() {
                         overlays?.announce(message)
                         return@withContext false
                     }
-                    SolSkydiveRecentApps.record(this@SolUniversalSkydiveService, pkg)
-                    if (!canAct()) return@withContext false
-                    app.vscreenPool.ensureSlotVisibleForSkydive(slotId)
-                    app.vscreenPool.updateSkydiveSlotProgress(slotId, "正在打开 ${act.text}", pkg, "running")
-                    vd.setPreviewVisible(true)
-                    vd.boostPreview(5_000L)
-                    val alreadyTop = vd.topPackage().equals(pkg, ignoreCase = true)
-                    val started = alreadyTop || vd.startApp(pkg)
-                    var foreground = false
-                    if (started) {
-                        // Heavy e-commerce apps (e.g., Taobao) take 4–6.5s on cold start; warm apps still finish <300ms.
-                        val deadline = SystemClock.uptimeMillis() + 6_500L
-                        while (SystemClock.uptimeMillis() < deadline && canAct()) {
-                            val fg = vd.topPackage().ifBlank { SolOsAccessibilityService.foregroundPackageForDisplay(vd.displayId) }
-                            if (fg.equals(pkg, ignoreCase = true) &&
-                                vd.displayState.value == ai.sol.next.bg.SolVirtualDisplay.DisplayContentState.ACTIVE
-                            ) {
-                                foreground = true
-                                break
-                            }
-                            vd.requestImmediateFrameAndAwait(90L)
-                        }
-                        // Cold-start splash guard: let bare splash logo transition to interactive UI (up to 400ms).
-                        if (foreground && !alreadyTop && canAct() && app.skydiveCore.readScreenTree(vd).items.size <= 1) {
-                            val splashDeadline = SystemClock.uptimeMillis() + 400L
-                            while (SystemClock.uptimeMillis() < splashDeadline && canAct()) {
-                                delay(80L)
-                                if (app.skydiveCore.readScreenTree(vd).items.size >= 2) break
-                            }
-                        }
+                    if (!canInput()) return@withContext false
+                    val pool = app.vscreenPool
+                    val launch = pool.reserveVoiceLaunch(slotId, vd, pkg, act.text, dockTicket != null)
+                    if (launch == null) {
+                        lastActionDiagnostic = "launch_conflict"
+                        return@withContext false
                     }
-                    if (foreground && canAct()) {
-                        vd.requestImmediateFrameAndAwait(160L)
-                        app.vscreenPool.updateSkydiveSlotProgress(slotId, "已打开 ${act.text}", pkg, "idle")
-                        app.vscreenPool.ensureSlotVisibleForSkydive(slotId)
+                    var confirmed = false
+                    var applied = false
+                    try {
+                        if (!canInput()) return@withContext false
+                        pool.ensureSlotVisibleForSkydive(slotId)
+                        vd.setPreviewVisible(true)
+                        vd.boostPreview(5_000L)
+                        val alreadyTop = vd.topPackage().equals(pkg, ignoreCase = true)
+                        val started = alreadyTop || (canInput() && vd.startApp(pkg))
+                        var foreground = false
+                        if (started) {
+                            // Heavy e-commerce apps (e.g., Taobao) take 4–6.5s on cold start; warm apps still finish <300ms.
+                            val deadline = SystemClock.uptimeMillis() + 6_500L
+                            while (SystemClock.uptimeMillis() < deadline && canAct()) {
+                                val fg = vd.topPackage().ifBlank { SolOsAccessibilityService.foregroundPackageForDisplay(vd.displayId) }
+                                if (fg.equals(pkg, ignoreCase = true) &&
+                                    vd.displayState.value == ai.sol.next.bg.SolVirtualDisplay.DisplayContentState.ACTIVE
+                                ) {
+                                    foreground = true
+                                    break
+                                }
+                                vd.requestImmediateFrameAndAwait(90L)
+                            }
+                            // Cold-start splash guard: let bare splash logo transition to interactive UI (up to 400ms).
+                            if (foreground && !alreadyTop && canAct() && app.skydiveCore.readScreenTree(vd, recordState = false).items.size <= 1) {
+                                val splashDeadline = SystemClock.uptimeMillis() + 400L
+                                while (SystemClock.uptimeMillis() < splashDeadline && canAct()) {
+                                    delay(80L)
+                                    if (app.skydiveCore.readScreenTree(vd, recordState = false).items.size >= 2) break
+                                }
+                            }
+                        }
+                        if (foreground && canAct()) {
+                            vd.requestImmediateFrame()
+                            confirmed = vd.topPackage().trim().equals(pkg, true) &&
+                                vd.displayState.value == SolVirtualDisplay.DisplayContentState.ACTIVE && canAct()
+                        }
+                    } finally {
+                        applied = pool.finishVoiceLaunch(slotId, launch, confirmed && job?.isActive == true && !closed)
+                    }
+                    if (applied && canAct()) {
+                        SolSkydiveRecentApps.record(this@SolUniversalSkydiveService, pkg)
+                        pool.ensureSlotVisibleForSkydive(slotId)
+                        true
                     } else {
-                        app.vscreenPool.updateSkydiveSlotProgress(slotId, "打开 ${act.text} 未就绪", null, "idle")
                         lastActionDiagnostic = "no_ui_change (launch_unconfirmed)"
                         lastActionUserMessage = "「${act.text}」加载较慢，虚拟屏还在渲染中，请稍候或再试一次。"
+                        false
                     }
-                    foreground && canAct()
                 }
                 "click", "double_click", "long_press" -> {
                     val (nx, ny) = if (act.elementId != null || act.targetLabel.isNotBlank()) {
@@ -2109,7 +2541,7 @@ class SolUniversalSkydiveService : Service() {
                     val isDouble = act.type == "double_click"
                     verified(app.skydiveCore.performVerifiedTap(
                         vd, nx, ny, longPress = isLong, clicks = if (isDouble) 2 else 1,
-                        label = if (isDouble) "双击" else if (isLong) "长按" else "点击", canAct = ::canAct,
+                        label = if (isDouble) "双击" else if (isLong) "长按" else "点击", canAct = ::canInput,
                     ))
                 }
                 "drag" -> {
@@ -2119,19 +2551,19 @@ class SolUniversalSkydiveService : Service() {
                     val y2 = act.toY.coerceIn(0, 999)
                     val dur = ai.sol.next.bg.SolAntiFlingSwipe.computeDurationMs(x1, y1, x2, y2, 280L)
                     ai.sol.next.bg.SkydiveVirtualHud.emitSwipe(vd.displayId, x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), dur, "滑动")
-                    verified(app.skydiveCore.performVerifiedSwipe(vd, x1, y1, x2, y2, 280L, canAct = ::canAct))
+                    verified(app.skydiveCore.performVerifiedSwipe(vd, x1, y1, x2, y2, 280L, canAct = ::canInput))
                 }
                 "open_url" -> {
                     val url = SkydiveInput.safeUrl(act.text) ?: return@withContext false
                     ai.sol.next.bg.SkydiveVirtualHud.emitStatus(vd.displayId, "打开链接…")
-                    canAct() && vd.startUri(Intent.ACTION_VIEW, url)
+                    canInput() && vd.startUri(Intent.ACTION_VIEW, url)
                 }
                 "pinch" -> {
                     val cx = act.x.coerceIn(0, 999)
                     val cy = act.y.coerceIn(0, 999)
                     val scale = act.scale.coerceIn(0.25f, 4.0f)
                     ai.sol.next.bg.SkydiveVirtualHud.emitPinch(vd.displayId, cx.toFloat(), cy.toFloat(), scale, 320L)
-                    canAct() && vd.injectPinchNorm(cx, cy, scale, 320L)
+                    canInput() && vd.injectPinchNorm(cx, cy, scale, 320L)
                 }
                 "scroll" -> {
                     val (fx, fy, tx, ty) = SolUniversalSkydiveEngine.scrollPath(act)
@@ -2142,14 +2574,14 @@ class SolUniversalSkydiveService : Service() {
                     val total = if (standard) dur + ai.sol.next.bg.SolAntiFlingSwipe.SCROLL_TAIL_MS else dur
                     ai.sol.next.bg.SkydiveVirtualHud.emitSwipe(vd.displayId, fx.toFloat(), fy.toFloat(), tx.toFloat(), ty.toFloat(), total, "滚动")
                     verified(app.skydiveCore.performVerifiedSwipe(vd, fx, fy, tx, ty, dur,
-                        standardScroll = standard, canAct = ::canAct))
+                        standardScroll = standard, canAct = ::canInput))
                 }
                 "type_text" -> {
                     val pkg = vd.topPackage().trim()
                     val win = quickVirtualWindowSig(vd.displayId)
                     fun sameEditorScreen() = canAct() && SkydiveActionPolicy.sameScreen(
                         pkg, win, vd.topPackage().trim(), quickVirtualWindowSig(vd.displayId),
-                    )
+                    ) && !speakerChecks.waiting(captureGeneration)
                     if (act.hasCoords) {
                         fun editorAtPoint() = app.skydiveCore.readScreenTree(vd, recordState = false).items
                             .singleOrNull { it.editable && !it.isPassword && act.x in it.nl..it.nr && act.y in it.nt..it.nb }
@@ -2174,26 +2606,11 @@ class SolUniversalSkydiveService : Service() {
                     ai.sol.next.bg.SkydiveVirtualHud.emitType(vd.displayId,
                         if (act.hasCoords) act.x.toFloat() else -1f, if (act.hasCoords) act.y.toFloat() else -1f, act.text)
                     val typed = verified(app.skydiveCore.performVerifiedText(vd, act.text, act.clear, ::sameEditorScreen))
-                    if (!typed || !act.submit) typed else {
-                        if (!sameEditorScreen()) return@withContext false
-                        val (hash, grid) = vd.captureLumaBaseline()
-                        val accepted = vd.injectKey(android.view.KeyEvent.KEYCODE_ENTER)
-                        val settle = vd.skydiveSettle(hash, grid, beforeWindowSig = win, minWaitMs = 45L,
-                            quietWindowMs = 60L, maxWaitMs = 300L, windowSigProvider = { quickVirtualWindowSig(vd.displayId) })
-                        if (settle.changed || settle.windowChanged) true else {
-                            // Never replay a send, purchase or destructive confirmation on an ambiguous outcome.
-                            val search = if (!sameEditorScreen()) null else app.skydiveCore.readScreenTree(vd).items
-                                .singleOrNull { it.clickable && !it.isPassword &&
-                                    (it.label == "搜索" || it.label.equals("search", true)) }
-                            if (search == null) {
-                                lastActionDiagnostic = "text_verified (submit_unconfirmed, accepted=$accepted)"
-                                false
-                            } else verified(app.skydiveCore.performVerifiedTap(vd, search.nx, search.ny,
-                                label = search.label, canAct = ::sameEditorScreen))
-                        }
-                    }
+                    if (!typed || !act.submit) typed else submitOnce(pkg, win)
                 }
-                "press_key" -> SkydiveInput.pressVirtual(vd, act.key, ::canAct)
+                "press_key" -> if (SkydiveVoiceSubmission.isSubmit(act))
+                    submitOnce(vd.topPackage().trim(), quickVirtualWindowSig(vd.displayId))
+                    else SkydiveInput.pressVirtual(vd, act.key, ::canInput)
                 else -> false
             }
             runCatching {
@@ -2222,6 +2639,7 @@ class SolUniversalSkydiveService : Service() {
         val access = ax ?: return false
         val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
         val launcherPkg = home?.activityInfo?.packageName
+        if (speakerChecks.waiting(captureGeneration)) return false
         if (launcherPkg != null) {
             val ok = runCatching {
                 access.startActivity(Intent(Intent.ACTION_ALL_APPS).setPackage(launcherPkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -2229,13 +2647,15 @@ class SolUniversalSkydiveService : Service() {
             }.getOrDefault(false)
             if (ok) return true
         }
-        return access.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        return !speakerChecks.waiting(captureGeneration) &&
+            access.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
 
     private fun launchAppByName(query: String): Boolean {
         val access = ax ?: return false
         val pkg = resolveLaunchablePackage(query) ?: return false
         val launch = packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return false
+        if (speakerChecks.waiting(captureGeneration)) return false
         return runCatching {
             access.startActivity(launch)
             true
@@ -2244,7 +2664,13 @@ class SolUniversalSkydiveService : Service() {
 
     // ── Continuous Voice Listening (4-Tier Cascade: Cloud ASR -> Offline SenseVoice -> Verified System ASR -> Auto-Provision SenseVoice) ──
 
-    private fun startContinuousVoice() {
+    private fun hasValidatedInternet() = runCatching {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(true)
+
+    private fun startContinuousVoice(warmTransport: Boolean = true) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             _state.update { it.copy(statusText = "未授麦克风权限，无法进入实时语音") }
             return
@@ -2275,70 +2701,137 @@ class SolUniversalSkydiveService : Service() {
                 _state.update { it.copy(headsetActive = headsetActive) }
             }
         }
-        // Prepare only the selected route's transport while the microphone starts.
-        // SolMeshClient throttles this probe and sends no provider credential.
-        app.appScope.launch(Dispatchers.IO) {
-            runCatching { app.mesh.warmConnections() }
-            if (app.realtimeVoicePrefs.state.value.useBuiltInFreeCloudVoice && app.managedVoice("transcription") == null) {
-                runCatching { SolFreeCloudVoice.warmConnection() }
-            }
-        }
         stopActiveRecorder()
+        transcription.interrupt()
         voiceJob?.cancel()
         voiceJob = scope.launch {
             // Tier 1: User-configured BYOK Cloud ASR (Voice profile or SolVoiceAsrPrefs; strictly skipped in LOCAL_ONLY mode)
-            val rtVoiceCfg = runCatching { app.realtimeVoicePrefs.state.value }.getOrNull()
-            val localOnly = rtVoiceCfg?.engineMode == ai.sol.next.voice.SolVoiceEngineMode.LOCAL_ONLY
-            val dockRoute = if (localOnly) null else runCatching {
-                DockVoiceRoute.from(app.ccSwitch.explicitModuleProfile("voice"))?.takeIf { it.recognizes }
-            }.getOrNull()
-            val cloudConfig = if (localOnly) null else runCatching {
+            val policy = MobileVoicePolicy(app)
+            val rtVoiceCfg = app.realtimeVoicePrefs.state.value
+            val localOnly = rtVoiceCfg.engineMode == SolVoiceEngineMode.LOCAL_ONLY
+            if (warmTransport && !localOnly && !muted) launch(Dispatchers.IO) {
+                if (!closed && !muted && app.realtimeVoicePrefs.state.value.engineMode != SolVoiceEngineMode.LOCAL_ONLY)
+                    runCatching { app.mesh.warmConnections() }
+            }
+            val selectedProfile = if (localOnly) null else app.ccSwitch.explicitModuleProfile("voice")
+            val dockRoute = DockVoiceRoute.from(selectedProfile)?.takeIf { it.recognizes }
+            val legacy = if (localOnly || dockRoute != null) null else app.liveVoice.asrPrefs.state.value
+            val cloudConfig = if (legacy == null) null else {
                 app.realtimeVoicePrefs.getCloudAsrConfig()
                     .takeIf { it.configured && it.provider != SolAsrProvider.SYSTEM_NATIVE && it.provider != SolAsrProvider.SOL_FREE_CLOUD }
-                    ?: app.liveVoice.asrPrefs.state.value
-            }.getOrNull()
-                ?.takeIf { it.configured && it.provider != SolAsrProvider.SYSTEM_NATIVE && it.provider != SolAsrProvider.SOL_FREE_CLOUD }
-            if (dockRoute != null) {
-                val idle = "虚拟屏实时语音监听中（云端语音）· 请直接开口"
-                _state.update { it.copy(statusText = idle) }
-                runPcmCaptureLoop(
-                    idleStatus = idle,
-                    transcribe = { pcm ->
-                        val wav = encodePcm16ToWav(pcm)
-                        val capture = captureGeneration
-                        val cloud = withContext(Dispatchers.IO) {
-                            dockRoute.transcribeLive(wav) {
-                                !closed && !muted && captureGeneration == capture &&
-                                    dockRoute.unchanged(app.ccSwitch.explicitModuleProfile("voice"))
-                            }.orEmpty().trim()
-                        }
-                        cloud.ifBlank { transcribeWithInstalledSenseVoice(pcm) }
-                    },
-                )
-                return@launch
+                    ?: legacy.takeIf { it.configured && it.provider != SolAsrProvider.SYSTEM_NATIVE && it.provider != SolAsrProvider.SOL_FREE_CLOUD }
             }
-            if (cloudConfig != null) {
-                // Leave time inside the 40s turn budget for both attempts and the installed offline fallback.
-                val cloudAsr = SolCloudAsrEngine(SolCloudAsrClient.sharedVoiceHttp.newBuilder()
-                    .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build())
-                val idle = "虚拟屏实时语音监听中（${cloudConfig.provider.labelZh}）· 请直接开口"
+            if (dockRoute != null || cloudConfig != null) {
+                val owner = currentOwner()
+                val changed = java.util.concurrent.atomic.AtomicBoolean(false)
+                fun selected() = !closed && active === this@SolUniversalSkydiveService && !changed.get() &&
+                    owner == currentOwner() && policy.permitsCloud() &&
+                    sameVoiceRoute(selectedProfile, app.ccSwitch.explicitModuleProfile("voice")) &&
+                    (legacy == null || legacy == app.liveVoice.asrPrefs.state.value)
+                val session = DockLiveAsr(SystemClock::elapsedRealtime)
+                val cloudHttp = if (cloudConfig == null) null else SolCloudAsrClient.sharedVoiceHttp.newBuilder()
+                    .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build()
+                val idle = "实时语音监听中（${cloudConfig?.provider?.labelZh ?: "云端语音"}）· 请直接开口"
                 _state.update { it.copy(statusText = idle) }
-                runPcmCaptureLoop(
-                    idleStatus = idle,
-                    transcribe = { pcm ->
-                        val cloudText = withContext(Dispatchers.IO) {
-                            val pcmShorts = ai.sol.next.canvas.MobileLiveTalk.pcm16LeToShortArray(pcm)
-                            // transcribeAuto owns the single transient retry. Never multiply attempts here.
-                            val out = runCatching { cloudAsr.transcribeAuto(pcmShorts, 16_000, cloudConfig) }.getOrNull()
-                            (out?.result as? SolAsrResult.Text)?.text?.trim().orEmpty()
-                        }
-                        cloudText.ifBlank { transcribeWithInstalledSenseVoice(pcm) }
+                val watcher = launch {
+                    merge(app.realtimeVoicePrefs.configVersion.map { Unit }, app.ccSwitch.state.map { Unit },
+                        app.auth.account.map { Unit }, app.liveVoice.asrPrefs.state.map { Unit }).first { !selected() }
+                    if (closed || active !== this@SolUniversalSkydiveService) return@launch
+                    changed.set(true)
+                    // A newly selected endpoint needs a fresh, intentional microphone period.
+                    setMicrophoneMuted(true)
+                    stopActiveRecorder()
+                }
+                val backup = senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
+                val warmup = SpeechFallbackWarmup()
+                // The direct endpoint alone owns its 404 hold. A preview cannot extend
+                // that hold, decide whether to upload, or bypass the normal local callback.
+                val preview = if (dockRoute == null) null else LocalDecodeWindow(
+                    CoroutineScope(coroutineContext + bgAsrDispatcher),
+                    cacheOnlyWhile = { stamp ->
+                        !closed && !muted && !playingTts && backup.isLoaded &&
+                            stamp == captureGeneration && session.mayPrepareFallback(stamp)
                     },
-                )
+                ) { pcm ->
+                    val capture = captureGeneration
+                    fun permitted() = !muted && !playingTts && capture == captureGeneration &&
+                        session.mayPrepareFallback(capture) && selected() && backup.isModelDownloaded &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    if (!permitted()) return@LocalDecodeWindow ""
+                    val text = backup.transcribe(
+                        pcm16 = ai.sol.next.canvas.MobileLiveTalk.pcm16LeToShortArray(pcm),
+                        languageId = SolSenseVoiceOnDeviceEngine.LANG_AUTO, withItn = true,
+                    ).text.trim()
+                    if (permitted()) text else ""
+                }
+                fun prepareBackup() {
+                    warmup.onSpeech(this, bgAsrDispatcher,
+                        eligible = {
+                            !muted && !playingTts && selected() &&
+                                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        },
+                        load = { SpeechFallbackWarmup.loadInstalled(app, backup) },
+                        report = { ready -> voiceTrace { "http_local_ready=$ready" } })
+                }
+                try {
+                    runPcmCaptureLoop(idleStatus = idle, shouldExit = changed::get, onSpeech = ::prepareBackup,
+                        fallbackPreview = preview) { pcm ->
+                        val capture = captureGeneration
+                        fun current() = !muted && capture == captureGeneration && selected() &&
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (!current()) return@runPcmCaptureLoop ""
+                        val text = if (dockRoute != null) {
+                            dockRoute.transcribeLive(
+                                encodePcm16ToWav(pcm), session, capture,
+                                localReady = { SolSenseVoiceModelManager.isReady(app) },
+                                local = {
+                                    val early = preview?.takeBackup(pcm)
+                                    when {
+                                        !current() -> ""
+                                        early != null -> {
+                                            voiceTrace { "local_overlap=hit" }
+                                            early
+                                        }
+                                        preview != null -> preview.finalDecode(pcm.size) { transcribeWithInstalledSenseVoice(pcm) }
+                                        else -> transcribeWithInstalledSenseVoice(pcm)
+                                    }
+                                },
+                                onDenied = { throw VoiceAuthorizationDenied() },
+                                current = ::current,
+                            ).orEmpty()
+                        } else {
+                            // The legacy engine already owns its retry. Keep its typed failure:
+                            // a refusal or valid silence must never cause a second interpretation.
+                            val result = LiveAsrRequest.execute {
+                                if (!current()) return@execute null
+                                val engine = SolCloudAsrEngine(client(checkNotNull(cloudHttp)))
+                                val samples = ai.sol.next.canvas.MobileLiveTalk.pcm16LeToShortArray(pcm)
+                                engine.transcribeAuto(samples, 16_000, checkNotNull(cloudConfig)).result
+                            }
+                            when {
+                                !current() -> ""
+                                result is SolAsrResult.Text -> result.text.trim()
+                                result is SolAsrResult.Failure && result.kind == SolAsrResult.Kind.AUTH ->
+                                    throw VoiceAuthorizationDenied()
+                                result is SolAsrResult.Failure && DockLiveAsr.mayDecodeLegacy(result) ->
+                                    transcribeWithInstalledSenseVoice(pcm)
+                                else -> ""
+                            }
+                        }
+                        currentCoroutineContext().ensureActive()
+                        if (current()) text else ""
+                    }
+                } finally {
+                    watcher.cancel()
+                }
+                if (changed.get() && !closed && active === this@SolUniversalSkydiveService) {
+                    startContinuousVoice(warmTransport = false)
+                    if (muted) _state.update { it.copy(statusText = "语音设置已变更，请取消静音后重新说出指令") }
+                }
                 return@launch
             }
 
-            val managed = app.managedVoice("transcription")
+            val managed = if (localOnly) null else app.managedVoice("transcription")
             if (managed != null) {
                 val idle = "实时语音监听中（${managed.model.displayName}）· 请直接开口"
                 val grant = app.ccSwitch.state.value.managedMedia
@@ -2360,9 +2853,44 @@ class SolUniversalSkydiveService : Service() {
             // Tier 2: Built-in Zero-Config Free Cloud Voice ASR (instant start, 0 API key, 0 MB download;
             // automatically falls back to installed offline SenseVoice on network drop, and exits cleanly
             // to Tier 3/4/5 System SpeechRecognizer when offline without SenseVoice!)
-            val preferFreeCloud = rtVoiceCfg?.useBuiltInFreeCloudVoice != false &&
-                !SolFreeCloudVoice.isAsrCoolingDown()
-            if (preferFreeCloud) {
+            // Explicit routes (including LAN and loopback) have already been selected above.
+            val installed = SolSenseVoiceModelManager.isReady(app)
+            if (!localOnly && SkydiveFreeAsr.selected(rtVoiceCfg, SolFreeCloudVoice.isAsrCoolingDown(),
+                    offlineReady = installed && !hasValidatedInternet())) {
+                val policy = MobileVoicePolicy(app)
+                val profile = app.ccSwitch.explicitModuleProfile("voice")
+                val owner = currentOwner()
+                fun selected() = !closed && policy.transcription == null && policy.permitsCloud() && currentOwner() == owner &&
+                    sameVoiceRoute(profile, app.ccSwitch.explicitModuleProfile("voice"))
+                val free = SkydiveFreeAsr(SystemClock::elapsedRealtime)
+                val lang = rtVoiceCfg.asrLanguage.ifBlank { "auto" }
+                val automatic = rtVoiceCfg.engineMode == SolVoiceEngineMode.AUTO && !rtVoiceCfg.hasCloudAsrConfigured
+                if (warmTransport && automatic && !muted) launch(Dispatchers.IO) {
+                    if (!muted && selected() && hasValidatedInternet() &&
+                        !SolFreeCloudVoice.isAsrCoolingDown()) runCatching { SolFreeCloudVoice.warmConnection() }
+                }
+                val preview = if (automatic && installed) {
+                    val engine = senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
+                    launch(bgAsrDispatcher) {
+                        val loaded = runCatching { engine.ensureLoaded() }.getOrDefault(false)
+                        voiceTrace { "free_asr_local_ready=$loaded" }
+                    }
+                    val explicit = !profile?.voiceModel.isNullOrBlank() && !sharedTextVoice(app.ccSwitch.state.value, profile)
+                    SkydiveFreeAsr.previewLanguage(rtVoiceCfg, installed, explicit)?.let { language ->
+                        val languageId = SolSenseVoiceOnDeviceEngine.languageIdForCode(language)
+                        LocalDecodeWindow(CoroutineScope(coroutineContext + bgAsrDispatcher)) { pcm ->
+                            val capture = captureGeneration
+                            fun valid() = !muted && capture == captureGeneration && selected() &&
+                                engine.isLoaded && SolSenseVoiceModelManager.isReady(app)
+                            if (!valid()) return@LocalDecodeWindow ""
+                            val decoded = engine.transcribe(
+                                pcm16 = ai.sol.next.canvas.MobileLiveTalk.pcm16LeToShortArray(pcm),
+                                languageId = languageId, withItn = true,
+                            )
+                            if (valid()) SkydiveFreeAsr.previewText(language, decoded) else ""
+                        }
+                    }
+                } else null
                 val idle = if (virtualScreenMode) {
                     "虚拟屏实时语音监听中 · 请直接开口"
                 } else {
@@ -2370,31 +2898,63 @@ class SolUniversalSkydiveService : Service() {
                 }
                 _state.update { it.copy(statusText = idle, lastError = null) }
                 val fellBackToOffline = java.util.concurrent.atomic.AtomicBoolean(false)
-                runPcmCaptureLoop(
-                    idleStatus = idle,
-                    shouldExit = { fellBackToOffline.get() },
-                    transcribe = { pcm ->
-                        val lang = rtVoiceCfg?.asrLanguage?.takeIf { it.isNotBlank() } ?: "auto"
-                        val cloudOut = withContext(Dispatchers.IO) {
-                            runCatching { SolFreeCloudVoice.transcribePcm16(pcm, language = lang) }.getOrNull()
+                val reconfigure = java.util.concurrent.atomic.AtomicBoolean(false)
+                val changed = launch {
+                    merge(app.realtimeVoicePrefs.configVersion.map { Unit }, app.ccSwitch.state.map { Unit },
+                        app.auth.account.map { Unit }).first { !selected() }
+                    reconfigure.set(true)
+                    invalidateCapture()
+                    stopActiveRecorder()
+                }
+                try {
+                    runPcmCaptureLoop(
+                        idleStatus = idle,
+                        shouldExit = { fellBackToOffline.get() || reconfigure.get() },
+                        fallbackPreview = preview,
+                    ) { pcm ->
+                        val capture = captureGeneration
+                        fun current() = !muted && capture == captureGeneration && selected()
+                        // A speculative pass never delays or replaces the initial upload.
+                        val prepared = preview?.takeIfReady(pcm)
+                        val text = free.recognize(
+                            pcmBytes = pcm.size,
+                            current = ::current,
+                            localReady = { automatic && senseVoice?.isLoaded == true && SolSenseVoiceModelManager.isReady(app) },
+                            online = { !SolFreeCloudVoice.isAsrCoolingDown() && hasValidatedInternet() },
+                            cloud = {
+                                LiveAsrRequest.execute {
+                                    SolFreeCloudVoice.transcribeWav(encodePcm16ToWav(pcm), language = lang,
+                                        onCall = ::track, isCancelled = { cancelled() || !current() })
+                                }
+                            },
+                            local = {
+                                val late = preview?.take(pcm)
+                                when {
+                                    !current() -> ""
+                                    late != null -> if (SolSenseVoiceModelManager.isReady(app)) late else ""
+                                    else -> transcribeWithInstalledSenseVoice(pcm)
+                                }
+                            },
+                            prepared = prepared,
+                            preparedLater = if (prepared == null && preview != null) {
+                                { if (current()) preview.takeIfReady(pcm) else null }
+                            } else null,
+                        )
+                        if (text.isEmpty() && current() && SolFreeCloudVoice.isAsrCoolingDown() &&
+                            !SolSenseVoiceModelManager.isReady(app)) {
+                            // Keep the existing system/offline provisioning path for cloud-only devices.
+                            fellBackToOffline.set(true)
+                            stopActiveRecorder()
                         }
-                        val cloudText = (cloudOut as? SolAsrResult.Text)?.text?.trim().orEmpty()
-                        if (cloudText.isNotEmpty()) {
-                            cloudText
-                        } else if (cloudOut is SolAsrResult.Failure && cloudOut.kind == SolAsrResult.Kind.EMPTY) {
-                            ""
-                        } else {
-                            val local = transcribeWithInstalledSenseVoice(pcm)
-                            if (local.isEmpty() && SolFreeCloudVoice.isAsrCoolingDown() && !SolSenseVoiceModelManager.isReady(app)) {
-                                // Cloud ASR is unreachable and no offline SenseVoice installed: release PCM loop
-                                // cleanly so Tier 4 (verified System SpeechRecognizer) or Tier 5 can take over!
-                                fellBackToOffline.set(true)
-                                stopActiveRecorder()
-                            }
-                            local
-                        }
-                    },
-                )
+                        text
+                    }
+                } finally {
+                    changed.cancel()
+                }
+                if (!closed && reconfigure.get()) {
+                    startContinuousVoice(warmTransport = false)
+                    return@launch
+                }
                 if (closed || !fellBackToOffline.get()) return@launch
                 Log.w("SolUniversalSkydive", "Free Cloud ASR cooling down without SenseVoice; cascading to local/system ASR")
             }
@@ -2407,8 +2967,8 @@ class SolUniversalSkydiveService : Service() {
 
             // Tier 4: Verified Android System SpeechRecognizer (ONLY if an enabled RecognitionService exists)
             val sr = recognizer
-            if (sr != null && sr.hasUsableSystemService()) {
-                val keptRunning = runSystemSpeechLoop()
+            if (sr != null && (if (localOnly) sr.localAvailable() else sr.hasUsableSystemService())) {
+                val keptRunning = runSystemSpeechLoop(localOnly)
                 if (keptRunning || closed) return@launch
             }
 
@@ -2494,63 +3054,99 @@ class SolUniversalSkydiveService : Service() {
         _voiceLevels.value = if (isZero) ZERO_LEVELS else voiceBars.heights.toList()
     }
 
-    private suspend fun runSenseVoiceLoop() {
-        _state.update { it.copy(statusText = "正在启动离线语音引擎…") }
+    private suspend fun runSenseVoiceLoop() = kotlinx.coroutines.coroutineScope {
         val engine = senseVoice ?: SolSenseVoiceOnDeviceEngine(app).also { senseVoice = it }
-        withContext(bgAsrDispatcher) { runCatching { engine.warmUp() } }
-        if (closed) return
-        val idle = "离线实时语音监听中（${_state.value.modelLabel}）· 请直接开口"
-        _state.update {
-            it.copy(
-                statusText = idle,
-                lastError = null,
-            )
+        // The first spoken syllables need not wait for the model to load.
+        val warm = async(bgAsrDispatcher) {
+            val loaded = try {
+                engine.warmUp()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            voiceTrace { "local_warm=$loaded" }
+            loaded
         }
-        runPcmCaptureLoop(
-            idleStatus = idle,
-            transcribe = { clip ->
-                withContext(bgAsrDispatcher) {
-                    runCatching {
-                        engine.transcribe(
-                            pcm16 = ai.sol.next.canvas.MobileLiveTalk.pcm16LeToShortArray(clip),
-                            languageId = SolSenseVoiceOnDeviceEngine.LANG_AUTO,
-                            withItn = true,
-                        ).text.trim()
-                    }.getOrDefault("")
-                }
-            },
-        )
+        if (closed) return@coroutineScope
+        val idle = "离线实时语音监听中（${_state.value.modelLabel}）· 请直接开口"
+        _state.update { it.copy(statusText = idle, lastError = null) }
+        suspend fun decode(clip: ByteArray): String {
+            if (!warm.await()) throw IllegalStateException("Local speech unavailable")
+            currentCoroutineContext().ensureActive()
+            if (closed || muted) return ""
+            return engine.transcribe(
+                pcm16 = ai.sol.next.canvas.MobileLiveTalk.pcm16LeToShortArray(clip),
+                languageId = SolSenseVoiceOnDeviceEngine.LANG_AUTO,
+                withItn = true,
+            ).text.trim()
+        }
+        val preview = LocalDecodeWindow(CoroutineScope(coroutineContext + bgAsrDispatcher)) {
+            if (engine.isLoaded) decode(it) else ""
+        }
+        runPcmCaptureLoop(idleStatus = idle, localPreview = preview) { clip ->
+            preview.finalDecode(clip.size) { withContext(bgAsrDispatcher) { decode(clip) } }
+        }
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun runPcmCaptureLoop(
         idleStatus: String,
         shouldExit: () -> Boolean = { false },
+        localPreview: LocalDecodeWindow? = null,
+        fallbackPreview: LocalDecodeWindow? = null,
+        onSpeech: (() -> Unit)? = null,
         transcribe: suspend (ByteArray) -> String,
     ) {
+        // Only the strictly local route can dispatch a preview directly. A
+        // cloud fallback always goes through its normal authorization path.
+        val preview = localPreview ?: fallbackPreview
         // Keep adjacent segments in order even if the previous ASR response is slow.
         // A small bounded queue prevents a stalled provider accumulating unbounded PCM.
         val clips = Channel<CapturedVoiceClip>(capacity = 4, onUndeliveredElement = {
-            speakerChecks.release(it.overlap)
+            preview?.drop(it.pcm)
             pendingAsr.decrementAndGet()
+            speakerChecks.release(it.overlap)
         })
         val decoder = scope.launch {
             for (clip in clips) {
                 try {
                     if (closed || muted || clip.overlap.captureId != captureGeneration) continue
                     if (!playingTts) phase(SkydiveVoicePhase.THINKING, "正在识别你的指令…")
-                    val text = withTimeoutOrNull(40_000L) { transcribe(clip.pcm) }.orEmpty().trim()
+                    val started = SystemClock.elapsedRealtime()
+                    voiceTrace { "utterance_ms=${clip.pcm.size / 32}" }
+                    val text = withTimeoutOrNull(40_000L) {
+                        val early = localPreview?.take(clip.pcm)
+                        if (early != null) voiceTrace { "local_overlap=hit" }
+                        early ?: transcription.run {
+                            if (closed || muted || clip.overlap.captureId != captureGeneration) ""
+                            else transcribe(clip.pcm)
+                        }
+                    }.orEmpty().trim()
+                    voiceTrace { "asr_ms=${SystemClock.elapsedRealtime()-started} recognized=${text.isNotEmpty()}" }
                     if (closed || muted || clip.overlap.captureId != captureGeneration) continue
-                    if (text.isNotEmpty()) handleVoiceTranscript(text, clip.overlap, clip.overlap.heardPlayback)
+                    if (text.isNotEmpty()) handleVoiceTranscript(text, clip.overlap, clip.overlap.heardPlayback, clip.captureEndedMs)
                     else if (!playingTts && !_state.value.busy) _state.update { it.copy(statusText = idleStatus) }
                 } catch (e: CancellationException) {
                     currentCoroutineContext().ensureActive()
-                } catch (e: Exception) {
-                    Log.w("SolUniversalSkydive", "ASR turn recovered: "+ e.javaClass.simpleName)
-                    _state.update { it.copy(statusText = "没听清，请再说一遍") }
+                } catch (failure: Exception) {
+                    if (closed || muted || clip.overlap.captureId != captureGeneration || playingTts || _state.value.busy) continue
+                    val message = when (failure) {
+                        is VoiceAuthorizationDenied -> "语音识别授权失败，请检查语音模型和密钥"
+                        is SkydiveFreeAsr.Denied -> "内置语音服务授权失败，请检查语音设置"
+                        else -> {
+                            Log.w("SolUniversalSkydive", "ASR turn recovered: " + failure.javaClass.simpleName)
+                            "语音服务暂时不可用，请稍后再试"
+                        }
+                    }
+                    voiceTrace { "asr_error=" + if (failure is VoiceAuthorizationDenied || failure is SkydiveFreeAsr.Denied) "denied" else "service" }
+                    _state.update { it.copy(statusText = message) }
+                    overlays?.announce(message)
                 } finally {
+                    preview?.drop(clip.pcm)
+                    val remaining = pendingAsr.decrementAndGet()
                     speakerChecks.release(clip.overlap)
-                    if (pendingAsr.decrementAndGet() == 0 && !speechInFlight && stitcher.pending.isEmpty()) stopObserving()
+                    if (remaining == 0 && !speechInFlight && stitcher.pending.isEmpty()) stopObserving()
                     if (!_state.value.busy) resumePhase()
                 }
             }
@@ -2645,11 +3241,16 @@ class SolUniversalSkydiveService : Service() {
                             }
                         }
                     }
-                    val aec = runCatching { AcousticEchoCanceler.create(activeRec.audioSessionId)?.apply { enabled = true } }.getOrNull()
-                    val ns = runCatching { NoiseSuppressor.create(activeRec.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    val aec = runCatching { if (AcousticEchoCanceler.isAvailable())
+                        AcousticEchoCanceler.create(activeRec.audioSessionId)?.apply { enabled = true } else null }.getOrNull()
+                    val ns = runCatching { if (NoiseSuppressor.isAvailable())
+                        NoiseSuppressor.create(activeRec.audioSessionId)?.apply { enabled = true } else null }.getOrNull()
                     aecAvailable = runCatching { aec?.enabled == true }.getOrDefault(false)
                     var recorderFailed = false
                     var zeroReads = 0
+                    var signalDetected = false
+                    var traceNext = 0L
+                    var tracePeak = 0
                     try {
                         while (!closed && !shouldExit() && recorderRoute == routeGeneration && currentCoroutineContext().isActive) {
                             var offset = 0
@@ -2687,6 +3288,7 @@ class SolUniversalSkydiveService : Service() {
                             }
                             if (captureId != captureGeneration) {
                                 captureId = captureGeneration
+                                preview?.reset()
                                 speakerChecks.release(overlap)
                                 overlap = Overlap(captureId)
                                 speechInFlight = false
@@ -2709,7 +3311,20 @@ class SolUniversalSkydiveService : Service() {
                                 idx += 2
                             }
                             val rms = kotlin.math.sqrt(sumSquares / (buf.size / 2))
+                            if (traceVoice && !signalDetected && peakAbs > 120) {
+                                signalDetected = true
+                                voiceTrace { "microphone_signal=true" }
+                            }
                             val nowElapsed = SystemClock.elapsedRealtime()
+                            if (traceVoice) {
+                                tracePeak = maxOf(tracePeak, peakAbs)
+                                if (nowElapsed >= traceNext) {
+                                    voiceTrace { "signal=${tracePeak>120} active=${gate.active} playing=$playingTts source=${activeRec.audioSource}" }
+                                    traceNext = nowElapsed + 1000L
+                                    tracePeak = 0
+                                    signalDetected = false
+                                }
+                            }
                             val guarding = playingTts || nowElapsed < micGateEchoUntilMs
                             if (!guarding) interruptPending = false
                             // A command already in progress owns the mic. Process its
@@ -2757,28 +3372,43 @@ class SolUniversalSkydiveService : Service() {
                             }
                             val finished = gate.accept(buf)
                             if (gate.active || finished) overlap.observe(audiblePlayback(nowElapsed))
-                            if (gate.active && !speechInFlight) {
+                            if (!speechInFlight && speakerChecks.holdPcm(overlap, gate)) {
+                                voiceTrace { "speech_onset=true" }
                                 speechInFlight = true
-                                if (!headsetActive && (playingTts || nowElapsed < echoUntilMs)) {
-                                    speakerChecks.hold(overlap)
-                                } else {
+                                if (headsetActive || (!playingTts && nowElapsed >= echoUntilMs)) {
                                     touchSessionActivity()
-                                    main.post { if (speechInFlight) onSpeechOnset() }
+                                    val onset = captureId
+                                    main.post {
+                                        if (speechInFlight && onset == captureGeneration) {
+                                            onSpeech?.invoke()
+                                            onSpeechOnset()
+                                        }
+                                    }
                                 }
+                            }
+                            if (preview != null && gate.canStartLocalDecode && !playingTts &&
+                                !overlap.heardPlayback && !muted && pendingAsr.get() == 0) {
+                                preview.consider(gate, localOnly = localPreview != null, generation = captureId)
                             }
                             if (finished) {
                                 if (gate.speechDetected) {
-                                    val clip = CapturedVoiceClip(gate.audio(), overlap)
+                                    voiceTrace { "capture_quiet_ms=${gate.trailingQuietMs}" }
+                                    val clip = CapturedVoiceClip(gate.audio(), overlap, nowElapsed)
+                                    if (fallbackPreview != null && (playingTts || overlap.heardPlayback ||
+                                            muted || captureId != captureGeneration)) fallbackPreview.reset()
+                                    else preview?.seal(gate, clip.pcm)
                                     pendingAsr.incrementAndGet()
                                     if (clips.trySend(clip).isFailure) {
-                                        speakerChecks.release(overlap)
+                                        preview?.drop(clip.pcm)
                                         pendingAsr.decrementAndGet()
+                                        speakerChecks.release(overlap)
                                         if (!closed) _state.update { it.copy(statusText = "语音识别较慢，请稍后重复刚才那句") }
                                     } else if (!overlap.heardPlayback) {
                                         touchSessionActivity()
                                         main.post { if (clip.overlap.captureId == captureGeneration) haptic() }
                                     }
                                 } else speakerChecks.release(overlap)
+                                preview?.reset()
                                 overlap = Overlap(captureId)
                                 interruptPending = false
                                 speechInFlight = false
@@ -2787,6 +3417,7 @@ class SolUniversalSkydiveService : Service() {
                             }
                         }
                     } finally {
+                        preview?.reset()
                         speakerChecks.release(overlap)
                         overlap = Overlap(captureId)
                         speechInFlight = false
@@ -2820,10 +3451,10 @@ class SolUniversalSkydiveService : Service() {
     }
 
     /** Returns true if system recognition ran normally, or false if the OEM service failed immediately and caller should fall back to SenseVoice. */
-    private suspend fun runSystemSpeechLoop(): Boolean {
+    private suspend fun runSystemSpeechLoop(localOnly: Boolean): Boolean {
         val sr = recognizer ?: return false
         val offline = sr.localAvailable()
-        if (!sr.hasUsableSystemService()) return false
+        if ((!offline && localOnly) || !sr.hasUsableSystemService()) return false
         var rapidFatalErrors = 0
         while (!closed && currentCoroutineContext().isActive) {
             if (muted) {
@@ -2838,47 +3469,61 @@ class SolUniversalSkydiveService : Service() {
             fun observeSpeech(): String {
                 val playback = audiblePlayback(SystemClock.elapsedRealtime())
                 overlap.observe(playback)
-                if (!headsetActive && playback.isNotEmpty()) speakerChecks.hold(overlap)
                 return playback
             }
-            sr.start(
-                tag = Locale.getDefault().toLanguageTag(),
-                offline = offline,
-                onPartial = { partial ->
-                    if (!turn.isCompleted && !closed && !muted && captureId == captureGeneration && partial.isNotBlank()) {
-                        val output = observeSpeech()
-                        if (overlap.heardPlayback && MobileVoiceRules.tentativePartial(partial)) return@start
-                        if (overlap.echo(partial, partial, output)) return@start
-                        if (playingTts) bargeIn()
-                        onSpeechOnset()
-                        _state.update { it.copy(statusText = "听见：" + partial.take(40)) }
-                    }
-                },
-                onResult = { text, code -> turn.complete(text to code) },
-                onSpeech = {
-                    if (!turn.isCompleted && !closed && !muted && captureId == captureGeneration &&
-                        observeSpeech().isEmpty()) onSpeechOnset()
-                },
-                onRms = { rms -> if (!turn.isCompleted && !muted && captureId == captureGeneration) emitBands(SolVoiceSpectrum.bandsFromRmsDb(rms)) },
-            )
+            fun currentTurn() = !turn.isCompleted && !closed && !muted && captureId == captureGeneration
+            fun systemOnset() {
+                speechInFlight = true
+                onSpeechOnset()
+            }
             val (text, code) = try {
-                withTimeoutOrNull(22_000L) { turn.await() } ?: run {
+                sr.start(
+                    tag = Locale.getDefault().toLanguageTag(),
+                    offline = offline,
+                    onPartial = { partial ->
+                        if (currentTurn() && partial.isNotBlank() &&
+                            speakerChecks.holdPartial(overlap, partial, observeSpeech())) {
+                            if (playingTts && !MobileVoiceRules.tentativePartial(partial)) bargeIn()
+                            systemOnset()
+                            _state.update { it.copy(statusText = "听见：" + partial.take(40)) }
+                        }
+                    },
+                    onResult = { text, code ->
+                        // Some OEM engines never issue partials. Hold a meaningful
+                        // final through the same dispatch boundary in that case.
+                        if (currentTurn() && code == 0 && !text.isNullOrBlank()) {
+                            speakerChecks.holdPartial(overlap, text, observeSpeech())
+                        }
+                        turn.complete(text to code)
+                    },
+                    onSpeech = {
+                        if (currentTurn() && observeSpeech().isEmpty()) systemOnset()
+                    },
+                    onRms = { rms -> if (currentTurn()) emitBands(SolVoiceSpectrum.bandsFromRmsDb(rms)) },
+                )
+                val result = withTimeoutOrNull(22_000L) { turn.await() } ?: run {
                     turn.complete(null to SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
                     sr.stop()
                     null to SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                 }
+                if (closed) return true
+                speechInFlight = false
+                if (muted || captureId != captureGeneration) continue
+                if (result.second == 0) result.first?.takeIf { it.isNotBlank() }?.let {
+                    handleVoiceTranscript(it, overlap)
+                }
+                result
             } finally {
+                turn.cancel()
+                systemTurn = null
+                speechInFlight = false
                 speakerChecks.release(overlap)
+                emitBands(DoubleArray(SolVoiceSpectrum.BANDS))
             }
-            systemTurn = null
-            emitBands(DoubleArray(SolVoiceSpectrum.BANDS))
-            if (closed) return true
-            speechInFlight = false
-            if (muted || captureId != captureGeneration) continue
             if (code == 0 && !text.isNullOrBlank()) {
                 rapidFatalErrors = 0
-                handleVoiceTranscript(text, overlap)
                 if (stitcher.pending.isEmpty()) stopObserving()
+                if (!_state.value.busy) resumePhase()
                 delay(60L)
             } else {
                 stopObserving()
@@ -2904,7 +3549,8 @@ class SolUniversalSkydiveService : Service() {
     private fun onSpeechOnset() {
         if (closed || muted) return
         touchSessionActivity()
-        speechInFlight = true
+        // PCM owns its flag on the audio thread. A late UI post must never
+        // mark a finished utterance active and suppress the next onset.
         phase(SkydiveVoicePhase.SPEAKING_USER)
         val vd = boundVd ?: return
         if (observationJob?.isActive == true || slotHumanTakenOver) return
@@ -2920,7 +3566,8 @@ class SolUniversalSkydiveService : Service() {
                     cached.imageRequested != wantImg ||
                     SystemClock.uptimeMillis() - cached.capturedMs > 1_200L
                 ) {
-                    val snapshot = runCatching { observeScreen(lastObservedSigs, treeOnly = !wantImg) }.getOrNull()
+                    // Text-only providers need OCR on sparse screens too. Dense trees skip pixels automatically.
+                    val snapshot = runCatching { observeScreen(lastObservedSigs) }.getOrNull()
                     ensureActive()
                     rollingObservation = snapshot?.takeIf { it.frame == vd.frameEpoch && window == it.window }
                 }
@@ -2966,17 +3613,25 @@ class SolUniversalSkydiveService : Service() {
         }
     }
 
-    private fun handleVoiceTranscript(raw: String, overlap: Overlap, acknowledge: Boolean = true) {
+    private fun handleVoiceTranscript(
+        raw: String,
+        overlap: Overlap,
+        acknowledge: Boolean = true,
+        captureEndedMs: Long? = null,
+    ) {
         if (dockTicket?.let { DockSkydiveVoice.bound(this, it) } == false) return
         if (raw.isBlank() || closed || muted) return
         val text = runCatching { SolAsrHotwordCorrector.correct(raw, context = app) }.getOrDefault(raw).trim()
         if (text.isBlank()) return
         val now = SystemClock.elapsedRealtime()
         if (overlap.echo(raw, text, audiblePlayback(now))) return
-        speakerChecks.release(overlap)
         if (acknowledge) haptic()
         touchSessionActivity()
         val lower = text.lowercase(Locale.ROOT).trim('。', '！', '？', '.', '!', '?', '，', ',')
+        if (SkydiveLiveControl.isStop(text)) {
+            stopCurrentTask()
+            return
+        }
         continuationJob?.cancel()
         continuationJob = null
         _state.update { it.copy(lastUserTranscript = text) }
@@ -2985,16 +3640,8 @@ class SolUniversalSkydiveService : Service() {
                 end("全模型 Skydive 已结束", timedOut = true)
                 return
             }
-            "停", "停止", "停下", "暂停", "别动", "取消", "stop", "pause" -> {
-                stitcher.reset()
-                interruptTts(true)
-                interruptInput(fromScreenTouch = false)
-                resumePhase()
-                return
-            }
         }
         if (activeGoalJob?.isActive == true && lower.length < 2 && stitcher.pending.isEmpty()) return
-        if (playingTts) interruptInput(fromScreenTouch = false)
         interruptTts(true)
         val control = SkydiveVoiceReflex.match(lower)
         if (control != null) {
@@ -3002,7 +3649,16 @@ class SolUniversalSkydiveService : Service() {
             applyVoiceControl(control)
             return
         }
-        val committed = stitcher.accept(text, now)
+        // Retire the old proposal before releasing this clip, even when the
+        // correction needs a second utterance to complete the sentence.
+        if (activeGoalJob?.isActive == true) {
+            rememberInterruptedGoal()
+            interruptInput(fromScreenTouch = false)
+        }
+        // The current PCM clip is still counted by pendingAsr until we return.
+        // Do not commit the first half if a continuation is already being spoken or decoded.
+        val outstanding = if (captureEndedMs == null) 0 else 1
+        val committed = stitcher.accept(text, now, captureEndedMs, speechInFlight || pendingAsr.get() > outstanding)
         if (committed != null) {
             dispatchTranscript(committed)
             return
@@ -3010,7 +3666,7 @@ class SolUniversalSkydiveService : Service() {
         if (stitcher.pending.isEmpty()) return
         phase(SkydiveVoicePhase.CONTINUING, "我在听，继续说…")
         continuationJob = scope.launch {
-            delay(SkydiveUtteranceStitcher.CONTINUATION_MS)
+            delay(stitcher.remainingMs(SystemClock.elapsedRealtime()))
             while (isActive && !closed && !muted && stitcher.pending.isNotBlank()) {
                 val expired = stitcher.expire(SystemClock.elapsedRealtime(), speechInFlight || pendingAsr.get() > 0)
                 if (expired != null) {
@@ -3055,11 +3711,23 @@ class SolUniversalSkydiveService : Service() {
         speakReply(reply)
     }
 
-    private fun dispatchTranscript(text: String) {
-        if (closed || muted) return
-        _state.update { it.copy(lastUserTranscript = text, statusText = "听见：" + text.take(40)) }
+    private fun dispatchTranscript(text: String, typed: Boolean = false) {
+        if (closed || (!typed && muted) || !ownsLiveSession()) return
+        voiceTrace { "dispatch_typed=$typed" }
+        if (!typed) rememberInterruptedGoal()
+        _state.update { it.copy(lastUserTranscript = text, statusText = (if (typed) "收到：" else "听见：") + text.take(40)) }
         if (ensureVision() == null) {
             _state.update { it.copy(statusText = "请在设置中选择可用模型") }
+            return
+        }
+        val question = SkydiveQuestion.route(text, lastQuestion)
+        if (question != null) {
+            launchGoal(text, endAfterDone = false, question = question, voiceInput = !typed)
+            return
+        }
+        lastQuestion = null
+        if (virtualScreenMode && (ai.sol.next.bg.SkydiveCheckOrder.parse(text) != null || voiceDestination(text) != null)) {
+            launchGoal(text, endAfterDone = false, question = null, voiceInput = !typed)
             return
         }
         val instant = SolUniversalSkydiveEngine.matchInstantReflex(text) { SolSkydiveHomeActivity.resolveCachedPackage(it) }
@@ -3071,7 +3739,8 @@ class SolUniversalSkydiveService : Service() {
         val screenReflex = observation?.let { SolUniversalSkydiveEngine.matchScreenAwareReflex(text, it.screen) }
         if (screenReflex != null) launchInstantReflex(text, screenReflex, observation)
         else if (instant != null) launchInstantReflex(text, instant)
-        else launchGoal(text, endAfterDone = false, initialSnapshot = observation?.takeIf { it.imageRequested == modelSupportsImage })
+        else launchGoal(text, endAfterDone = false, question = null,
+            initialSnapshot = observation?.takeIf { it.imageRequested == modelSupportsImage })
     }
 
     private fun launchInstantReflex(
@@ -3080,6 +3749,7 @@ class SolUniversalSkydiveService : Service() {
         activeGoalJob?.cancel()
         val startGen = ++generation
         activeGoalJob = scope.launch {
+            runningInstruction = goal
             phase(SkydiveVoicePhase.ACTING)
             _state.update { it.copy(busy = true, statusText = decision.label.ifBlank { goal }) }
             if (decision.label.isNotBlank()) {
@@ -3100,7 +3770,7 @@ class SolUniversalSkydiveService : Service() {
                     val snap = source?.screen ?: runCatching { observeScreen(lastObservedSigs, treeOnly = true).screen }.getOrNull()
                     ensureActive()
                     if (closed || generation != startGen || vision?.current() != true) return@launch
-                    enqueueHandoff(goal, decision.action.text, snap)
+                    enqueueHandoff(goal, decision.action.text, snap, startGen)
                     return@launch
                 }
                 if (decision.action.type == "open_app") {
@@ -3131,9 +3801,16 @@ class SolUniversalSkydiveService : Service() {
                         speakSynced("正在打开$appName")
                     }
                 }
-                val ok = if (source == null) executeAction(decision.action)
+                val ok = if (source == null) quietInput(startGen) {
+                    if (SkydiveLiveControl.paced(decision.action.type)) SkydivePace.beforeAction(app)
+                    ensureActive()
+                    if (closed || generation != startGen || vision?.current() != true ||
+                        slotHumanTakenOver || overlays?.editingLiveText == true) return@quietInput false
+                    executeAction(decision.action)
+                }
                     else executeGuarded(decision.action, source, goal, startGen)
                 if (closed || generation != startGen) return@launch
+                if (!ok && lastActionDiagnostic == "voice_input_pending") return@launch
                 if (lastActionDiagnostic.startsWith("stale_screen")) {
                     launchGoal(goal, endAfterDone = false)
                     return@launch
@@ -3254,7 +3931,7 @@ class SolUniversalSkydiveService : Service() {
                     interruptTts()
                     val id = ++ttsGeneration
                     utteranceId = id
-                    stream = runCatching { tts.startStreamingSession(onDrained = { playbackDone(id) }) { playbackDone(id) } }.getOrNull() ?: return
+                    stream = runCatching { tts.startStreamingSession(skydiveVoice = true, onDrained = { playbackDone(id) }) { playbackDone(id) } }.getOrNull() ?: return
                 }
                 if (runCatching { stream?.enqueue(clause) }.getOrNull() != true) continue
                 spoken.append(clause)
@@ -3328,7 +4005,7 @@ class SolUniversalSkydiveService : Service() {
     private fun bargeIn() {
         if (closed || muted) return
         interruptTts(immediateBargeIn = true)
-        interruptInput(fromScreenTouch = false)
+        // A candidate may silence playback. Only its verified final can replace the task.
         haptic()
         phase(SkydiveVoicePhase.SPEAKING_USER, "听你说…")
     }
@@ -3336,6 +4013,7 @@ class SolUniversalSkydiveService : Service() {
     fun end(reason: String? = null, timedOut: Boolean = false) {
         if (active !== this || closed) return
         closed = true
+        invalidateCapture()
         stopObserving()
         continuationJob?.cancel()
         stitcher.reset()
@@ -3362,6 +4040,16 @@ class SolUniversalSkydiveService : Service() {
         runCatching { SolSenseVoiceModelManager.cancelDownload() }
         scope.cancel()
         runCatching { bgAudioDispatcher.close() }
+        // Native model loading and inference may still be unwinding after cancellation.
+        // Release behind them on the ASR executor so hang-up never waits for their lock.
+        senseVoice?.let { engine ->
+            runCatching {
+                bgAsrDispatcher.executor.execute { runCatching { engine.close() } }
+            }.onFailure {
+                app.appScope.launch(Dispatchers.IO) { runCatching { engine.close() } }
+            }
+            senseVoice = null
+        }
         runCatching { bgAsrDispatcher.close() }
         if (receiverRegistered) {
             runCatching { unregisterReceiver(screenOffReceiver) }
@@ -3372,7 +4060,6 @@ class SolUniversalSkydiveService : Service() {
         stopScreenCapture()
         runCatching { recognizer?.close() }
         runCatching { reader?.shutdown() }
-        runCatching { senseVoice?.close() }
         val pillShown = if (timedOut && reason != null) overlays?.showEndPill(reason) == true else false
         if (!pillShown) overlays?.close()
         overlays = null

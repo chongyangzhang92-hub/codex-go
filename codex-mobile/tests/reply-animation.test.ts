@@ -62,6 +62,56 @@ test("tool receipt, timeout, limit and usage failures retain specific guidance",
   }
 });
 
+test("native stream diagnostics without HTTP status keep their own labels and draft eligibility",()=>{
+  const i18n=require("../android/i18n.js");
+  const interrupted="回复中断，部分操作可能已执行。请先核对进度，再决定是否继续。";
+  // Mirror NativeStreamFailure, including the distinction between oversized input and output.
+  const cases=[
+    ["模型回复在结束标记前中断。请核对已收到的内容后继续，未自动重发。","interrupted",interrupted,true],
+    ["模型连接在结束标记前中断。请核对任务进度，未自动重发。","interrupted",interrupted,true],
+    ["等待模型回复超时。请核对任务进度，未自动重发。","timeout","等待回复超时。请核对进度，再继续未完成的部分。",true],
+    ["模型服务已取消本次回复。请核对任务进度，未自动重发。","stopped","providerCancelled",false],
+    ["模型返回的单条事件过大。请核对进度后缩小输出范围，未自动重发。","size","frameLimit",true],
+    ["模型服务返回的数据无法解析。请核对接口协议，本次请求未自动重发。","format","format",false],
+    ["已拦截本轮不允许的工具调用。请核对任务进度，未自动重发。","tool","blockedTool",false],
+    ["模型服务返回了错误。请核对进度后继续，未自动重发。","service","streamError",true],
+    ["身份验证失败，请检查模型设置中的账号和密钥。","auth","auth",false],
+    ["模型服务可用额度不足，请检查服务余额或切换模型。","quota","quota",false],
+    ["模型服务触发限流，请稍后再试。","limit","limit",false],
+    ["模型服务未开放当前模型，请检查所选模型。","model","unavailableModel",false],
+    ["本次输入过长，请缩小附件或分段发送。","size","size",false],
+    ["当前地区不可用。请查看模型服务的开放地区或切换模型。","region","region",false],
+    ["模型服务的访问或内容策略拒绝了本次请求。请检查服务规则。","policy","policy",false],
+    ["当前模型暂无可用通道。请稍后再试或切换模型。","channel","channel",false],
+  ] as const;
+  const prefix="stream disconnected before completion: ";
+  const jsx=(type:unknown,props:any)=>({type,props});
+  for(const lang of ["zh-CN","zh-TW","zh-HK","en-US","ja-JP","de-DE"]){
+    const api={errorLabel:(key:string)=>i18n.errorLabel(key,lang),t:(key:string)=>i18n.t(key,lang)};
+    const render=Function("globalThis","return ("+mobileSystemError+")")({__codexMobileI18n:api});
+    for(const [reason,kind,key,resume] of cases){
+      const label=kind==="timeout"||kind==="interrupted"?api.t(key):api.errorLabel(key);
+      expect(label.length).toBeGreaterThan(8);
+      if(lang==="en-US"||lang==="de-DE")expect(label).not.toMatch(/[\u4e00-\u9fff]/);
+      if(lang==="ja-JP")expect(label).toMatch(/[ぁ-んァ-ン]/);
+      for(const raw of [reason,prefix+reason+", url: http://127.0.0.1:9123/PRIVATE, request id: id-1"]){
+        const {props}=render(jsx,"wrap-anywhere",[raw],raw);
+        expect(props["data-codex-phone-problem"]).toBe(kind);
+        expect(props["data-codex-phone-status"]).toBeUndefined();
+        expect(props["data-codex-phone-interrupted"]==="").toBe(resume);
+        expect(props.children[0]).toBe(label);
+        expect(JSON.stringify(props)).not.toMatch(/PRIVATE|127\.0\.0\.1|id-1|stream disconnected/);
+      }
+      if(!resume)continue;
+      for(const raw of [prefix+reason+" PRIVATE",prefix+"relay "+reason,"unexpected status 403 Forbidden: "+reason]){
+        const {props}=render(jsx,"wrap-anywhere",[raw],raw);
+        expect(props["data-codex-phone-interrupted"]).toBeUndefined();
+        expect(props.children[0]).not.toBe(label);
+      }
+    }
+  }
+});
+
 test("system errors keep the raw report behind an explicit local disclosure and only mark recoverable work",()=>{
   const i18n=require("../android/i18n.js");
   const samples:[string,string,string,boolean,number][]=[
@@ -241,6 +291,14 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
   expect(patch(patched)).toBe(patched);
   if (desktop === currentDesktop) {
     checkReaderSubscriptions(patched);
+    // Reconstruct only our 1130 component. An edit inside it or elsewhere in
+    // the pinned asset must still fail the normal migration and digest checks.
+    const previous=mobileSystemError.replace(/^  \/\/ NativeStreamFailure[\s\S]*?^  }\n/m,"");
+    expect(previous).not.toBe(mobileSystemError);
+    const from1130=patched.replace(mobileSystemError,()=>previous);
+    expect(patch(from1130)===patched).toBeTrue();
+    expect(()=>patch(from1130.replace(previous,()=>previous+" "))).toThrow("Unexpected chat renderer");
+    expect(()=>patch(from1130+" ")).toThrow("Unexpected chat renderer");
     // Check the shipped banner and inline activity branch, including restored
     // conversations. Only its presentation changes, not native diagnostics.
     expect(mobileSystemError).toContain("本次回复已中断，请核对当前进度后继续。");
@@ -254,15 +312,19 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
     // keeping both render paths, the selected copy and diagnostic props.
     const i18n=require("../android/i18n.js");
     const jsx=(type:string,props:object)=>({type,props});
-    const content="stream disconnected before completion: stream closed before response.completed";
-    for(const inline of [true,false]){
+    for(const inline of [true,false])for(const [reason,kind,hint,resume] of [
+      ["stream closed before response.completed","interrupted","请先核对进度",true],
+      ["模型服务未开放当前模型，请检查所选模型。","model","未开放当前模型",false],
+      ["模型返回的单条事件过大。请核对进度后缩小输出范围，未自动重发。","size","分段输出",true],
+    ] as const){
+      const content="stream disconnected before completion: "+reason;
       const adapters={
         r:{jsx,jsxs:jsx},i:{c:(n:number)=>Array(n).fill(Symbol.for("react.memo_cache_sentinel"))},
         a:{g:()=>({}),W:()=>null},G:{},ev:new Set(),c:{L:()=>({kind:"none"})},eb:{},ee:{},
         h:{useContext:()=>inline?"activity":"history",useEffectEvent:(f:Function)=>f,useEffect(){},useState:()=>[null,null]},
         A:{T:()=>null,D:()=>null},u:{J:{lexInline:(raw:string)=>[{type:"text",raw}]}},
         J:{o:"inline"},N:{l:"banner"},W:{},K:{F:"diagnostics"},v:"observer",
-        globalThis:{__codexMobileI18n:{t:(key:string)=>i18n.t(key,"zh-CN")}},
+        globalThis:{__codexMobileI18n:{t:(key:string)=>i18n.t(key,"zh-CN"),errorLabel:(key:string)=>i18n.errorLabel(key,"zh-CN")}},
       };
       const component=Function(...Object.keys(adapters),"return ("+patched.slice(start,end)+")")(...Object.values(adapters));
       const item=Object.freeze({type:"system-error",id:"item",content,guidedDiagnostics:{additionalDetails:"origin"}});
@@ -270,8 +332,9 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
       const [view,diagnostics]=tree.props.children.props.children;
       expect(view.type).toBe(inline?"inline":"banner");
       const span=inline?view.props.summary:view.props.content;
-      expect(span.props.children[0]).toContain("请先核对进度");
-      expect(span.props["data-codex-phone-interrupted"]).toBe("");
+      expect(span.props.children[0]).toContain(hint);
+      expect(span.props["data-codex-phone-problem"]).toBe(kind);
+      expect(span.props["data-codex-phone-interrupted"]==="").toBe(resume);
       expect(diagnostics.props.errorMessage).toBe(content);
       expect(diagnostics.props.additionalDetails).toBe("origin");
     }

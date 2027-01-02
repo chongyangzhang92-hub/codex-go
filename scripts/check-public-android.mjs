@@ -42,7 +42,11 @@ assert.equal(manifest.bytes, archive.length);
 assert.equal(manifest.sourceSha256, sha(archive));
 assert.equal(read(apk, "assets/codex-go-source/source.sha256").toString().trim(), manifest.sourceSha256);
 for (const name of ["rust/sol-server/src/model_proxy.rs", "codex-mobile/prepare.mjs", "scripts/build-public-android.sh",
-    "scripts/fetch-android-desktop.mjs", "scripts/fetch-android-termux.mjs", "scripts/android-inputs.mjs"]) {
+    "scripts/fetch-android-desktop.mjs", "scripts/fetch-android-termux.mjs", "scripts/android-inputs.mjs",
+    "scripts/android-1122-inputs.json", "scripts/check-public-android.mjs", "on-device/build.gradle.kts",
+    "on-device/LICENSE", "on-device/src/main/kotlin/com/google/ai/edge/litertlm/Engine.kt",
+    "on-device/src/main/kotlin/com/google/ai/edge/litertlm/LiteRtLmJni.kt",
+    "app/src/main/java/ai/sol/next/local/GemmaEngine.kt", "sol-core/src/main/kotlin/ai/sol/next/core/net/OnDeviceRoute.kt"]) {
   const member = execFileSync("tar", ["-xOzf", "-", name], {input: archive, maxBuffer: 16 << 20});
   assert.equal(sha(member), sha(readFileSync(join(root, name))), "Source mismatch in " + name);
 }

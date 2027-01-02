@@ -382,6 +382,13 @@ async fn request(
         .await
         .unwrap();
     assert_eq!(resp.status(), expected, "unexpected status at {path}");
+    if path == "/ticket" {
+        let mut advertised = resp.headers().get_all("x-codex-go-chat-encoding").iter();
+        if expected.is_success() && std::env::var("SOL_MODELS_GZIP_CHAT").as_deref() == Ok("1") {
+            assert_eq!(advertised.next().unwrap(), "gzip");
+        }
+        assert!(advertised.next().is_none());
+    }
     let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
     if !expected.is_success() {
         return Value::Null;
@@ -1637,6 +1644,8 @@ mod external_keys {
             .ok_or(StatusCode::BAD_REQUEST)?;
         peer.calls.lock().unwrap().push(stream);
         if headers.contains_key("x-fixture-user")
+            || headers.contains_key(header::CONTENT_ENCODING)
+            || headers.contains_key("x-codex-go-chat-encoding")
             || headers.contains_key("x-api-key")
             || headers.contains_key(header::COOKIE)
             || body["model"]
@@ -1704,6 +1713,9 @@ mod external_keys {
         } else {
             let text = if prompt == "private" {
                 PRIVATE_HOST
+            } else if prompt == compressed_prompt() {
+                // A distinct receipt proves the entire decoded UTF-8 body reached this peer.
+                "压缩上传成功"
             } else {
                 "同步成功"
             };
@@ -1719,6 +1731,18 @@ mod external_keys {
 
     fn synthetic_chat(model: &str, prompt: &str, stream: bool) -> Value {
         json!({"model":model,"stream":stream,"messages":[{"role":"user","content":prompt}]})
+    }
+
+    fn compressed_prompt() -> String {
+        "同步🧭".repeat(1024)
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use flate2::{Compression, write::GzEncoder};
+        use std::io::Write;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
     }
 
     async fn wire(
@@ -1776,7 +1800,7 @@ mod external_keys {
     }
 
     // Run with synthetic redaction config from rust/:
-    // SOL_MODELS_REDACT_HOSTS=route-fixture.invalid cargo test --locked --offline \
+    // SOL_MODELS_GZIP_CHAT=1 SOL_MODELS_REDACT_HOSTS=route-fixture.invalid cargo test --locked --offline \
     //     -p sol-server --lib paid_loopback -- --ignored --test-threads=1
     #[tokio::test]
     #[ignore = "requires synthetic redaction configuration"]
@@ -1902,15 +1926,61 @@ mod external_keys {
         assert!(events[2]["usage"]["total_tokens"] == 14);
         assert_eq!(status(&f, &session).await["balance_usd"], "1.75");
 
+        request(
+            &f,
+            "/ticket",
+            key,
+            Some(json!({})),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
         let ticket = request(&f, "/ticket", &session, Some(json!({})), StatusCode::OK).await;
-        let native_call = http
-            .post(format!("{base}/v1/chat/completions"))
-            .bearer_auth(ticket["ticket"].as_str().unwrap())
-            .json(&synthetic_chat(ALIAS, "app", false));
-        let app_reply = parse(&wire(native_call, StatusCode::OK, &derived, None).await);
+        assert!(ticket.get("gzip_chat").is_none());
+        let grant = ticket["ticket"].as_str().unwrap();
+        let compressed = |token: &str, bytes: Vec<u8>| {
+            http.post(format!("{base}/v1/chat/completions"))
+                .bearer_auth(token)
+                .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+                .header(header::CONTENT_ENCODING, "gzip")
+                .body(bytes)
+        };
+        // Malformed gzip cannot reach the decoder with a login, an external key
+        // or an unissued mobile ticket. None of these failures may cost a turn.
+        let forged = format!("go_mt_{}", "0".repeat(64));
+        for invalid in [session.as_str(), key, forged.as_str()] {
+            let rejected = compressed(invalid, b"invalid".to_vec())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+        }
+        let malformed = compressed(grant, b"invalid".to_vec());
+        let denied = wire(malformed, StatusCode::BAD_REQUEST, &derived, None).await;
+        assert_eq!(parse(&denied)["error"]["code"], "invalid_request");
+        let over = gzip(&vec![b' '; super::super::proxy::MAX_BODY_BYTES + 1]);
+        let denied = wire(
+            compressed(grant, over),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &derived,
+            None,
+        )
+        .await;
+        assert_eq!(parse(&denied)["error"]["code"], "request_too_large");
+        assert_eq!(peer.calls.lock().unwrap().len(), 2);
+        assert_eq!(f.native.lock().unwrap().users[0].balance, 1.75);
+
+        let body = synthetic_chat(ALIAS, &compressed_prompt(), false).to_string();
+        let payload = gzip(body.as_bytes());
+        assert!(payload.len() < body.len());
+        let native_call = compressed(grant, payload);
+        let reply = wire(native_call, StatusCode::OK, &derived, None).await;
+        assert!(!reply.contains(grant) && !reply.contains(&session));
+        let app_reply = parse(&reply);
+        assert_eq!(app_reply["usage"]["total_tokens"], 14);
+        assert_eq!(peer.calls.lock().unwrap().len(), 3);
         assert!(
             app_reply["model"] == ALIAS
-                && app_reply["choices"][0]["message"]["content"] == "同步成功"
+                && app_reply["choices"][0]["message"]["content"] == "压缩上传成功"
         );
         assert_eq!(status(&f, &session).await["balance_usd"], "1.625");
         // A capacity outage must not look like a personal quota rejection.
@@ -2036,13 +2106,22 @@ mod external_keys {
         assert_eq!(parse(&new_chat)["model"], "go-gpt-example");
         assert_eq!(parse(&new_chat)["usage"]["prompt_tokens"], 5073);
         let streamed = wire(
-            mobile("go-gpt-example", true),
+            compressed(
+                grant,
+                gzip(
+                    synthetic_chat("go-gpt-example", "catalog", true)
+                        .to_string()
+                        .as_bytes(),
+                ),
+            ),
             StatusCode::OK,
             &derived,
             Some(&peer.release),
         )
         .await;
         assert!(streamed.contains("go-gpt-example") && streamed.ends_with("data: [DONE]\n\n"));
+        assert_eq!(streamed.matches("data: [DONE]").count(), 1);
+        assert!(streamed.contains("\"total_tokens\":5078") && !streamed.contains(grant));
         assert_eq!(peer.calls.lock().unwrap().len(), 11);
         let fresh = parse(&wire(issue(), StatusCode::CREATED, &derived, None).await);
         let fresh_key = fresh["key"].as_str().unwrap();
@@ -2158,14 +2237,19 @@ mod external_keys {
 #[tokio::test]
 async fn oversized_chat_is_a_static_413_before_auth_or_inference() {
     let f = fixture(0).await;
-    for path in [
-        "/v1/chat/completions",
-        "/external/chat/completions",
-        "/external/responses",
-        "/external/messages",
+    for (path, gzip) in [
+        ("/v1/chat/completions", false),
+        ("/v1/chat/completions", true),
+        ("/external/chat/completions", false),
+        ("/external/responses", false),
+        ("/external/messages", false),
     ] {
-        let req = Request::post(format!("{ROOT}{path}"))
-            .header(header::CONTENT_TYPE, "application/json")
+        let mut req =
+            Request::post(format!("{ROOT}{path}")).header(header::CONTENT_TYPE, "application/json");
+        if gzip {
+            req = req.header(header::CONTENT_ENCODING, "gzip");
+        }
+        let req = req
             .body(Body::from("x".repeat(super::proxy::MAX_BODY_BYTES + 1)))
             .unwrap();
         let response = f.app.clone().oneshot(req).await.unwrap();

@@ -14,7 +14,7 @@ trap 'rm -rf "$stage"' EXIT
 cd "$stage"
 mkdir -p lib/arm64-v8a
 cp "$runtime/arm64-v8a/libsol_agent_rt.so" lib/arm64-v8a/
-printf '%s  %s\n' 8258eb0e4ebc1e36afd199f9f043b3b7c81fd3bbd164f497838d5a3c0566c8a5 lib/arm64-v8a/libsol_agent_rt.so | shasum -a 256 -c -
+printf '%s  %s\n' 90c7e0b19e306abe608f05e006fa025b03641fc9dd7f7f7dd9ffe064e10c2151 lib/arm64-v8a/libsol_agent_rt.so | shasum -a 256 -c -
 for kind in t py; do
     cp "$termux/jni/arm64-v8a"/libsol_"$kind"_*.so lib/arm64-v8a/
 done

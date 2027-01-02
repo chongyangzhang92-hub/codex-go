@@ -52,6 +52,42 @@ internal class SkydiveReadNavigation private constructor(
         } && read.items.any { it !== title && it.ny > title.ny && it.label.isNotBlank() && !matches(it.label) }
     }
 
+    /** Additional evidence for the exceptional case of a non-modal hint.
+     * A resource name can establish membership but never select a destination. */
+    fun bottomTabs(read: ScreenRead, arrived: Boolean, proof: NativeHintTab.Proof? = null): List<UiItem>? {
+        if (receipt == null || launchOnly || !valid(read) || read.shellWindowId != null) return null
+        val row = read.items.filter { it.resId.startsWith("tab_") }.sortedBy { it.leftPx }
+        if (row.size !in 3..10 || row.map { it.resId }.distinct().size != row.size ||
+            row.map { it.label.lowercase() }.distinct().size != row.size) return null
+        val selected = row.singleOrNull { it.selected } ?: return null
+        val exact = row.singleOrNull { matches(it.label) } ?: return null
+        if (exact.selected != arrived || row.first().leftPx != 0 || row.last().rightPx != read.width ||
+            row.zipWithNext().any { (a, b) -> a.rightPx != b.leftPx }) return null
+        for (item in row) {
+            if (proof?.clear(item) == false) return null
+            if (item.className != "android.widget.FrameLayout" || item.role != (if (item.selected) "view" else "item") ||
+                item.resId.length !in 5..39 || unsafe.containsMatchIn(item.resId) ||
+                item.label.isBlank() || item.label.length >= 96 || item.hint.isNotEmpty() ||
+                item.clickable == item.selected || !item.enabled || item.editable || item.checkable || item.checked ||
+                item.scrollable || item.topPx < read.height * 3 / 4 || item.topPx != exact.topPx ||
+                item.bottomPx != read.height || item.bottomPx - item.topPx < 6 ||
+                kotlin.math.abs(item.rightPx - item.leftPx - read.width / row.size) > 1) return null
+        }
+        val title = read.items.singleOrNull { it.caption() && it.ny < 260 &&
+            (it.resId == "title" || it.resId.endsWith("_title")) } ?: return null
+        val tip = proof?.hint?.window?.box
+        if (tip != null && tip.b > read.height / 3 && title.bottomPx > tip.t) return null
+        if (title.label != selected.label || title.className != "android.widget.TextView" ||
+            read.items.none { it.topPx >= title.bottomPx && it.bottomPx <= exact.topPx &&
+                it.label.isNotBlank() && !matches(it.label) }) return null
+        if (arrived) {
+            if (!this.arrived(read) || read.items.any { it !== title && it !== exact &&
+                    matches(it.label.substringBefore(" · ")) }) return null
+        } else if (target(read) != exact) return null
+        // State and traversal order may change after switching, identities cannot.
+        return row.map { it.copy(id = 0, selected = false, clickable = false, role = "view", focused = false) }
+    }
+
     /** Inspect unmerged nodes. Duplicate labels are allowed only for the
      * passive caption contained by the single matching native button itself.
      * A wrapper can also contain a numeric status such as a percentage. */
@@ -97,7 +133,7 @@ internal class SkydiveReadNavigation private constructor(
         ).map { it.split('|').toSet() }
         private val pages = listOf(
             "秒表|碼錶|stopwatch", "电池|電池|battery", "电量|電量|battery level",
-            "计时器|計時器|timer", "闹钟|鬧鐘|alarm|alarms", "时钟|時鐘|clock",
+            "计时器|計時器|timer|timers", "闹钟|鬧鐘|alarm|alarms", "时钟|時鐘|clock",
             "存储|存储空间|儲存空間|storage", "显示|顯示|display", "通知|notifications",
             "关于手机|關於手機|about phone", "关于|關於|about", "概览|概覽|overview",
             "周视图|週視圖|week|week view", "月视图|月視圖|month|month view", "日视图|日視圖|day|day view",
@@ -205,8 +241,11 @@ internal class SkydiveReadNavigation private constructor(
             // Locating an entry does not grant permission to open it under a negative qualifier.
             val locating = parts[1].startsWith("找到") || parts[1].startsWith("find ", ignoreCase = true)
             val justNavigate = rest.isEmpty() || !locating && rest.size == 1 && pageLimit(rest.single())
-            if (justNavigate && clean.contains("打开") && !parts[1].startsWith("查看") &&
-                !parts[1].startsWith("看看") && !parts[1].startsWith("看下"))
+            // "Open A's B page" requests a destination. Only an explicit
+            // observation clause needs the follow-up image/model response.
+            val destination = joined?.groupValues?.get(2) in setOf("的", "里的")
+            if (justNavigate && clean.contains("打开") && (destination || !parts[1].startsWith("查看") &&
+                !parts[1].startsWith("看看") && !parts[1].startsWith("看下")))
                 return SkydiveReadNavigation(app, labels, "已打开$app，已进入$page。")
             if (justNavigate || rest.size == 1 && simpleReading.matches(rest.single()) ||
                 rest.size == 2 && rest.any(simpleReading::matches) && rest.any(directRestriction::matches))

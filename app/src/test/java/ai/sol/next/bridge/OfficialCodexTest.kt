@@ -50,6 +50,53 @@ class OfficialCodexTest {
         }
     }
 
+    @Test fun nativeWebToolsShareOneOverrideWithTheActivePhoneNamespaces() {
+        val cwd = File("/tmp/test-codex")
+        for (mode in OfficialCodex.entries) {
+            for (computerUse in listOf(false, true)) {
+                val args = SolEmbeddedAgentRuntime.webOverrides(
+                    "gpt-6.3-astra", "low", 44321, cwd, official = mode, androidComputerUse = computerUse,
+                )
+                val android = if (computerUse) ",\"mcp__android_computer_use\",\"mcp__cua_repl\"" else ""
+                assertEquals(
+                    listOf("features.code_mode.direct_only_tool_namespaces=[\"mcp__sol_bridge\"$android,\"functions\",\"clock\"]"),
+                    args.filter { it.startsWith("features.code_mode") },
+                )
+                assertEquals(computerUse, AndroidComputerUsePlugin.ENABLE in args)
+                assertTrue("mcp_servers.sol_bridge.required=true" in args)
+                assertFalse(args.any { it.startsWith("model_catalog_json=") })
+                val instructions = args.single { it.startsWith("developer_instructions=") }
+                assertTrue("Skip functions.exec and functions.wait" in instructions)
+                assertTrue("exec_command and apply_patch directly" in instructions)
+            }
+            val oneShot = SolEmbeddedAgentRuntime.buildLocalRuntimeToml(
+                "gpt-6.3-astra", "low", 44321, "", "fixture", official = mode,
+            )
+            assertFalse("direct_only_tool_namespaces" in oneShot)
+            assertFalse("Skip functions.exec" in oneShot)
+        }
+    }
+
+    @Test fun proxiedResponsesKeepTheirAdaptedCatalogAndPhoneOnlyOverride() {
+        assertNull(OfficialCodex.webMode(api))
+        val catalog = File.createTempFile("mobile-catalog-", ".json")
+        try {
+            val args = SolEmbeddedAgentRuntime.webOverrides(
+                "gpt-6.3-astra", "low", 44321, catalog.parentFile!!,
+                modelCatalog = catalog, official = OfficialCodex.webMode(api), androidComputerUse = true,
+            )
+            assertTrue("model_provider=\"sol_proxy\"" in args)
+            assertTrue("model_catalog_json=\"$catalog\"" in args)
+            assertEquals(
+                listOf("features.code_mode.direct_only_tool_namespaces=[\"mcp__sol_bridge\",\"mcp__android_computer_use\",\"mcp__cua_repl\"]"),
+                args.filter { it.startsWith("features.code_mode") },
+            )
+            assertFalse(args.any { "Skip functions.exec" in it })
+        } finally {
+            catalog.delete()
+        }
+    }
+
     @Test fun separateAccountsAndCaseSensitiveModelIdsRemainSelectable() {
         val snap = api.routeSnapshot
         val first = ChatEndpoint(snap, false)

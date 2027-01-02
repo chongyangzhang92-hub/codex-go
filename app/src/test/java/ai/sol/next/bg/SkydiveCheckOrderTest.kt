@@ -44,19 +44,22 @@ class SkydiveCheckOrderTest {
 
     @Test fun exactCountsOnly() {
         for ((number, value) in mapOf("1" to 1, "十" to 10, "十二" to 12, "五十" to 50, "九十九" to 99,
-            "一百" to 100, "两百零二" to 202, "三六零" to 360, "四百九十九" to 499, "五百" to 500, "500" to 500)) {
+            "一百" to 100, "两百零二" to 202, "三六零" to 360, "四百九十九" to 499, "五百" to 500, "500" to 500,
+            "501" to 501, "五百零一" to 501, "七〇二" to 702, "八百一十三" to 813, "九百九十九" to 999)) {
             expect("打开配件单，逐个勾选${number}个入库项目", "配件单", "入库", value)
         }
-        for (n in listOf("", "全部", "0", "零", "501", "五百零一", "千", "001", "零三", "两三", "三百六",
+        for (n in listOf("", "全部", "0", "零", "1000", "一千零一", "千", "九百九", "九百多", "001", "零三", "两三", "三百六",
             "三百多", "一百十", "十十", "二百零", "二百零十", "十几", "一到二", "1-2", "1.2", "约3", "3或4")) {
             reject("打开配件单，逐项选中${n}个入库项目")
         }
-        reject("Open Warehouse, check all Blue items one by one.", "Open Warehouse, check five hundred and one Blue items one by one.",
+        expect("Open Warehouse, check five hundred and one Blue items one by one.", "Warehouse", "Blue", 501)
+        expect("Open Warehouse, check nine hundred and ninety-nine Blue items one by one.", "Warehouse", "Blue", 999)
+        reject("Open Warehouse, check all Blue items one by one.", "Open Warehouse, check one thousand Blue items one by one.",
             "Open Warehouse, check about two Blue items one by one.", "Open Warehouse, check two or three Blue items one by one.")
     }
 
     @Test fun allBoundedDecimalCountsAndAllBareNouns() {
-        for (count in 1..500) {
+        for (count in 1..999) {
             expect("打开货架，逐个勾选${count}个绿组项目", "货架", "绿组", count)
             expect("Open Depot, uncheck $count New cards one by one.", "Depot", "New", count, false)
         }

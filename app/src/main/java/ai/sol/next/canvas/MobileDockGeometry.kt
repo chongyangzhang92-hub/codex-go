@@ -42,8 +42,14 @@ internal class DockPlacement(private val topBar: Boolean = false) {
         private set
 
     fun layout(next: DockArea, width: Int, height: Int, expanded: Boolean, fullHeight: Int = next.height) {
-        val stableHeight = fullHeight.coerceAtLeast(next.height)
-        if (next != area || expanded != open || stableHeight != displayHeight) cancel()
+        // API 29 exposes only the visible frame. Remember the unobscured height at
+        // this width so an IME resize clamps the panel without rescaling its anchor.
+        val parent = if (fullHeight <= 0 && next.width == area.width) displayHeight else fullHeight
+        val stableHeight = parent.coerceAtLeast(next.height)
+        // An IME animation can continue after a handle drag has crossed touch slop.
+        // Pending taps and changes to the display or panel still invalidate the gesture.
+        if (next.width != area.width || stableHeight != displayHeight || expanded != open ||
+            (!dragging && next.height != area.height)) cancel()
         displayHeight = stableHeight
         area = next
         open = expanded
@@ -108,7 +114,8 @@ internal class DockPlacement(private val topBar: Boolean = false) {
                 x * 2 >= maxX -> Edge.RIGHT
                 else -> Edge.LEFT
             }
-            if (y != startY && maxY > 0) {
+            // A temporary clamp during a horizontal drag is not a vertical move.
+            if (y != startY.coerceAtMost(maxY) && maxY > 0) {
                 if (topBar && y <= displayHeight / 24) y = 0
                 anchor = if (y == 0 && topBar) 0f else (y + (area.height - maxY) * .5f) / displayHeight
             }

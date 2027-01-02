@@ -19,6 +19,7 @@ import ai.sol.next.core.net.SolProviderGateway
 internal class ChatAttachments(
     private val managed: Boolean,
     private val toolImages: Boolean,
+    private val local: Boolean = false,
     private val reject: (String) -> Nothing,
 ) {
     // When a fresh attachment is present, reserve all slots for this request.
@@ -114,6 +115,10 @@ internal class ChatAttachments(
             val user = msg.str("role") == "user" || (msg.str("role")==null && (kind=="input_text" || kind=="text" || "content" in msg))
             return user && !contextOnly(msg)
         }
+        fun hasUserPhoto(el: JsonElement): Boolean {
+            val msg = el as? JsonObject ?: return false
+            return isUserTurn(msg) && parts(msg["content"]).any { it.str("type") in setOf("input_image", "image_url") }
+        }
         fun supportsToolImages(
             model:String,
             metadata: SolProviderGateway.ModelMetadata? = null,
@@ -156,9 +161,17 @@ internal class ChatAttachments(
         return live.take(expire).toHashSet()
     }
 
-    fun convert(role: String, content: JsonElement?, history: Boolean, linkedTool: Boolean = true): JsonElement? {
+    fun convert(
+        role: String, content: JsonElement?, history: Boolean, linkedTool: Boolean = true,
+        localPhoto: Boolean = false,
+    ): JsonElement? {
         val blocks = parts(content)
         if (blocks.none { it.str("type") in media }) return content
+        if (local && role == "user" && !history) {
+            val count = blocks.count { it.str("type") in images }
+            if (count > 1) reject("本机模型每次可查看一张图片，请只选择一张。")
+            if (count == 1 && !localPhoto) reject("请选择支持看图的本地模型，或改发文字。")
+        }
         val converted = mutableListOf<JsonObject>()
         val newestFirst = role == "tool" && !history
         var followingFrameOmitted = false
@@ -185,8 +198,9 @@ internal class ChatAttachments(
             val result = when {
                 role != "user" && role != "tool" -> null
                 // Don't keep replaying old tool screenshots or unsupported media on every follow-up.
-                history && (role == "tool" || prioritizeLatest) -> null
-                type == "input_file" || type == "file" -> file(part,maySee,history,role)
+                local && type in images && (!localPhoto || type !in setOf("input_image", "image_url")) -> null
+                history && (role == "tool" || prioritizeLatest && !localPhoto) -> null
+                type == "input_file" || type == "file" -> file(part,maySee && !local,history,role)
                 type == "input_image" || type == "image_url" || type == "computer_screenshot" -> {
                     val block = part["image_url"] as? JsonObject
                     val url = block?.str("url") ?: part.str("image_url")
@@ -239,7 +253,8 @@ internal class ChatAttachments(
         val prefix=inlineImage.find(raw)
         val source = when {
             prefix != null && raw.length > prefix.value.length -> {
-                if (history && raw.length > 130_000) return null
+                // Only one explicit user photo can reach here on the local route.
+                if (history && !local && raw.length > 130_000) return null
                 if (raw.length > prefix.value.length + MAX_ENCODED || (!managed && raw.length > remaining)) return null
                 val encoded = raw.substring(prefix.value.length)
                 val mime = prefix.value.lowercase(Locale.ROOT)
@@ -264,7 +279,7 @@ internal class ChatAttachments(
                     } else canonical
                 } else canonical
             }
-            !managed && !history && !screenshot && role == "user" && raw.length<=8192 &&
+            !local && !managed && !history && !screenshot && role == "user" && raw.length<=8192 &&
                 (raw.startsWith("https://",true) || raw.startsWith("http://",true)) -> raw
             else -> return null
         }

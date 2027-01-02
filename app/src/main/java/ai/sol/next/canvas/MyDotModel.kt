@@ -180,11 +180,13 @@ internal object MyDotWire {
 
     fun endpoint(route: PrimaryRouteSnapshot): HttpUrl {
         require(Gateway.isAllowedDeepSeekModel(route.model, route.baseUrl))
-        return endpointForSkydive(route)
+        return checkedEndpoint(route, skydive = false)
     }
 
     /** Universal Skydive binds the user's exact BYOK/local model, including third-party aliases. */
-    fun endpointForSkydive(route: PrimaryRouteSnapshot): HttpUrl {
+    fun endpointForSkydive(route: PrimaryRouteSnapshot): HttpUrl = checkedEndpoint(route, skydive = true)
+
+    private fun checkedEndpoint(route: PrimaryRouteSnapshot, skydive: Boolean): HttpUrl {
         require(!route.isBuiltInCharity && route.baseUrl.length in 1..2048)
         require(route.model.isNotBlank() && route.model.length <= 200 && route.model.none(Char::isISOControl))
         require("://" !in route.baseUrl || route.baseUrl.startsWith("https://", true) ||
@@ -195,7 +197,14 @@ internal object MyDotWire {
         require(!base.pathSegments.joinToString("/", "/").contains("/v2/trial/", ignoreCase = true))
         val keyless = route.apiKey.isEmpty()
         val local = route.allowKeylessLocal && SolCcSwitchStore.isLocalEndpoint(base.toString())
-        require((base.isHttps || local && keyless) && (!keyless || local))
+        // Only the explicitly configured phone-local API can receive a Skydive BYOK token over
+        // plain HTTP. Require the original authority too, before URL canonicalisation or DNS.
+        val keyedLoopback = skydive && !keyless && !route.allowKeylessLocal &&
+            (base.host == "127.0.0.1" || base.host == "::1") &&
+            route.baseUrl.substringBefore('/', "").equals("http:", true) &&
+            route.baseUrl.substringAfter("://").substringBefore('/') ==
+                (if (base.host == "::1") "[::1]" else "127.0.0.1") + ":" + base.port
+        require((base.isHttps || local && keyless || keyedLoopback) && (!keyless || local))
         require(route.apiKey.length <= 8192 && route.apiKey.all { it.code in 33..126 })
         val target = base.newBuilder()
         when (protocol(route)) {
@@ -790,7 +799,11 @@ internal object MyDotWire {
             .header("Accept-Encoding", "identity")
             .header("Cache-Control", "no-store").build()
         val sent = AtomicBoolean()
-        val http = byok.forUrl(url).newBuilder().addNetworkInterceptor { chain ->
+        val http = byok.forUrl(url).newBuilder().apply {
+            if (url.host == "127.0.0.1" || url.host == "::1") proxy(java.net.Proxy.NO_PROXY)
+        }.addNetworkInterceptor { chain ->
+            if (!url.isHttps && route.apiKey.isNotEmpty() &&
+                chain.connection()?.socket()?.inetAddress?.isLoopbackAddress != true) throw IOException()
             if (!current() || chain.request().url != url || !sent.compareAndSet(false, true)) throw IOException()
             val outbound = chain.request().newBuilder()
             if (wire == Gateway.PROTO_ANTHROPIC) outbound.header("anthropic-version", "2023-06-01")

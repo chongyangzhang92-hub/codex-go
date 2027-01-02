@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2027-01-01T13:52:13Z</updated>
+  <updated>2027-01-02T00:32:23Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1132 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk" length="611871997" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2027-01-02:v0.4.0-build.1132</id>
+    <updated>2027-01-02T00:32:23Z</updated>
+    <summary>[Added] Codex CLI 0.181.0-alpha.34 and experimental on-device models. Download or import Google Gemma 4 E4B or E2B for offline text chat with adjustable reasoning and no per-token fees for local inference. E4B also accepts photos.
+[Improved] Faster phone controls check each result as they work through a list. Smoother overlay dragging, voice updates and chat replies. On-device downloads pick a fast route, support resume and removal, and include local speed tests.
+[Fixed] Restored command and file editing access in affected chats. Existing conversations now respect the switch to a local model. Fixed shifting sidebar buttons and overlay access to phone-local APIs.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1131 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131" />

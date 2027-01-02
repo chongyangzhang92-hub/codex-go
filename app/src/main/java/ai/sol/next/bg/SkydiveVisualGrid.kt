@@ -94,10 +94,17 @@ internal object SkydiveVisualGrid {
         val h = height / step
         if (min(w, h) < 64) return emptyList()
         val luma = IntArray(w * h)
+        var low = 255
+        var high = 0
         for (y in 0 until h) for (x in 0 until w) {
             val c = argb[step * (y * width + x)]
-            luma[y * w + x] = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
+            val value = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
+            luma[y * w + x] = value
+            low = min(low, value)
+            high = max(high, value)
         }
+        // A confirmed circle needs radial contrast of at least 24.
+        if (high - low < 24) return emptyList()
         return Detector(w, h, luma).locate(width, step, argb)
     }
 
@@ -140,31 +147,65 @@ internal object SkydiveVisualGrid {
             }
         }
 
-        // Gradient-normal votes in either direction. Suppress horizontal and
-        // vertical edge normals so long rules and their crossings do not vote.
+        // Pair opposite corners once; this is the original Sobel gradient.
+        private fun edge(p: Int): Int {
+            val diagonal = luma[p + 1 + w] - luma[p - 1 - w]
+            val other = luma[p + 1 - w] - luma[p - 1 + w]
+            val dx = diagonal + other + 2 * (luma[p + 1] - luma[p - 1])
+            val dy = diagonal - other + 2 * (luma[p + w] - luma[p - w])
+            if (dx * dx + dy * dy < 95 * 95 || min(abs(dx), abs(dy)) * 10 < max(abs(dx), abs(dy))) return 0
+            return (dx shl 16) or (dy and 65535)
+        }
+
+        // For a dense start, test the original edge cap before spending more
+        // time on radius votes. Every edge is counted, even for a failed probe.
+        private fun exceedsEdgeLimit(firstRow: Int, count: Int): Boolean {
+            var total = count
+            for (y in firstRow until h - 1) for (x in 1 until w - 1) {
+                if (edge(y * w + x) != 0 && ++total > w * h / 3) return true
+            }
+            return false
+        }
+
         private fun seeds(): List<Circle> {
             var edges = 0
-            for (y in 1 until h - 1) for (x in 1 until w - 1) {
-                val p = y * w + x
-                val dx = luma[p + 1 - w] + 2 * luma[p + 1] + luma[p + 1 + w] -
-                    luma[p - 1 - w] - 2 * luma[p - 1] - luma[p - 1 + w]
-                val dy = luma[p - 1 + w] + 2 * luma[p + w] + luma[p + 1 + w] -
-                    luma[p - 1 - w] - 2 * luma[p - w] - luma[p + 1 - w]
-                val mag = dx * dx + dy * dy
-                if (mag < 95 * 95 || min(abs(dx), abs(dy)) * 10 < max(abs(dx), abs(dy))) continue
-                if (++edges > w * h / 3) return emptyList()
-                val scale = 256.0 / sqrt(mag.toDouble())
-                val ux = (dx * scale).roundToInt()
-                val uy = (dy * scale).roundToInt()
-                for (r in minRadius..maxRadius) {
-                    val ax = (ux * r + 128) shr 8
-                    val ay = (uy * r + 128) shr 8
-                    if (x + ax in 0 until w && y + ay in 0 until h) votes[p + ay * w + ax]++
-                    if (x - ax in 0 until w && y - ay in 0 until h) votes[p - ay * w - ax]++
+            var probed = false
+            for (y in 1 until h - 1) {
+                if (!probed && edges > w * h / 64 && edges * 3 >= (y - 1) * (w - 2)) {
+                    if (exceedsEdgeLimit(y, edges)) return emptyList()
+                    probed = true
+                }
+                for (x in 1 until w - 1) {
+                    val p = y * w + x
+                    val gradient = edge(p)
+                    if (gradient == 0) continue
+                    if (++edges > w * h / 3) return emptyList()
+                    val dx = gradient shr 16
+                    val dy = gradient.toShort().toInt()
+                    val mag = dx * dx + dy * dy
+                    val scale = 256.0 / sqrt(mag.toDouble())
+                    val ux = (dx * scale).roundToInt()
+                    val uy = (dy * scale).roundToInt()
+                    // Inside the image a radius r bounds both rounded offsets by r.
+                    val interior = min(maxRadius, min(min(x, w - 1 - x), min(y, h - 1 - y)))
+                    for (r in minRadius..interior) {
+                        val d = ((uy * r + 128) shr 8) * w + ((ux * r + 128) shr 8)
+                        votes[p + d]++
+                        votes[p - d]++
+                    }
+                    for (r in max(minRadius, interior + 1)..maxRadius) {
+                        val ax = (ux * r + 128) shr 8
+                        val ay = (uy * r + 128) shr 8
+                        if (x + ax in 0 until w && y + ay in 0 until h) votes[p + ay * w + ax]++
+                        if (x - ax in 0 until w && y - ay in 0 until h) votes[p - ay * w - ax]++
+                    }
                 }
             }
+            if (edges == 0) return emptyList()
             val peaks = ArrayList<Int>()
-            val required = max(14, (votes.maxOrNull() ?: 0) / 3)
+            val maximum = votes.maxOrNull() ?: 0
+            if (maximum < 14) return emptyList()
+            val required = max(14, maximum / 3)
             for (y in minRadius until h - minRadius) for (x in minRadius until w - minRadius) {
                 val p = y * w + x
                 val v = votes[p]

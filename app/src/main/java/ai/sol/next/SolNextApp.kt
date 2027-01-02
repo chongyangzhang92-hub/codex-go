@@ -53,6 +53,23 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
 
+// CC Switch commits the selected card before its SharedPreferences mirror
+// reaches disk. A stopped process can leave the previous provider in that mirror.
+internal inline fun mirroredDeviceChat(
+    activeId: String, read: () -> ai.sol.next.superapp.SolCcSwitchStore.CcSwitchState,
+): SolMeshClient.PrimaryRouteSnapshot? {
+    if (activeId != SolSettingsStore.CCSWITCH_ACTIVE_PROFILE_ID) return null
+    val state = read()
+    val device = ai.sol.next.local.LocalModel.forProfile(state.activeChatProfileId) ?: return null
+    if (state.profiles.none {
+        it.id == device.profileId && it.baseUrl == device.baseUrl && it.chatModel == device.id
+    }) return null
+    return SolMeshClient.PrimaryRouteSnapshot(
+        device.baseUrl, "", device.id, ai.sol.next.core.net.SolProviderGateway.PROTO_AUTO_CHAT,
+        allowKeylessLocal = true, suppressCloudFallback = true,
+    )
+}
+
 /** Only the startup reader or a UI retry may initialize the store. Service
  * observers stay subscribed across a failed read and can detach independently. */
 internal class MobileSettingsStartup<T : Any>(load: () -> T) {
@@ -373,6 +390,9 @@ class SolNextApp : Application() {
     fun resolvePrimaryRouteSnapshot(): SolMeshClient.PrimaryRouteSnapshot {
         val cfg = settings.primaryRouteConfig.value
         val activeId = cfg.activeProfileId.trim()
+        if (BuildConfig.SOL_CODEX_MOBILE) {
+            mirroredDeviceChat(activeId) { ccSwitch.state.value }?.let { return it }
+        }
         val trialSt = runCatching { trialGateway.state.value }.getOrNull()
         val gatewayRemaining = trialSt?.let {
             it.remainingYuan.toDoubleOrNull() ?: it.totalRemainingYuan.toDoubleOrNull() ?: 0.0
@@ -580,6 +600,7 @@ class SolNextApp : Application() {
     fun resolveHybridRouteChain(effort: String = "low"): List<SolMeshClient.PrimaryRouteSnapshot> {
         val mode = settings.hybridSubApiMode.value
         if (mode == SolSettingsStore.HYBRID_OFF) return emptyList()
+        if (ai.sol.next.local.LocalModel.forEndpoint(resolvePrimaryRouteSnapshot().baseUrl) != null) return emptyList()
         val profiles = settings.customModelProfiles.value
         val ccProfiles = runCatching { ccSwitch.state.value.profiles }.getOrDefault(emptyList())
         fun profileToSnap(id: String): SolMeshClient.PrimaryRouteSnapshot? {
@@ -1697,6 +1718,8 @@ class SolNextApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (getProcessName() == packageName + ":gemma") return
+        ai.sol.next.local.LocalModelAccess.install(this)
         ai.sol.next.core.SolProductIdentity.versionName = BuildConfig.VERSION_NAME
         SolCrashGuard.install(this)
         // Publish the empty translation reference before any Compose view or IO reader.
@@ -1989,12 +2012,20 @@ class SolNextApp : Application() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (getProcessName() == packageName + ":gemma") return
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            ai.sol.next.local.LocalInferenceClient.backgrounded()
+        } else {
+            ai.sol.next.local.LocalInferenceClient.releaseIdle()
+        }
         scheduleMemoryTrim(level)
     }
 
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
+        if (getProcessName() == packageName + ":gemma") return
+        ai.sol.next.local.LocalInferenceClient.releaseIdle()
         scheduleMemoryTrim(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE, lowMemory = true)
     }
 

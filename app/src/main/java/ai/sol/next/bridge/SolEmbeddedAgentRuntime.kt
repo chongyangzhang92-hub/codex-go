@@ -18,6 +18,7 @@ import ai.sol.next.core.net.SolProviderGateway
 import ai.sol.next.core.agent.LocalScreenAgent
 import ai.sol.next.core.net.LiveUsage
 import ai.sol.next.core.net.SolSharedHttp
+import ai.sol.next.local.LocalModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -61,6 +62,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString.Companion.encodeUtf8
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -582,6 +584,8 @@ class SolEmbeddedAgentRuntime(
                 val official = if (pinned == null) OfficialCodex.webMode(selected) else null
                 val loginGeneration = ai.sol.next.skydive.SolOpenAiPkceLogin.currentLoginGeneration()
                 val route = selected.routeSnapshot
+                val deviceModel = LocalModel.forEndpoint(route.baseUrl)
+                check(deviceModel == null || (route.model == deviceModel.id && route.apiKey.isBlank()))
                 check(SolProviderGateway.isAllowedDeepSeekModel(route.model, route.baseUrl, route.isBuiltInCharity)) {
                     "当前模型不可用，请检查模型设置"
                 }
@@ -642,6 +646,7 @@ class SolEmbeddedAgentRuntime(
                             nativeThinking = (itemWire == SolProviderGateway.PROTO_ANTHROPIC || itemWire == SolProviderGateway.PROTO_GEMINI) &&
                                 SolWebModelCatalog.isNativeThinkingModel(itemRoute.model),
                             modelMetadata = item.modelMetadata,
+                            deviceModel = LocalModel.forEndpoint(itemRoute.baseUrl),
                         )
                     }
                     val multi = SolWebModelCatalog.installAll(
@@ -662,7 +667,9 @@ class SolEmbeddedAgentRuntime(
                         metadata = SolWebModelCatalog.bundledMetadata,
                         nativeThinking = (wire == SolProviderGateway.PROTO_ANTHROPIC || wire == SolProviderGateway.PROTO_GEMINI) &&
                             SolWebModelCatalog.isNativeThinkingModel(route.model),
-                        modelMetadata = configuredList.firstOrNull { it.isPrimary }?.modelMetadata,
+                        modelMetadata = configuredList.firstOrNull { it.isPrimary }?.modelMetadata
+                            ?: deviceModel?.let { SolProviderGateway.ModelMetadata(it.id, it.contextTokens(app).toLong()) },
+                        deviceModel = deviceModel,
                         interactive = files == null,
                         readAsset = readCatalogAsset,
                     )
@@ -724,9 +731,6 @@ class SolEmbeddedAgentRuntime(
                     ),
                 )
                 if (files == null) SolWebInstructions.install(env, home)
-                val sessionEnv = if (official == OfficialCodex.API) {
-                    env + ("SOL_WEB_OPENAI_KEY" to route.apiKey)
-                } else env
                 proxy.pinnedCall = pinned
                 proxy.webDispatcher = okhttp3.Dispatcher().apply {
                     maxRequests = 64
@@ -734,7 +738,12 @@ class SolEmbeddedAgentRuntime(
                 }
                 check(proxy.ownsAccount()) { "账号已切换，请重新打开 ${ai.sol.next.agentDisplayName}" }
                 val port = proxy.ensureProxyStarted()
-                val installedPacksSummary = if (files == null) app.packManager.promptContextSummary() else null
+                val sessionEnv = when {
+                    official == OfficialCodex.API -> env + ("SOL_WEB_OPENAI_KEY" to route.apiKey)
+                    deviceModel != null && files == null -> (env - "SOL_WEB_OPENAI_KEY") + ("SOL_WEB_DEVICE_PORT" to port.toString())
+                    else -> env
+                }
+                val installedPacksSummary = if (files == null && deviceModel == null) app.packManager.promptContextSummary() else null
                 val activePromptPreset = if (files == null) runCatching { app.ccSwitchExtras.activePromptContent() }.getOrNull() else null
                 // Use an account-local plugin for regular chat only. If the plugin cache is
                 // unavailable, keep the existing scoped sol_bridge path usable.
@@ -752,6 +761,7 @@ class SolEmbeddedAgentRuntime(
                     installedPacksSummary = installedPacksSummary,
                     activePromptPreset = activePromptPreset,
                     official = official,
+                    onDevice = deviceModel != null,
                 ) + MobileAgentCapacity.overrides(codex)
                 else pinnedOverrides(route.model, defaultEffort, port, files, checkNotNull(catalogFile))
                 val primaryManagedConsent = ManagedChatRoute.bind(app, selected)
@@ -812,7 +822,7 @@ class SolEmbeddedAgentRuntime(
                             app.managedModelClient(primaryManagedConsent).ticket(primaryManagedConsent)
                         }
                     }
-                } else if (official == null) {
+                } else if (official == null && deviceModel == null) {
                     // Hide cold DNS + TCP + TLS 1.3 + HTTP/2 handshakes for configured BYOK models
                     // behind local Bun/CLI startup. Credential-free HEAD only: zero inference, zero billing.
                     val warmUrls = linkedSetOf<String>()
@@ -880,6 +890,7 @@ class SolEmbeddedAgentRuntime(
         planOnlyNoMcp: Boolean = false,
     ): SolWorkbenchCliEngine.NativeAgentRunResult? = withContext(Dispatchers.IO) {
         val route = selectedBuilder.routeSnapshot
+        val deviceModel = LocalModel.forEndpoint(route.baseUrl)
         val requestedModel = selectedBuilder.candidate.modelId.ifBlank { route.model }
         val official = OfficialCodex.mode(selectedBuilder).takeUnless { planOnlyNoMcp }
         if (!SolProviderGateway.isAllowedDeepSeekModel(requestedModel, route.baseUrl, route.isBuiltInCharity) ||
@@ -927,7 +938,10 @@ class SolEmbeddedAgentRuntime(
 
         val activePromptPreset = runCatching { app.ccSwitchExtras.activePromptContent() }
             .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(4_000)
-        val devInstructions = if (planOnlyNoMcp) {
+        val devInstructions = if (deviceModel != null) {
+            listOfNotNull(DEVICE_INSTRUCTIONS, systemPrompt.takeIf { it.isNotBlank() }, activePromptPreset)
+                .distinct().joinToString("\n")
+        } else if (planOnlyNoMcp) {
             if (activePromptPreset != null && activePromptPreset !in systemPrompt) {
                 if (systemPrompt.isBlank()) activePromptPreset else "$systemPrompt\n\n$activePromptPreset"
             } else {
@@ -950,15 +964,26 @@ class SolEmbeddedAgentRuntime(
         }
         val configToml = buildLocalRuntimeToml(
             modelId = requestedModel,
-            effort = selectedBuilder.effort,
+            effort = if (deviceModel != null) "none" else selectedBuilder.effort,
             proxyPort = port,
             secretToken = "",
             developerInstructions = devInstructions,
             planOnlyNoMcp = planOnlyNoMcp,
             official = official,
+            onDevice = deviceModel != null,
         )
+        val deviceOverrides = if (deviceModel == null) emptyList() else {
+            check(deviceModel.id == requestedModel && route.apiKey.isBlank())
+            val home = File(app.noBackupFilesDir, "device-cli/" + deviceModel.id).canonicalFile.apply { mkdirs() }
+            val entry = SolWebModelCatalog.install(
+                home, deviceModel.id, "none", nativeResponses = false, chatCompletions = true,
+                modelMetadata = SolProviderGateway.ModelMetadata(deviceModel.id, deviceModel.contextTokens(app).toLong()),
+                deviceModel = deviceModel,
+            ) { error("Device models use a built-in prompt") }
+            listOf("-c", "model_catalog_json=\"" + escapeToml(entry.file.absolutePath) + "\"")
+        }
         // Runtime overrides apply only to this invocation. Never replace the installed plugin/MCP config.
-        val overrides = commandOverrides(configToml) +
+        val overrides = commandOverrides(configToml) + deviceOverrides +
             if (!planOnlyNoMcp && ai.sol.next.BuildConfig.SOL_CODEX_MOBILE) {
                 MobileAgentCapacity.overrides(rtHome)
             } else emptyList()
@@ -1183,6 +1208,11 @@ class SolEmbeddedAgentRuntime(
                 }
                 handleMcpHttp(authorizedTurn, req.body.toString(Charsets.UTF_8), output, androidEndpoint, path == AndroidCuaPlugin.PATH)
             }
+            // A resumed native-provider thread probes WebSockets first. Reject the
+            // authenticated upgrade once so the CLI sends a single HTTP request.
+            needsDeviceHttpFallback(req.method, pathOnly, authorizedTurn.selected.routeSnapshot.baseUrl) -> {
+                writeSimpleResponse(output, 426, "Upgrade Required", "text/plain", ByteArray(0))
+            }
             isResponsesProxyPath(pathOnly) -> {
                 handleResponsesProxy(authorizedTurn, req.body.toString(Charsets.UTF_8), output, requestTurnMetadata)
             }
@@ -1269,7 +1299,9 @@ class SolEmbeddedAgentRuntime(
         val official = OfficialCodex.webMode(activeSelected) != null
         val knownRoute = activeChoice != null || requestedModel == route.model || official ||
             (requestedModel == null && turn.configuredRoutes.size <= 1)
+        // Local photo input accepts an explicit user upload only. It does not consume tool frames.
         val allowFrames = pinnedCall == null && owner != null && knownRoute &&
+            LocalModel.forEndpoint(route.baseUrl) == null &&
             ChatAttachments.supportsToolImages(if (official) requestedModel ?: route.model else ManagedChatRoute.capabilityModel(activeSelected),
                 activeModelMetadata, official || turn.routeSessions.usesNative(activeChoice?.sessionSlot(), route))
         // The CLI caches tools/list for the whole server, before a thread selects a model.
@@ -1277,7 +1309,8 @@ class SolEmbeddedAgentRuntime(
         val listing = rpc?.stringField("method") == "tools/list"
         val listVision = listing && turn.configuredRoutes.values.any { choice ->
             val candidate = choice.selected.routeSnapshot
-            ChatAttachments.supportsToolImages(ManagedChatRoute.capabilityModel(choice.selected), choice.modelMetadata,
+            LocalModel.forEndpoint(candidate.baseUrl) == null &&
+                ChatAttachments.supportsToolImages(ManagedChatRoute.capabilityModel(choice.selected), choice.modelMetadata,
                 SolProviderGateway.resolveCodexWireProtocol(candidate.baseUrl, candidate.protocol, candidate.model, choice.modelMetadata) ==
                     SolProviderGateway.PROTO_OPENAI_RESPONSES)
         }
@@ -2099,8 +2132,9 @@ class SolEmbeddedAgentRuntime(
         } ?: true
         // A plain hotel lookup is completed locally, without starting a model/tool loop.
         // Keep the same session and model checks on both sides of the asynchronous lookup.
+        val onDevice = LocalModel.forEndpoint(route.baseUrl) != null
         fun answeredHotelQuery(stillSelected: () -> Boolean): Boolean {
-            if (webOwner == null || !turn.allowBridge || event != null) return false
+            if (onDevice || webOwner == null || !turn.allowBridge || event != null) return false
             val question = singleHotelQuestion(parsedReq) ?: return false
             fun valid() = activeTurn.get() === turn && ownsAccount() && stillSelected()
             val answer = try {
@@ -2234,7 +2268,7 @@ class SolEmbeddedAgentRuntime(
                     workbench.resolveConfiguredChatRoute(chosenConfig.routeKey) else workbench.resolveActiveChatCliRoute()
                 current != null && current.routeSnapshot == route && current.candidate.profileId == selected.candidate.profileId
             }) return
-        val radioLease = ai.sol.next.os.SolMobileNetworkTurbo.acquire(app)
+        val radioLease = if (onDevice) null else ai.sol.next.os.SolMobileNetworkTurbo.acquire(app)
         val trackedCalls = java.util.Collections.synchronizedList(ArrayList<okhttp3.Call>(2))
         // A BYOK request can be blocked in a socket read long after the CLI has
         // handled Stop. Cancel only this thread/turn, including later transport
@@ -2253,7 +2287,7 @@ class SolEmbeddedAgentRuntime(
             val owner = app.auth.account.value
             val original = route
             val initialState = app.ccSwitch.state.value
-            val fromStudio = webOwner != null && pinnedCall == null && chosenConfig?.isPrimary != false &&
+            val fromStudio = !onDevice && webOwner != null && pinnedCall == null && chosenConfig?.isPrimary != false &&
                 app.settings.activeModelProfileId.value == ai.sol.next.settings.SolSettingsStore.CCSWITCH_ACTIVE_PROFILE_ID &&
                 initialState.profiles.any { it.id == initialState.activeChatProfileId && CcSwitchChatFailover.matches(it, original) }
             val backups = if (fromStudio && app.computerUseShare.state.value == null && CcSwitchChatFailover.eligible(parsedReq))
@@ -2273,7 +2307,7 @@ class SolEmbeddedAgentRuntime(
             fun runRoute(index: Int) {
                 val backup = backups.getOrNull(index - 1)
                 val route = backup?.let(CcSwitchChatFailover::snapshot) ?: original
-                val effort = backup?.thinkingEffort ?: selected.effort
+                val effort = if (onDevice) "none" else backup?.thinkingEffort ?: selected.effort
                 val metadata = if (backup == null) chosenConfig?.modelMetadata else backup.modelMetadata.firstOrNull {
                     it.id == SolProviderGateway.catalogId(route.model, route.baseUrl)
                 }
@@ -2307,7 +2341,7 @@ class SolEmbeddedAgentRuntime(
                             current = ::currentRoute,
                         )
                     }
-                    val response = if (accepted || retried || studio.retries > 0 || pinnedCall != null ||
+                    val response = if (onDevice || accepted || retried || studio.retries > 0 || pinnedCall != null ||
                         !ai.sol.next.BuildConfig.SOL_CODEX_MOBILE) executeOnce(request)
                     else MobileModelRecovery.send(request, ::currentRoute, { code, status, attempt ->
                         if (code == "retry") retried = true
@@ -2344,7 +2378,7 @@ class SolEmbeddedAgentRuntime(
                     computerOwner != null && it.owner == computerOwner && !it.mirror
                 }
                 val computerThreadId = codexThreadIdFromResponsesMetadata(turnMetadataHeader, parsedReq)
-                val nativeComputerCall = if (event == null && sharedSession != null && computerOwner != null &&
+                val nativeComputerCall = if (!onDevice && event == null && sharedSession != null && computerOwner != null &&
                     !computerThreadId.isNullOrBlank() &&
                     app.computerUseShare.allowsThread(computerOwner, computerThreadId, selected, primaryScreenRoute) &&
                     ChatAttachments.supportsToolImages(route.model, metadata, protocolDefault = true)) {
@@ -2515,7 +2549,7 @@ class SolEmbeddedAgentRuntime(
                 for (c in trackedCalls) turn.activeCalls.remove(c)
                 trackedCalls.clear()
             }
-            runCatching { radioLease.close() }
+            runCatching { radioLease?.close() }
         }
     }
 
@@ -2591,7 +2625,7 @@ class SolEmbeddedAgentRuntime(
         private val relay = RelayChatPreference(nanoTime)
         private val initialKey by lazy { RouteKey.of(initial) }
         private val relayEligible = autoDetectMode && !initial.isBuiltInCharity &&
-            !OfficialCodex.apiEndpoint(initial.baseUrl)
+            LocalModel.forEndpoint(initial.baseUrl) == null && !OfficialCodex.apiEndpoint(initial.baseUrl)
         fun canLearn(route: SolMeshClient.PrimaryRouteSnapshot): Boolean = relayEligible && route == initial &&
             (wire == SolProviderGateway.PROTO_OPENAI || wire == SolProviderGateway.PROTO_OPENAI_RESPONSES)
 
@@ -2764,7 +2798,7 @@ class SolEmbeddedAgentRuntime(
         }
 
         fun supportsPromptCacheKey(route: SolMeshClient.PrimaryRouteSnapshot): Boolean =
-            !isActiveFlag(promptCacheKeyUnsupportedAt, route)
+            LocalModel.forEndpoint(route.baseUrl) == null && !isActiveFlag(promptCacheKeyUnsupportedAt, route)
 
         fun rememberPromptCacheKeyUnsupported(route: SolMeshClient.PrimaryRouteSnapshot) {
             if (route == initial) promptCacheKeyUnsupportedAt = nanoTime()
@@ -2778,7 +2812,7 @@ class SolEmbeddedAgentRuntime(
         }
 
         fun supportsParallelToolCalls(route: SolMeshClient.PrimaryRouteSnapshot): Boolean =
-            !isActiveFlag(parallelToolsUnsupportedAt, route)
+            LocalModel.forEndpoint(route.baseUrl) == null && !isActiveFlag(parallelToolsUnsupportedAt, route)
 
         fun rememberParallelToolCallsUnsupported(route: SolMeshClient.PrimaryRouteSnapshot) {
             if (route == initial) parallelToolsUnsupportedAt = nanoTime()
@@ -2976,7 +3010,7 @@ class SolEmbeddedAgentRuntime(
                     .header("Accept", "text/event-stream")
                     .header("Accept-Encoding", "identity")
                     .header("Content-Type", "application/json")
-                    .post(modelRequestBody(wireBody.toString(), oneShot = true))
+                    .post(modelRequestBody(wireBody, oneShot = true))
                 val cleanKey = SolProviderGateway.sanitizeHeaderValue(route.apiKey)
                 if (cleanKey.isNotEmpty()) request.header("Authorization", "Bearer $cleanKey")
                 send(request.build())
@@ -2997,6 +3031,31 @@ class SolEmbeddedAgentRuntime(
     }
 
     private class RejectedChatRequest(reason: String) : IllegalStateException(reason)
+    // LocalModelAccess emits a closed set of JSON errors. Compare the complete envelope
+    // and publish only the constant, never a provider body or a native exception.
+    private enum class DeviceProblem(val status: Int, val detail: String) {
+        MISSING(409, "请先下载并校验本地模型。"),
+        INACTIVE(409, "请先在模型设置中启用本地模型。"),
+        CHANGED(409, "所选本地模型已更改，请重新选择。"),
+        LOW_MEMORY(409, "可用内存不足，请关闭其他应用或选择轻量版。"),
+        UNAVAILABLE(409, "本地模型未能运行，请检查可用内存，必要时选择轻量版。"),
+        EMPTY(400, "未收到对话内容。"),
+        TEXT_ONLY(400, "本地模型当前仅支持文字输入。"),
+        TOO_LONG(400, "对话内容超出本地模型支持的范围，请缩短输入或新建对话。"),
+        TOO_LARGE(413, "内容过长，请缩短后重试。"),
+        UNKNOWN_MODEL(404, "本地模型不存在。"),
+        UNSUPPORTED(404, "此本地模型仅支持文字对话和工具调用。");
+
+        val wire = buildJsonObject {
+            putJsonObject("error") {
+                put("code", "local_model")
+                put("message", detail)
+            }
+        }.toString()
+    }
+
+    private class DeviceRejection(val problem: DeviceProblem) : IOException()
+
     internal class UpstreamStatus(
         val status: Int, val missingChatEndpoint: Boolean = false,
         val refusal: ResponsesRelayPolicy.Refusal? = null,
@@ -3040,6 +3099,7 @@ class SolEmbeddedAgentRuntime(
         val translatedBase = translateResponsesRequestToChat(
             if (boundScreen) MobileScreenPrompt.forBoundTurn(responsesReq) else responsesReq,
             upstreamModel, effort, replay, modelMetadata = modelMetadata,
+            deviceModel = LocalModel.forEndpoint(route.baseUrl),
         ).let { if (boundScreen) MobileScreenPrompt.forBoundChat(responsesReq, it) else it }
             .let { if (inspectPhone) MobileInspectionTools.forRequest(responsesReq, it) else it }
         // Only the declarations sent on this turn may be restored. The full
@@ -3083,13 +3143,14 @@ class SolEmbeddedAgentRuntime(
                 .header("Content-Type", "application/json")
                 .header("Accept", if (stream) "text/event-stream, application/json" else "application/json")
                 .apply { if (stream) header("Accept-Encoding", "identity") }
-                .post(modelRequestBody(chatBody.toString(), oneShot = webOwner != null))
+                .post(modelRequestBody(chatBody, oneShot = webOwner != null))
             val cleanKey = SolProviderGateway.sanitizeHeaderValue(route.apiKey)
             if (cleanKey.isNotEmpty()) {
                 rb.header("Authorization", "Bearer $cleanKey")
             }
             return send(rb.build()).use { resp ->
                 if (!resp.isSuccessful) {
+                    checkDeviceChatResponse(route, resp)
                     if (resp.code == 403 && ResponsesRelayPolicy.protocolRefusal(resp, chat = true)) {
                         throw UpstreamStatus(resp.code, missingChatEndpoint = true)
                     }
@@ -3512,7 +3573,7 @@ class SolEmbeddedAgentRuntime(
                     rb.header("Authorization", "Bearer $cleanKey")
                 }
             }
-            return rb.post(modelRequestBody(payload.toString(), oneShot = webOwner != null)).build()
+            return rb.post(modelRequestBody(payload, oneShot = webOwner != null)).build()
         }
 
         fun openAttempt(): okhttp3.Response {
@@ -3640,7 +3701,7 @@ class SolEmbeddedAgentRuntime(
                 .apply { if (stream) header("Accept-Encoding", "identity") }
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", SolProviderGateway.sanitizeHeaderValue(route.apiKey))
-                .post(modelRequestBody(body.toString(), oneShot = webOwner != null)).build()
+                .post(modelRequestBody(body, oneShot = webOwner != null)).build()
         }
 
         fun openAttempt(): okhttp3.Response {
@@ -4529,9 +4590,13 @@ class SolEmbeddedAgentRuntime(
         internal fun credentialFreeWarmBases(
             active: SolBuilderModelSelector.SelectedBuilderRoute?,
             configured: List<SolBuilderModelSelector.SelectedBuilderRoute>,
-        ): List<String> = (listOfNotNull(active) + configured)
-            .map { it.routeSnapshot.baseUrl }
-            .distinct()
+        ): List<String> {
+            if (LocalModel.forEndpoint(active?.routeSnapshot?.baseUrl.orEmpty()) != null) return emptyList()
+            return (listOfNotNull(active) + configured)
+                .map { it.routeSnapshot.baseUrl }
+                .filter { LocalModel.forEndpoint(it) == null }
+                .distinct()
+        }
 
         internal fun credentialFreeWarmRequest(url: String): Request =
             Request.Builder().url(url).head().build()
@@ -4600,10 +4665,15 @@ class SolEmbeddedAgentRuntime(
 
         // Keep OkHttp's connection recovery before sending. Once a Web inference
         // may have reached its provider, a broken connection cannot justify replay.
-        internal fun modelRequestBody(text: String, oneShot: Boolean): okhttp3.RequestBody {
-            if (!oneShot) return text.toRequestBody(JSON_MEDIA_TYPE)
+        internal fun modelRequestBody(text: String, oneShot: Boolean): okhttp3.RequestBody =
+            modelRequestBody(text.encodeUtf8(), oneShot)
+
+        internal fun modelRequestBody(payload: JsonObject, oneShot: Boolean): okhttp3.RequestBody =
+            modelRequestBody(ModelWireBytes.encode(payload), oneShot)
+
+        private fun modelRequestBody(bytes: okio.ByteString, oneShot: Boolean): okhttp3.RequestBody {
+            if (!oneShot) return bytes.toRequestBody(JSON_MEDIA_TYPE)
             return object : okhttp3.RequestBody(), MobileInferenceTransport.RepeatableOneShotBody {
-                private val bytes = text.toByteArray(Charsets.UTF_8)
                 override fun contentType() = JSON_MEDIA_TYPE
                 override fun contentLength() = bytes.size.toLong()
                 override fun isOneShot() = true
@@ -4668,6 +4738,23 @@ class SolEmbeddedAgentRuntime(
             out.flush()
         }
 
+        /** Local rejections end this request before any protocol or parameter negotiation. */
+        internal fun checkDeviceChatResponse(route: SolMeshClient.PrimaryRouteSnapshot, response: okhttp3.Response) {
+            if (response.isSuccessful) return
+            val model = LocalModel.forEndpoint(route.baseUrl) ?: return
+            if (route.allowKeylessLocal && route.apiKey.isEmpty() && route.model == model.id &&
+                response.request.url.toString() == model.baseUrl + "/chat/completions" &&
+                response.request.header("Authorization") == null && response.networkResponse == null &&
+                response.cacheResponse == null && response.priorResponse == null &&
+                DeviceProblem.entries.any { it.status == response.code } &&
+                MobileModelRecovery.hasRefusalEnvelope(response)) {
+                val wire = ResponsesRelayPolicy.boundedErrorText(response)
+                DeviceProblem.entries.firstOrNull { it.status == response.code && it.wire == wire }
+                    ?.let { throw DeviceRejection(it) }
+            }
+            throw UpstreamStatus(response.code)
+        }
+
         /** Never echo raw provider bodies, exception messages or model credentials to the UI. */
         internal fun writeInferenceFailure(
             out: OutputStream, failure: Exception,
@@ -4676,12 +4763,14 @@ class SolEmbeddedAgentRuntime(
             inferenceStage { "gateway_failure=${failure.javaClass.simpleName}" }
             val code = when (failure) {
                 is RejectedChatRequest -> 400
+                is DeviceRejection -> failure.problem.status
                 is UpstreamStatus -> failure.status.takeIf { it in 400..599 } ?: 502
                 is java.net.SocketTimeoutException -> 504
                 else -> 502
             }
             val (kind, message) = when (failure) {
                 is RejectedChatRequest -> "invalid_request_error" to failure.message.orEmpty()
+                is DeviceRejection -> "local_model" to failure.problem.detail
                 is UpstreamStatus -> "upstream_error" to when {
                     failure.refusal == ResponsesRelayPolicy.Refusal.QUOTA || code == 402 ->
                         "模型服务可用额度不足（HTTP $code），请检查服务余额或切换模型。"
@@ -4718,7 +4807,10 @@ class SolEmbeddedAgentRuntime(
             val body = buildJsonObject {
                 put("error", buildJsonObject { put("type", kind); put("message", detail) })
             }.toString().toByteArray(Charsets.UTF_8)
-            writeSimpleResponse(out, code, when (code) {
+            // The built-in provider restored on resume retries even 409 responses.
+            // Keep the actual error message, but make a device failure terminal.
+            val status = if (route != null && LocalModel.forEndpoint(route.baseUrl) != null) 400 else code
+            writeSimpleResponse(out, status, when (status) {
                 400 -> "Bad Request"
                 502 -> "Bad Gateway"
                 504 -> "Gateway Timeout"
@@ -5263,19 +5355,28 @@ class SolEmbeddedAgentRuntime(
             return settings + listOf("-c", "model_catalog_json=\"${escapeToml(modelCatalog.absolutePath)}\"")
         }
 
+        private const val DEVICE_INSTRUCTIONS = "Run locally on Android. Keep private data on this device. " +
+            "Use phone tools only for requested actions. Respect permissions, login and confirmation boundaries. " +
+            "Never change persistent system display settings or repeat a completed action."
+
         internal fun webOverrides(
             model: String, effort: String, port: Int, cwd: File, marketplace: File? = null,
             modelCatalog: File? = null, installedPacksSummary: String? = null,
             activePromptPreset: String? = null,
             official: OfficialCodex? = null,
             androidComputerUse: Boolean = false,
+            onDevice: Boolean = false,
         ): List<String> {
             require(cwd.isAbsolute && cwd.parentFile != null && port in 1..65535)
             require(model.isNotBlank() && model.none { it.isISOControl() })
             val cleanPromptPreset = activePromptPreset?.trim()?.takeIf { it.isNotEmpty() }?.take(4_000)
             val settings = commandOverrides(buildLocalRuntimeToml(
                 modelId = model, effort = effort, proxyPort = port, secretToken = "",
-                developerInstructions = SolIntentExpansionGuidance.appendTo("You are Codex CLI running on Android and lead the complete task. Codex CLI is the planner and master coordinator. You own intent analysis, planning, decisions, permission checks, tool scheduling, evidence review, and the final synthesis. Virtual screens and local tools are assigned executors under your coordination. " +
+                onDevice = onDevice,
+                developerInstructions = if (onDevice) {
+                    listOfNotNull(DEVICE_INSTRUCTIONS, cleanPromptPreset).joinToString("\n")
+                } else SolIntentExpansionGuidance.appendTo("You are Codex CLI running on Android and lead the complete task. Codex CLI is the planner and master coordinator. You own intent analysis, planning, decisions, permission checks, tool scheduling, evidence review, and the final synthesis. Virtual screens and local tools are assigned executors under your coordination. " +
+                    (if (official != null) "Android has no Code Mode host. Skip functions.exec and functions.wait. Call listed tools such as exec_command and apply_patch directly. " else "") +
                     "UNRESTRICTED FULL-PHONE WORKSPACE & NO SANDBOX: You run with sandbox_mode=\"danger-full-access\" and approval_policy=\"never\" and are NOT confined to a single workspace folder. You can freely navigate, read, write, organize, and run commands anywhere across the entire phone inside and outside the app — including the default workspace, \$HOME, Termux \$PREFIX, phone shared/external storage (/sdcard, /storage/emulated/0, /sdcard/Download, /sdcard/Documents, /sdcard/DCIM), /data/local/tmp, /, and any directory the user names. " +
                     "Use the bundled shell and file tools or sol_termux_exec (accepts any directory path on the device) for Linux/Python/Bun/Git/file work, and use sol_device_shell (ADB/Shizuku uid=2000 shell) whenever a task needs system-wide Android OS or cross-storage shell access outside the app UID. " +
                     "SELF-OPTIMIZATION & SELF-COMPILATION: A complete, git-initialized copy of your own Codex Go source code (Android Kotlin/Compose, sol-core, Rust, codex-mobile, Gradle) is automatically synced on-device at \$SOL_SOURCE_DIR (symlinked as codex-go-source/ inside workspace and \$HOME; snapshot archive also mirrored under /sdcard/CodexGo/ when writable). When asked to inspect, optimize, patch, test, or compile yourself, work directly in \$SOL_SOURCE_DIR and use bash scripts/self-build-on-device.sh (--status, --test-web, --rehydrate-assets, --bootstrap-sdk, --build-apk), then install self-built APKs via sol_device_shell (pm install -r). SYSTEM SAFETY INVARIANT: Never mutate persistent global Android system display, refresh-rate, animation-scale, SurfaceFlinger, or wm Display-0 settings via sol_device_shell (such mutations survive app uninstallation and can break the user's phone); fix bugs strictly inside Codex Go's own source code. " +
@@ -6047,6 +6148,9 @@ class SolEmbeddedAgentRuntime(
             return false
         }
 
+        internal fun needsDeviceHttpFallback(method: String, path: String, endpoint: String): Boolean =
+            method == "GET" && isResponsesProxyPath(path) && LocalModel.forEndpoint(endpoint) != null
+
         internal fun isResponsesProxyPath(requestTarget: String): Boolean {
             val path = requestTarget.substringBefore('?')
             return path == "/v1/responses" || path == "/v1/v1/responses"
@@ -6126,7 +6230,9 @@ class SolEmbeddedAgentRuntime(
             webWorkspace: String? = null,
             official: OfficialCodex? = null,
             androidComputerUse: Boolean = false,
+            onDevice: Boolean = false,
         ): String {
+            require(!onDevice || official == null)
             val wireEffort = when (val level = effort.trim().lowercase(Locale.ROOT)) {
                 "off" -> if (webWorkspace == null) "none" else level
                 "auto" -> "high"
@@ -6143,10 +6249,21 @@ class SolEmbeddedAgentRuntime(
                     // Native shell runs as the Android app UID and inherits only its system grants.
                     appendLine("features.shell_tool = true")
                     appendLine("features.unified_exec = true")
-                    // Offer phone tools on the first request while leaving other MCP
-                    // servers eligible for deferred tool discovery.
-                    val androidNamespace = if (androidComputerUse) ",\"${NativeComputerUseProtocol.ANDROID_GROUP}\",\"mcp__cua_repl\"" else ""
-                    appendLine("features.code_mode.direct_only_tool_namespaces = [\"mcp__sol_bridge\"$androidNamespace]")
+                    // Native account catalogs can require Code Mode. Android has no helper
+                    // process for it, so expose native tools alongside the phone tools in
+                    // one override. Other MCP servers remain eligible for deferred discovery.
+                    val directNamespaces = buildJsonArray {
+                        add(JsonPrimitive("mcp__sol_bridge"))
+                        if (androidComputerUse) {
+                            add(JsonPrimitive(NativeComputerUseProtocol.ANDROID_GROUP))
+                            add(JsonPrimitive("mcp__cua_repl"))
+                        }
+                        if (official != null) {
+                            add(JsonPrimitive("functions"))
+                            add(JsonPrimitive("clock"))
+                        }
+                    }
+                    appendLine("features.code_mode.direct_only_tool_namespaces = $directNamespaces")
                     if (androidComputerUse) appendLine(AndroidComputerUsePlugin.ENABLE)
                     appendLine("features.shell_snapshot = false")
                     // Trust both the default workspace and full Android device roots so acting anywhere
@@ -6171,7 +6288,7 @@ class SolEmbeddedAgentRuntime(
                 } else {
                     appendLine("approval_policy = \"never\"")
                     appendLine("sandbox_mode = \"danger-full-access\"")
-                    if (official != null) appendLine("shell_environment_policy.exclude = [\"SOL_RT_PROXY_TOKEN\", \"CODEX_API_KEY\", \"OPENAI_API_KEY\"]")
+                    if (official != null || onDevice) appendLine("shell_environment_policy.exclude = [\"SOL_RT_PROXY_TOKEN\", \"CODEX_API_KEY\", \"OPENAI_API_KEY\"]")
                 }
                 if (official != null) {
                     appendLine("model_provider = \"openai\"")
@@ -6188,6 +6305,18 @@ class SolEmbeddedAgentRuntime(
                     appendLine("model_provider = \"sol_proxy\"")
                     appendLine("features.unbounded_connection_retries = false")
                     appendLine("features.api_key_model_discovery = false")
+                }
+                if (onDevice) {
+                    // CLI 0.181 restores a thread's original provider even when its new
+                    // model comes from our local catalog. Lock both built-in destinations
+                    // to this session; never load or replace the account's stored login.
+                    appendLine("openai_base_url = \"http://127.0.0.1:$proxyPort/v1\"")
+                    appendLine("chatgpt_base_url = \"http://127.0.0.1:$proxyPort/device-account\"")
+                    appendLine("cli_auth_credentials_store = \"ephemeral\"")
+                    if (webWorkspace != null) appendLine("forced_login_method = \"api\"")
+                    appendLine("features.statsig_gates = false")
+                    appendLine("web_search = \"disabled\"")
+                    appendLine("features.apps = false")
                 }
                 appendLine("analytics.enabled = false")
                 appendLine("feedback.enabled = false")
@@ -6211,6 +6340,9 @@ class SolEmbeddedAgentRuntime(
                     appendLine("[mcp_servers.sol_bridge]")
                     appendLine("url = \"http://127.0.0.1:$proxyPort/mcp$suffix\"")
                     appendLine("required = true")
+                    if (onDevice) {
+                        appendLine("""disabled_tools = ["sol_generate_image","sol_generate_video","sol_web_search","sol_web_fetch"]""")
+                    }
                     if (webWorkspace != null) appendLine("tool_timeout_sec = 330")
                     if (secretToken.isBlank()) appendLine("bearer_token_env_var = \"SOL_RT_PROXY_TOKEN\"")
                 }
@@ -7014,10 +7146,12 @@ class SolEmbeddedAgentRuntime(
             managed: Boolean = false,
             toolImages: Boolean = false,
             modelMetadata: SolProviderGateway.ModelMetadata? = null,
+            deviceModel: LocalModel? = null,
         ): JsonObject {
             val capabilityModel = if (managed) targetModel.removePrefix("go-") else targetModel
             val attachments = ChatAttachments(
-                managed, ChatAttachments.supportsToolImages(capabilityModel, modelMetadata, toolImages),
+                managed, deviceModel == null && ChatAttachments.supportsToolImages(capabilityModel, modelMetadata, toolImages),
+                local = deviceModel != null,
             ) { throw RejectedChatRequest(it) }
             val messages = mutableListOf<JsonObject>()
             val instructions = responsesReq["instructions"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -7057,6 +7191,10 @@ class SolEmbeddedAgentRuntime(
                     }
                 }
                 val lastUser = inputEl.indexOfLast(ChatAttachments::isUserTurn)
+                // The most recent upload wins even when there are older, larger images.
+                // Do not scan uploads for cloud routes or for text-only models.
+                val localPhoto = if (deviceModel?.acceptsPhoto == true)
+                    inputEl.indexOfLast(ChatAttachments::hasUserPhoto) else -1
                 // Convert current uploads first. Allocate the remaining media budget newest
                 // tool result first, without moving messages relative to their calls.
                 val deferredMedia = mutableListOf<Pair<Int, JsonElement>>()
@@ -7146,7 +7284,7 @@ class SolEmbeddedAgentRuntime(
                                 else -> "user"
                             }
                             val content = if (type in fileTypes || type in imageTypes || type == "input_text") item else item["content"]
-                            val converted = attachments.convert(role, content, historical)
+                            val converted = attachments.convert(role, content, historical, localPhoto = position == localPhoto)
                             chatMessageContent(role, converted)?.let { value ->
                                 messages += buildJsonObject {
                                     put("role", role)
@@ -7204,8 +7342,15 @@ class SolEmbeddedAgentRuntime(
                         (responsesReq[field] as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.let { put(field, it) }
                     }
                 }
-                SolWebModelCatalog.chatEffort(responsesReq, capabilityModel, effort, modelMetadata)
-                    ?.let { put("reasoning_effort", it) }
+                if (deviceModel != null) {
+                    // Older device profiles may still say supportsReasoning=false. Honour only
+                    // the device turn, never a previous provider's default or effort aliases.
+                    val turn = (responsesReq["reasoning"] as? JsonObject)?.get("effort") as? JsonPrimitive
+                    put("reasoning_effort", LocalModel.effort(turn?.contentOrNull))
+                } else {
+                    SolWebModelCatalog.chatEffort(responsesReq, capabilityModel, effort, modelMetadata)
+                        ?.let { put("reasoning_effort", it) }
+                }
             }.let { payload ->
                 if (!managed) return@let payload
                 val wire = ManagedChatRoute.bindService(payload, targetModel)

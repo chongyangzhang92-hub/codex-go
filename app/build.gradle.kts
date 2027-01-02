@@ -92,7 +92,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = when {
-            mobileRelease == "public" -> 1131
+            mobileRelease == "public" -> 1132
             mobileRelease == "dev" -> 1070
             codexWebAssets != null -> 1125
             aurora -> 1050
@@ -461,6 +461,8 @@ dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.10")
     if (withDsh) implementation(project(":dsh-host"))
     implementation(project(":sol-core"))
+    implementation(project(":on-device"))
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:genai-image-description:1.0.0-beta2")
     implementation(platform(libs.compose.bom))
@@ -710,6 +712,10 @@ val packageSelfSourceArchive by tasks.registering(Tar::class) {
             "app/build-uci.sh",
             "app/proguard-rules.pro",
             "app/src/**",
+            "on-device/build.gradle.kts",
+            "on-device/LICENSE",
+            "on-device/README.md",
+            "on-device/src/**",
             "sol-core/build.gradle.kts",
             "sol-core/src/**",
             "rust/**",
@@ -758,7 +764,7 @@ val generateSelfSourceMetadata by tasks.registering {
     val shaFile = generatedSolSelfSourceDir.map { it.file("source.sha256") }
     val manifestFile = generatedSolSelfSourceDir.map { it.file("manifest.json") }
     val vName = android.defaultConfig.versionName ?: "0.4.0"
-    val vCode = android.defaultConfig.versionCode ?: 1131
+    val vCode = android.defaultConfig.versionCode ?: 1132
     inputs.file(archiveFile)
     inputs.property("versionName", vName)
     inputs.property("versionCode", vCode)

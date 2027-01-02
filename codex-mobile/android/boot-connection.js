@@ -3,6 +3,10 @@
 (()=>{
  if(window.__solredTransport)return;
  const Original=window.WebSocket;let current=null,started=0,state='connecting',changed=performance.now(),notice=null,showTimer=0;
+ // A change of Wi-Fi or VPN does not disconnect the Android app server.
+ // Only its socket can tell us whether the loopback workspace is still open.
+ const loopback=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+ const reachable=()=>loopback||navigator.onLine;
  const tr=(zh,en)=>{
   const fn=window.__codexMobileI18n?.t;
   if(typeof fn==='function')return fn(zh,document.documentElement.lang);
@@ -32,15 +36,15 @@
    super(...args);
    let url;try{url=new URL(String(args[0]),location.href);}catch{return;}
    if(url.host!==location.host||url.pathname!=='/__backend/ipc')return;
-   current=this;started=performance.now();publish(navigator.onLine?'connecting':'offline');
+   current=this;started=performance.now();publish(reachable()?'connecting':'offline');
    const handshake=setTimeout(()=>{if(this.readyState===Original.CONNECTING){publish('reconnecting');try{this.close();}catch{}}},20000);
    this.addEventListener('open',()=>{clearTimeout(handshake);if(current===this)publish('open');},{once:true});
-   this.addEventListener('close',()=>{clearTimeout(handshake);if(current===this)publish(navigator.onLine?'reconnecting':'offline');},{once:true});
+   this.addEventListener('close',()=>{clearTimeout(handshake);if(current===this)publish(reachable()?'reconnecting':'offline');},{once:true});
   }
  }
  window.WebSocket=Socket;
  window.__solredTransport={get state(){return state;},get socket(){return current;},version:1};
- window.addEventListener('offline',()=>publish('offline'));
+ if(!loopback)window.addEventListener('offline',()=>publish('offline'));
  window.addEventListener('online',()=>{if(current?.readyState===Original.OPEN)publish('open');else publish('reconnecting');});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(current?.readyState===Original.CONNECTING&&performance.now()-started>20000)try{current.close();}catch{}render();}});
  document.addEventListener('DOMContentLoaded',render,{once:true});

@@ -70,6 +70,17 @@
   // The renderer receives only renderer-owned terminal errors. Other locales
   // use English for a missing entry, as with interruptedDetails above.
   const problems = {
+    deviceMissing: ["请在模型设置中下载本地模型，等校验完成后再使用。","Download the on-device model in Model settings and wait for verification to finish.","請在模型設定中下載本機模型，等待驗證完成後再使用。","モデル設定から端末用モデルをダウンロードし、検証が終わるまでお待ちください。"],
+    deviceInactive: ["请先在模型设置中启用本地模型。","Enable the on-device model in Model settings first.","請先在模型設定中啟用本機模型。","まずモデル設定で端末用モデルを有効にしてください。"],
+    deviceChanged: ["本地模型已切换，请在模型设置中重新选择。","The on-device model changed. Select it again in Model settings.","本機模型已切換，請在模型設定中重新選擇。","端末用モデルが変わりました。モデル設定で選び直してください。"],
+    deviceMemory: ["手机可用内存不足，请关闭其他应用或改用更小的本地模型。","Your phone is low on memory. Close other apps or choose a smaller on-device model.","手機可用記憶體不足，請關閉其他 App 或改用較小的本機模型。","端末の空きメモリが不足しています。他のアプリを閉じるか、軽量モデルを選んでください。"],
+    deviceUnavailable: ["本地模型无法运行，请检查手机可用内存或改用轻量版。","The on-device model couldn’t run. Check available memory or choose a smaller model.","本機模型無法執行，請檢查手機可用記憶體或改用輕量版。","端末用モデルを実行できません。空きメモリを確認するか、軽量モデルを選んでください。"],
+    deviceEmpty: ["本地模型未收到对话内容，请输入文字。","The on-device model received an empty message. Enter some text.","本機模型未收到對話內容，請輸入文字。","端末用モデルに届いたメッセージが空です。テキストを入力してください。"],
+    deviceText: ["本地模型目前只接受文字，请移除附件后再发送。","This on-device model accepts text only. Remove attachments before sending.","本機模型目前只接受文字，請移除附件後再傳送。","端末用モデルはテキスト入力のみに対応しています。添付ファイルを削除してから送信してください。"],
+    deviceContext: ["对话超出本地模型的处理范围，请缩短输入或新建对话。","This conversation exceeds the on-device model’s limits. Shorten your message or start a new chat.","對話超出本機模型的處理範圍，請縮短輸入或開啟新對話。","端末用モデルの処理上限を超えました。入力を短くするか、新しいチャットを始めてください。"],
+    deviceSize: ["输入内容过长，请缩短后再发送给本地模型。","This message is too large for the on-device model. Shorten it before sending.","輸入內容過長，請縮短後再傳送給本機模型。","端末用モデルへの入力が長すぎます。短くしてから送信してください。"],
+    deviceUnknown: ["找不到本地模型，请在模型设置中重新选择。","On-device model not found. Choose one in Model settings.","找不到本機模型，請在模型設定中重新選擇。","端末用モデルが見つかりません。モデル設定で選び直してください。"],
+    deviceUnsupported: ["此本地模型仅支持文字对话和工具调用。","This on-device model supports only text chat and tool calls.","此本機模型僅支援文字對話和工具呼叫。","この端末用モデルで使えるのはテキストチャットとツール呼び出しのみです。"],
     staleSend: ["已拦截本步操作，未发出输入。请核对发送按钮和草稿。","This step was blocked. No input was sent. Check the send button and draft.","已攔截本步操作，未發出輸入。請確認傳送按鈕及草稿。","この操作は停止され、入力は送信されませんでした。送信ボタンと下書きを確認してください。"],
     show: ["查看错误原文","Show original error","查看錯誤原文","元のエラーを表示"],
     hide: ["收起错误原文","Hide original error","收起錯誤原文","元のエラーを隠す"],

@@ -64,6 +64,13 @@ internal fun DockState.resolveMountedPreview(
     return next.takeIf { sourceFor(it) === frames }
 }
 
+// The first frame can advance the epoch between acquiring a source and validating
+// demand. A still-authorized mount may use that source as an identity proof only.
+// A cancelled collector cannot be replaced this way. Painting still requires a live job.
+internal fun StateFlow<*>?.mountedDockFrames(
+    samePool: Boolean, collector: Job?, allowed: (() -> Boolean)?,
+): StateFlow<*>? = this?.takeIf { samePool && (collector?.isActive ?: (allowed?.invoke() == true)) }
+
 internal fun DockScreen.canRender(slot: SlotView?) =
     slot != null && owns(slot) && slot.contentReady && !slot.isSecureProtected && !shielded
 
@@ -93,7 +100,7 @@ internal class DockLiveView(context: Context) : View(context) {
     private var allowed: (() -> Boolean)? = null
 
     fun resolveMonitor(state: DockState, pool: SolMultiVirtualScreenPool): DockScreen? =
-        state.resolveMountedPreview(target, source?.frames.takeIf { job?.isActive == true && this.pool === pool }) {
+        state.resolveMountedPreview(target, source?.frames.mountedDockFrames(this.pool === pool, job, allowed)) {
             val slot = pool.snapshot.value.slots.firstOrNull(it::owns)
             if (slot == null || slot.isSecureProtected) null else pool.pipSource(slot)?.frames
         }

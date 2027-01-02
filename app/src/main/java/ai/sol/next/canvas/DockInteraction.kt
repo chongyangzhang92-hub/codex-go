@@ -75,6 +75,23 @@ internal fun DockState.sameControls(next: DockState): Boolean {
 internal fun DockState.acceptsControlPress(next: DockState, callControl: Boolean) =
     if (callControl) open == next.open && liveVoice.sameCall(next.liveVoice) else sameControls(next)
 
+/** A displaced drag handle owns only a move. A stale tap must still be cancelled. */
+internal fun DockState?.cancelRelease(next: DockState, callControl: Boolean, dragging: Boolean) =
+    (callControl || !dragging) && this?.acceptsControlPress(next, callControl) != true
+
+/** Only an unchanged call or dictation session can update a label in place. */
+internal fun DockState.onlyVoiceText(next: DockState): Boolean = when {
+    liveVoice.sameCall(next.liveVoice) && next.liveVoice.error == null ->
+        copy(liveVoice = liveVoice.copy(statusText = next.liveVoice.statusText)) == next
+    listening && !liveVoice.active && statusKind == DockStatusKind.NONE && next.status.isNotBlank() ->
+        copy(status = next.status, rawStatus = true) == next
+    else -> false
+}
+
+// Compact controls show a generic phase. Takeover and consent use fixed notices.
+internal val DockState.showsVoiceText get() = open && (liveVoice.active ||
+    listening && rawStatus && !control && !confirm)
+
 /** A delayed IME Send must not submit the editor that replaced the original one. */
 internal data class DockEditorOwner(
     val session: DockVoiceSession?, val key: String?, val display: Int?, val revision: Long?, val manual: Boolean?,

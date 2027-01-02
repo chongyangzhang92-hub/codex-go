@@ -316,7 +316,25 @@ export const mobileSystemError = `function mobileSystemError(jsx, className, par
     ["模型授权暂时未能完成，本条尚未发送。请检查网络和模型服务状态。", "service", "ticket"],
     ["内置模型服务暂时不可用，无需个人充值。请核对任务进度，稍后继续或切换模型。", "service", "capacity"],
   ].find(([message]) => message.includes("#") ? embedded && message.replace("#",embedded) === reason : message === reason);
-  const status = Number(http?.[1] || (fixed && embedded)) || 0;
+  // SolEmbeddedAgentRuntime.DeviceProblem is a closed set. The CLI returns
+  // the entire JSON envelope for HTTP 400 and a status line for other errors.
+  // Never treat a bare phrase, a provider's JSON fragment or a different
+  // status as a device error. Only "model" offers the existing settings link.
+  const device = [
+    [409, "请先下载并校验本地模型。", "model", "deviceMissing"],
+    [409, "请先在模型设置中启用本地模型。", "model", "deviceInactive"],
+    [409, "所选本地模型已更改，请重新选择。", "model", "deviceChanged"],
+    [409, "可用内存不足，请关闭其他应用或选择轻量版。", "model", "deviceMemory"],
+    [409, "本地模型未能运行，请检查可用内存，必要时选择轻量版。", "model", "deviceUnavailable"],
+    [400, "未收到对话内容。", "local", "deviceEmpty"],
+    [400, "本地模型当前仅支持文字输入。", "local", "deviceText"],
+    [400, "对话内容超出本地模型支持的范围，请缩短输入或新建对话。", "local", "deviceContext"],
+    [413, "内容过长，请缩短后重试。", "local", "deviceSize"],
+    [404, "本地模型不存在。", "model", "deviceUnknown"],
+    [404, "此本地模型仅支持文字对话和工具调用。", "local", "deviceUnsupported"],
+  ].find(([code, message]) => (Number(http?.[1]) === code && reason === message) ||
+    (code === 400 && raw.endsWith(body) && body === JSON.stringify({error:{type:"local_model",message}})));
+  const status = device?.[0] || Number(http?.[1] || (fixed && embedded)) || 0;
   // Keep the original message entirely out of the collapsed DOM. Render it
   // on demand as plain text, without following links or sending a report.
   function Original() {
@@ -344,6 +362,10 @@ export const mobileSystemError = `function mobileSystemError(jsx, className, par
   // Preserve explicit cancellation, tool receipts and purpose-built actions.
   // An HTTP wrapper must never turn them into a generic retry suggestion.
   if (!raw || /^(?:reconnecting\\b|quoted:)/i.test(raw)) return native();
+  if (device) return present(device[2], false, i18n?.errorLabel?.(device[3]));
+  // A malformed local envelope can mention tools. Keep its full text behind
+  // the disclosure instead of treating it as a visible tool receipt.
+  if (body.startsWith('{"error":{"type":"local_model"')) return present("unknown");
   const timeout = () => present("timeout", true, i18n?.t?.("等待回复超时。请核对进度，再继续未完成的部分。") || "The reply timed out. Check progress before resuming unfinished work.");
   if (fixed) {
     const [,kind,key=kind] = fixed;
@@ -443,12 +465,109 @@ export const mobileStaleTool = `function mobileStaleTool(jsx, item) {
   ]});
 }`;
 
+// Build 49173 forwards model/list/changed but its renderer predates the event.
+// Reuse the mounted picker's query, including its filters and paging from page
+// one. The event carries no model choices and must never change a selection.
+export const mobileModelListChanged = String.raw`function mobileModelListChanged(client, {hostId, params}) {
+  const provider = params?.modelProvider;
+  if (typeof hostId !== "string" || !hostId.trim() ||
+      typeof provider !== "string" || !provider.trim()) return;
+  const cache = client.getQueryCache();
+  for (const query of cache.findAll({queryKey:["models","list",hostId]})) {
+    const key = query.queryKey;
+    // Explicit thread providers are objects. The unscoped key can also
+    // include an API session, a page marker and a local catalog path.
+    if (key[3] === "team" || key.some(part =>
+      part?.modelProvider != null && part.modelProvider !== provider)) continue;
+    const pending = query.promise;
+    const refresh = () => {
+      // A login change can replace this query while a page is loading.
+      if (cache.get(query.queryHash) !== query || query.promise !== pending) return;
+      query.invalidate();
+      if (!query.isActive() || query.isStatic()) return;
+      // Disable retries for this background read only. The pinned Query
+      // implementation captures the retry policy synchronously in fetch().
+      const options = query.options;
+      void query.fetch({...options, retry:false}).catch(() => {});
+      query.setOptions(options);
+    };
+    // Let an in-flight read finish. Coalesce changes for that read and
+    // never turn a failed request into a background retry.
+    if (pending && query.state.fetchStatus !== "idle") pending.then(refresh, () => {});
+    else refresh();
+  }
+}`;
+
+// Device effort is private to the current account and artifact. Keep the
+// global cloud defaults intact, even for a provider with the same model ID.
+// A literal keeps the exact same patch under Node and Bun (including the middle dot).
+export const saveMobileModel = `async function saveMobileModel(runtime, host, models, model, effort, profile) {
+  const device = host === "local" && models?.length === 1 && models[0].model === model &&
+    models[0].description === "Codex Go · On-device" && /^gemma-4-e[24]b-it$/.test(model);
+  if (!device) return runtime.setDefaultModelConfig(model, effort, profile);
+  if (!models[0].supportedReasoningEfforts.some(level => level.reasoningEffort === effort))
+    throw Error("Unsupported on-device effort");
+  const result = await runtime.sendRequest("config/batchWrite", {
+    edits:[{keyPath:"desktop.codexGoDeviceEffort." + model, value:effort, mergeStrategy:"upsert"}],
+    filePath:null, expectedVersion:null, reloadUserConfig:true,
+  });
+  // The CLI pins the active route at startup. Use the desktop's existing
+  // session override until mobileAppServerArgs reads this choice on restart.
+  return {...result, deviceEffortSaved:true};
+}`;
+
+// The desktop resumes a thread with its previous collaboration mode. Project
+// an unavailable selection onto the sole device model for this composer only.
+// Do not change thread history, defaults or a valid pending manual selection.
+export const mobileDeviceThreadSelection = `function mobileDeviceThreadSelection(host, models, selection, read) {
+  if (host !== "local" || models?.length !== 1) return null;
+  const row = models[0];
+  if (row.description !== "Codex Go · On-device" || !/^gemma-4-e[24]b-it$/.test(row.model) ||
+      row.model === selection?.model) return null;
+  const {session, config} = read();
+  const value = (session?.model === row.model ? session.deviceEffort : null) ??
+    config?.desktop?.codexGoDeviceEffort?.[row.model];
+  const effort = row.supportedReasoningEfforts?.some(item => item.reasoningEffort === value) ? value : "none";
+  return {model:row.model, reasoningEffort:effort};
+}`;
+
+// Mirror the app-server host's 49173 scheduling for WebView-owned conversations.
+// The ready callback also resolves title generation. Dispatch the user's first
+// turn before scheduling title work. Keep the callback on failed admissions.
+const firstTurnHead = ',a=E??f,null!=a?Promise.resolve().then(async()=>{await a({conversationId:ea,cwd:es??null,prewarm:ep})}).catch(t=>{e.logger.warning("First turn ready callback failed",{safe:{},sensitive:{error:t}})}):t.runtimeSettings.onFirstTurnReady?.({conversationId:ea,cwd:es??null,startParams:n});let g=y.flatMap';
+const firstTurnTail = 'x??h);return{status:"accepted",turnId:b.turn.id}}catch(e){';
+const firstTurnHeadAfter = ',a=E??f;try{let g=y.flatMap';
+const firstTurnTailAfter = 'x??h);return{status:"accepted",turnId:b.turn.id}}finally{Promise.resolve().then(()=>null!=a?a({conversationId:ea,cwd:es??null,prewarm:ep}):t.runtimeSettings.onFirstTurnReady?.({conversationId:ea,cwd:es??null,startParams:n})).catch(t=>{e.logger.warning("First turn ready callback failed",{safe:{},sensitive:{error:t}})})}}catch(e){';
+
 // Use the desktop's Codex-only presentation on Android. Never dispatch a
 // navigation command, change the user's global detail setting, or rewrite
 // conversation records. Keep the native unsupported-account fallback and
 // capability checks on every tool. A saved sidebar hint from an old /c/ page
 // must not override the current presentation or change the thread's route.
+
 const codexPresentation = [
+  [firstTurnHead, firstTurnHeadAfter],
+  [firstTurnTail, firstTurnTailAfter],
+  // The picker and the outgoing collaborationMode both use these settings.
+  ['let tb=F,{profile:tI,isLoading:tE}=tb,tC=tE||tc,{model:tT,reasoningEffort:tw}=ty??tb;',
+   'let tb=F,{profile:tI,isLoading:tE}=tb,__mobileRestore=null==eO?null:('+mobileDeviceThreadSelection+')(ez,tu,ty??tb,()=>({session:eN.get(h.m,e7),config:eN.get(m.J,e7)?.data})),tC=tE||tc||(__mobileRestore!=null&&td.isLoading),{model:tT,reasoningEffort:tw}=__mobileRestore??ty??tb;'],
+  ['let{serviceTier:tA}=K,tS=null==ty?void 0:null!=eO,tO=eY?R.q:tT;',
+   'let{serviceTier:tA}=__mobileRestore?{}:K,tS=null==ty?void 0:null!=eO,tO=eY&&!__mobileRestore?R.q:tT;'],
+  ['eN.set(h.m,e7,{model:e,reasoningEffort:t,profile:td.profile})',
+   'eN.set(h.m,e7,{model:e,reasoningEffort:t,profile:td.profile,...(a?.deviceEffortSaved?{deviceEffort:t}:{})})'],
+  // The desktop visibility preference omits "none". Keep all five levels
+  // offered by the local catalog, including after the first manual change.
+  ['i&&"auto"===l.model||a.has(e)', 'i&&"auto"===l.model||"Codex Go · On-device"===l.description||a.has(e)'],
+  // The desktop memoizes its save callback. Recreate it when a device
+  // catalog finishes loading even if the selected model has not changed.
+  ['eS[98]!==eW?(Z=function(e,t,n,r)', 'eS[98]!==eW||eS[99]?.mobileCatalog!==tu?(Z=function(e,t,n,r)'],
+  ['eS[98]=eW,eS[99]=Z):Z=eS[99]', 'eS[98]=eW,Z.mobileCatalog=tu,eS[99]=Z):Z=eS[99]'],
+  ['a=await r.setDefaultModelConfig(e,t,td.profile);',
+   'a=await ('+saveMobileModel+')(r,e6,tu,e,t,td.profile);'],
+  ['a?.status==="okOverridden")return e$.setQueryData(i,n)',
+   '(a?.deviceEffortSaved||a?.status==="okOverridden"))return e$.setQueryData(i,n)'],
+  ['if(!d.jc(e.method))return;let n=null==e.trace',
+   'if("model/list/changed"===e.method)return ('+mobileModelListChanged+')(eN,e);if(!d.jc(e.method))return;let n=null==e.trace'],
   // With animation off the native reader returns the incoming text directly.
   // Listening to its own buffer would schedule a second synchronous render for
   // each chunk. Keep both hooks, layout updates and cleanup for live toggles.
@@ -497,7 +616,7 @@ export function patchReplyAnimation(source, desktop = currentDesktop) {
   // must never be interpreted as the pinned conversation renderer.
   if (source.includes(fadeMobile) && !source.includes(chatMobile))
     throw Error("Unexpected chat renderer " + chatAsset);
-  // Trusted 1125 and 1130 packages already contain an error component.
+  // Trusted 1125, 1130 and 1131 packages already contain an error component.
   // Migrate only those exact functions. The complete unpatched renderer must
   // still match the pinned desktop digest below.
   if (desktop === currentDesktop && !source.includes(mobileSystemError)) {
@@ -506,10 +625,13 @@ export function patchReplyAnimation(source, desktop = currentDesktop) {
     if (begin >= 0 && end > begin && [
       "2373bbc444e29102a44081ee45173f61daccf34020b28522874ecd98e5f67661",
       "ce2a7a0fb6662cfafcfd51929510fb2e000f00f23c1c5b4b26c8c5ee9f07e952",
+      "91e8c39cfd1cd6d44a40972710053db97797ce3c06803bb792550e5dffc8dbeb",
     ].includes(createHash("sha256").update(source.slice(begin,end)).digest("hex"))) {
       source = source.slice(0,begin) + mobileSystemError + source.slice(end);
     }
   }
+  if (desktop === currentDesktop && source.includes(firstTurnHeadAfter) !== source.includes(firstTurnTailAfter))
+    throw Error("Unexpected chat renderer " + chatAsset);
   const presentation = desktop === currentDesktop ? codexPresentation : [];
   const original = presentation.reduce((s, [before, after]) => s.replace(after, () => before), source)
     .replace(chatMobile, chatOriginal)
@@ -795,7 +917,15 @@ export function patchDirectDrawerMenus(source) {
 }
 
 const rendererPatches = desktop => new Map([
-  ...(desktop === currentDesktop ? [[pickerFile, []], [noticeFile, []]] : []),
+  ...(desktop === currentDesktop ? [[pickerFile, [
+    // The native picker normally changes only this thread for a same-model
+    // click. A manual device selection also updates that artifact's default.
+    ['function oa(e,n,l,o){if("auto"===e',
+     'function oa(e,n,l,o){if(nM!==__mobileVisible&&e===nF&&nM.has(n))o={...o,persistAsDefault:!0};if("auto"===e'],
+    ['nM=u.L(i.L(eA.p)),{catalog:nI', '__mobileVisible=u.L(i.L(eA.p)),{catalog:nI'],
+    ['lI=eJ.u(nR,nF),lE=eJ.t(nm.reasoningEffort,lI)',
+     'lI=eJ.u(nR,nF),nM="local"===tV&&nR?.length===1&&nR[0].model===nF&&nR[0].description==="Codex Go · On-device"?new Set(lI.map(e=>e.reasoningEffort)):__mobileVisible,lE=eJ.t(nm.reasoningEffort,lI)'],
+  ]], [noticeFile, []]] : []),
   [mentionStyles, []],
   [desktop.prefetch, []],
   [desktop.chat, []],

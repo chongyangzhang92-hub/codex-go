@@ -6,6 +6,7 @@ import kotlin.math.abs
 /** Locate a single square outline beside a caption. Neither its state nor consent
  * can be inferred from an outline. Pixel bounds are half-open, as in Android Rect. */
 internal object SkydiveVisualControl {
+    private const val MIN_EDGE_CONTRAST = 18
     data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int, val coveredCorner: Int = -1)
 
     /** Advisory only. False means unknown, and even a visible tick is not evidence of consent. */
@@ -82,11 +83,18 @@ internal object SkydiveVisualControl {
             val columns = minOf(space / step, maxSize + line + 2)
             if (columns < minSize + 2) continue
             val pixels = IntArray(columns * (2 * radius + 1))
+            var darkest = 255
+            var lightest = 0
             for (y in -radius..radius) for (x in 0 until columns) {
                 val value = luma(anchor + direction * step * x, middle + step * y)
                 if (value !in 0..255) return null
                 pixels[(y + radius) * columns + x] = value
+                darkest = minOf(darkest, value)
+                lightest = maxOf(lightest, value)
             }
+            // No pair of pixels can meet outline's required edge contrast, even
+            // for a partially covered square. Still check the other side.
+            if (lightest - darkest < MIN_EDGE_CONTRAST) continue
             for (gap in 1..line) {
                 for (size in maxOf(minSize, gap * 2)..minOf(maxSize, columns - gap - 1)) {
                     // A square may align to the combined height of two text lines.
@@ -184,7 +192,7 @@ internal object SkydiveVisualControl {
                 val a = pixels[edge] - outside
                 val b = pixels[edge + inward * reach] - outside
                 val delta = if (abs(a) >= abs(b)) a else b
-                if (abs(delta) < 18 || delta * polarity < 0) {
+                if (abs(delta) < MIN_EDGE_CONTRAST || delta * polarity < 0) {
                     if (clipped || weak || ++misses > 2) return 0
                     weak = true
                 } else {

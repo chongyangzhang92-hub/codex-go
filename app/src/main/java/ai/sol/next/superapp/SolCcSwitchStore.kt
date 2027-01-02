@@ -11,6 +11,7 @@ import ai.sol.next.auth.ManagedMediaGrant
 import ai.sol.next.bridge.AiStudioInference
 import ai.sol.next.bridge.SolWebModelCatalog
 import ai.sol.next.core.net.SolProviderGateway
+import ai.sol.next.local.LocalModel
 import ai.sol.next.core.net.SolSharedHttp
 import ai.sol.next.personal.SolLocalCipher
 import ai.sol.next.settings.SolSettingsStore
@@ -311,7 +312,7 @@ class SolCcSwitchStore private constructor(
     /** Atomic helper returning a single consistent configured endpoint for voice/live tasks. */
     fun resolveConfiguredVoiceEndpoint(): ProviderProfile? {
         if (isBuiltInCharityActive()) return null
-        return activeVoiceProfile() ?: activeChatProfile()
+        return activeVoiceProfile() ?: activeChatProfile()?.takeIf { LocalModel.forEndpoint(it.baseUrl) == null }
     }
 
     /** Returns ordered failover candidates honoring `failoverEnabled`, `routingMode`, `status`, and `failoverPriority`. */
@@ -323,8 +324,12 @@ class SolCcSwitchStore private constructor(
         }
         val st = _state.value
         val primary = resolveModuleProfile(mod)
+        // A missing specialist must stay unassigned even when a cloud failover queue exists.
+        if (st.usesDeviceChat() || (primary != null && LocalModel.forEndpoint(primary.baseUrl) != null)) {
+            return listOfNotNull(primary)
+        }
         val configured = st.profiles.filter { p ->
-            p.inFailoverQueue && isProfileConfigured(p) && when (mod) {
+            LocalModel.forEndpoint(p.baseUrl) == null && p.inFailoverQueue && isProfileConfigured(p) && when (mod) {
                 "image" -> p.imageModel.isNotBlank() || p.builtInRelay
                 "video" -> p.videoModel.isNotBlank() || p.builtInRelay
                 else -> true
@@ -368,7 +373,7 @@ class SolCcSwitchStore private constructor(
 
     /** Seamless fallback to Settings Custom Model if user configured an API key or local endpoint in Settings. */
     private fun fallbackFromSettingsCustomModel(): ProviderProfile? {
-        if (isBuiltInCharityActive()) return null
+        if (isBuiltInCharityActive() || _state.value.usesDeviceChat()) return null
         val activeId = settings.activeModelProfileId.value.trim()
         val isExplicitNamedCustom = activeId.isNotBlank() &&
             activeId != SolSettingsStore.CCSWITCH_ACTIVE_PROFILE_ID &&
@@ -494,6 +499,9 @@ class SolCcSwitchStore private constructor(
         val persisted = mutateSync { cur ->
             val target = cur.profiles.firstOrNull { it.id == profileId } ?: return@mutateSync cur
             if (expected != null && expected != target) return@mutateSync cur
+            val device = LocalModel.forEndpoint(target.baseUrl)
+            if (device != null && (module.lowercase() !in setOf("chat", "agent") ||
+                    (!cleanOverride.isNullOrBlank() && cleanOverride != device.id))) return@mutateSync cur
             if (module.equals("chat", true) || module.equals("all", true)) {
                 if (!isProfileConfiguredInState(target, cur) ||
                     (cleanOverride.isNullOrBlank() && target.chatModel.isBlank())) return@mutateSync cur
@@ -760,13 +768,16 @@ class SolCcSwitchStore private constructor(
     fun activateProfile(profileId: String, modality: String = "chat"): ProviderProfile? =
         assignModuleSlot(modality, profileId)
 
-    fun deleteProfile(profileId: String): Boolean {
+    fun deleteProfile(profileId: String): Boolean = deleteProfile(profileId, null)
+
+    internal fun deleteProfile(profileId: String, expected: CcSwitchState?): Boolean {
         synchronized(lock) {
             if (loadFailed) {
                 _lastPersistError.value = STORAGE_FAILED_WRITE_ERROR
                 return false
             }
             val cur = _state.value
+            if (expected != null && cur !== expected) return false
             val existing = cur.profiles.firstOrNull { it.id == profileId } ?: return false
             if (existing.builtInRelay) return false // Built-in New API & Sub2API relays stay available
             val deletingActive = cur.activeChatProfileId == profileId
@@ -1283,7 +1294,7 @@ class SolCcSwitchStore private constructor(
     }
 
     suspend fun benchmarkAllConfigured(): String = withContext(Dispatchers.IO) {
-        val targets = _state.value.profiles.filter { isProfileConfigured(it) }
+        val targets = _state.value.profiles.filter { isProfileConfigured(it) && LocalModel.forEndpoint(it.baseUrl) == null }
         if (targets.isEmpty()) {
             return@withContext "当前没有已配置密钥或本地地址的线路可供测速。在「模型与线路配置」填入任意线路或连接本地 Ollama / LM Studio 后即可批量并发测速。"
         }
@@ -1396,7 +1407,8 @@ class SolCcSwitchStore private constructor(
         val pub = toPublicView()
         val exportableIds = st.profiles.asSequence()
             .filter { p ->
-                p.id != SolTrialGatewayClient.TRIAL_PROFILE_ID && !isUntouchedBundledPreset(p, st)
+                LocalModel.forEndpoint(p.baseUrl) == null &&
+                    p.id != SolTrialGatewayClient.TRIAL_PROFILE_ID && !isUntouchedBundledPreset(p, st)
             }
             .map { it.id }
             .toSet()
@@ -2404,11 +2416,14 @@ class SolCcSwitchStore private constructor(
                     "chat" -> explicitOrSingle?.takeIf { it.chatModel.isNotBlank() }
                     "image", "video", "voice" -> explicitOrSingle
                     "agent", "vision" -> explicitOrSingle
-                        ?: resolveExplicitOrSingleAutoModule(state, "chat", isConfigured)?.takeIf { it.chatModel.isNotBlank() }
+                        ?: resolveExplicitOrSingleAutoModule(state, "chat", isConfigured)?.takeIf {
+                            it.chatModel.isNotBlank() && (mod == "agent" || LocalModel.forEndpoint(it.baseUrl) == null)
+                        }
                     else -> explicitOrSingle?.takeIf { it.chatModel.isNotBlank() }
                 }
             }
             if (explicitOrSingle != null) return explicitOrSingle
+            if (mod != "chat" && mod != "agent" && state.usesDeviceChat()) return null
             val chatFallback = resolveExplicitOrSingleAutoModule(state, "chat", isConfigured)
                 ?: state.profiles
                     .filter(isConfigured)
@@ -2604,6 +2619,9 @@ class SolCcSwitchStore private constructor(
 
         private val SPECIALIST_MODULES = setOf("agent", "vision", "voice", "image", "video")
 
+        private fun CcSwitchState.usesDeviceChat(): Boolean = activeChatProfileId.isNotBlank() &&
+            profiles.any { it.id == activeChatProfileId && LocalModel.forEndpoint(it.baseUrl) != null }
+
         internal fun resolveExplicitOrSingleAutoModule(
             state: CcSwitchState,
             module: String,
@@ -2619,13 +2637,24 @@ class SolCcSwitchStore private constructor(
                 "video" -> state.activeVideoProfileId
                 else -> return null
             }
-            val configured = configuredModelProfiles(state, isConfigured)
+            val text = mod == "chat" || mod == "agent"
+            val configured = configuredModelProfiles(state, isConfigured).filter {
+                // Only a selected device profile can accept an inference request.
+                LocalModel.forEndpoint(it.baseUrl) == null ||
+                    (text && (it.id == state.activeChatProfileId || it.id == explicitId))
+            }
             val single = configured.singleOrNull()
             val explicit = if (explicitId.isBlank()) null else state.profiles.firstOrNull {
-                it.id == explicitId && isConfigured(it)
+                it.id == explicitId && isConfigured(it) && (text || LocalModel.forEndpoint(it.baseUrl) == null)
             }
             if (explicit != null) {
                 return if (single?.id == explicit.id) projectProfileForModule(explicit, mod) else explicit
+            }
+            // With on-device chat, a saved provider alone never opts media or voice into cloud use.
+            if (state.usesDeviceChat()) {
+                if (!text) return null
+                return configured.firstOrNull { it.id == state.activeChatProfileId }
+                    ?.let { projectProfileForModule(it, mod) }
             }
             if (single != null) return projectProfileForModule(single, mod)
             return SolModuleMatcher.best(configured, mod, state.activeChatProfileId)

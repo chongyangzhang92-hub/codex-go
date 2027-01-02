@@ -211,6 +211,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
         if(attached && dock.dragging)place()
     }
     private fun endMotion() {
+        cancelVoiceFrame()
         cancelSnap()
         dock.cancel()
         if(frameQueued)ui.removeCallbacks(moveFrame)
@@ -240,6 +241,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
             if (!restoringDraft) drafts.edited()
             if(!restoringDraft && attached && state.open && (lp.flags and LP.FLAG_SECURE)==0 && !hiddenForFrame) draw()
         }.apply {
+            isDragging={ dock.dragging && attached && !lock && !hiddenForFrame && ownsSession() }
             onMonitor=::monitor
             onNudge={dx,dy->
                 if(attached && ownsSession() && !lock && dock.nudge(dx,dy)) {
@@ -362,12 +364,10 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
                     // exact lease may drive this preview, never the latest focused display.
                     if(!voiceState.active)inAppPolicy.reset()
                     val ended=state.liveVoice.active && !voiceState.active
-                    state=state.withVoice(voiceState)
-                    if(ended)visibility.onCallClosed(state)
-                    if(attached) {
-                        voiceState.error?.takeIf { it.isNotBlank() }?.let(::message)
-                        draw()
-                    }
+                    val next=state.withVoice(voiceState)
+                    if(ended)visibility.onCallClosed(next)
+                    if(attached)voiceState.error?.takeIf { it.isNotBlank() }?.let(::message)
+                    updateVoice(next)
                 }
             }
             launch {
@@ -510,6 +510,29 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
             }
         }
     }
+    // Apply every transition immediately. Coalesce only display text, never
+    // control changes, secure-window flags, session changes or final results.
+    private var voiceFrameQueued=false
+    private val voiceFrame=Runnable {
+        voiceFrameQueued=false
+        if(!attached || hiddenForFrame || inAppState.value!=null || !state.showsVoiceText)return@Runnable
+        if(lock || !ownsSession() || !visibility.visible(state) || (lp.flags and LP.FLAG_SECURE)==0 ||
+            !ui.updateVoiceText(state))draw()
+    }
+    private fun cancelVoiceFrame(){
+        if(voiceFrameQueued)ui.removeCallbacks(voiceFrame)
+        voiceFrameQueued=false
+    }
+    private fun updateVoice(next:DockState){
+        if(next==state)return
+        val labelOnly=state.onlyVoiceText(next)
+        state=next
+        if(!attached)return
+        if(!labelOnly){draw();return}
+        if(!state.showsVoiceText || hiddenForFrame || inAppState.value!=null || voiceFrameQueued)return
+        voiceFrameQueued=true
+        ui.postOnAnimation(voiceFrame)
+    }
     private fun set(next:DockState){state=next;draw()}
     private fun reset(){
         inAppPolicy.reset()
@@ -549,6 +572,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
         }
     }
     private fun draw(){
+        cancelVoiceFrame()
         if(lock || !ownsSession() || !visibility.visible(state)){
             screenObserver.hide()
             if(attached)windowUnavailable()
@@ -824,7 +848,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
                 if (controlling && it==MobileDockVoice.DOWNLOAD_TTS) message(it)
             } },
             onPartial={ partial -> if (available()) {
-                set(state.copy(status=partial.take(100),rawStatus=true,statusKind=DockStatusKind.NONE))
+                updateVoice(state.copy(status=partial.take(100),rawStatus=true,statusKind=DockStatusKind.NONE))
             } },
             onText=turn@{ text ->
                 if (!available()) return@turn
@@ -1006,7 +1030,7 @@ internal class MobileTaskWindow(private val app:SolNextApp) {
         val epoch=generation
         voice.start(voice.recognitionRoute(),phoneApproved,relay,onPartial={partial->
             if(valid() && epoch==generation && state.listening && !state.confirm && revision==inputRevision)
-                set(state.copy(status=partial.take(100),rawStatus=true,statusKind=DockStatusKind.NONE))
+                updateVoice(state.copy(status=partial.take(100),rawStatus=true,statusKind=DockStatusKind.NONE))
         },onResult={text,code->
             if(valid() && epoch==generation && state.listening){
                 speechTimer?.cancel()

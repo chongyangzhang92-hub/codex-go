@@ -107,8 +107,10 @@ internal class UniversalSkydiveModelSession(
                 // Only local charity usage is debited by Mesh. The gateway meters its own session.
                 return route.copy(isBuiltInCharity = !gateway, allowKeylessLocal = false, suppressCloudFallback = true)
             }
-            val bound = if (route.apiKey.isEmpty() && SolCcSwitchStore.isLocalEndpoint(url.toString()))
-                route.copy(allowKeylessLocal = true) else route
+            // The chat selector marks every local candidate as keyless-capable, even
+            // when the user entered a token. Bind the actual credential mode for voice.
+            val bound = if (SolCcSwitchStore.isLocalEndpoint(url.toString()))
+                route.copy(allowKeylessLocal = route.apiKey.isEmpty()) else route
             MyDotWire.endpointForSkydive(bound)
             return bound
         }

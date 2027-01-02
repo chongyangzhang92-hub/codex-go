@@ -3,6 +3,7 @@ package ai.sol.next.bridge
 
 import ai.sol.next.core.net.SolMeshClient
 import ai.sol.next.core.net.SolProviderGateway
+import ai.sol.next.local.LocalModel
 import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -157,6 +158,78 @@ class SolWebModelCatalogTest {
             assertEquals(JsonPrimitive(123), SolWebModelCatalog.nativeRequest(small, model, true, metadata)["max_output_tokens"])
         }
         assertNull(SolWebModelCatalog.chatEffort(req, "gpt-image-1", "high", SolProviderGateway.ModelMetadata("gpt-image-1", supportsReasoning = true)))
+    }
+
+    @Test fun onDeviceLimitsAndPromptMatchTheActiveArtifact() {
+        for ((model, advertised, limit) in listOf(
+            Triple(LocalModel.E2B, 8192L, 8192),
+            Triple(LocalModel.E2B, 4096L, 4096),
+            Triple(LocalModel.E4B, 8192L, 8192),
+            Triple(LocalModel.E4B, 4096L, 4096),
+        )) {
+            val spec = SolWebModelCatalog.ModelSpec(
+                model.id, model.id, model.displayName, "high", nativeResponses = false, chatCompletions = true,
+                modelMetadata = SolProviderGateway.ModelMetadata(
+                    model.id, contextWindow = advertised, maxOutputTokens = 8192,
+                    supportsReasoning = true, supportsPriority = true,
+                ),
+                deviceModel = model,
+            )
+            val binding = SolWebModelCatalog.installAll(temp.root.canonicalFile, listOf(spec)) {
+                error("Local generation must not load a cloud prompt")
+            }
+            val entry = Json.parseToJsonElement(binding.file.readText()).jsonObject
+                .getValue("models").jsonArray.single().jsonObject
+            assertTrue(binding.primarySupportsReasoning)
+            assertEquals(JsonPrimitive("Codex Go · On-device"), entry["description"])
+            assertEquals(true, binding.supportsReasoningBySlug[model.id])
+            assertEquals("none", binding.primaryDefaultEffort)
+            assertEquals(JsonPrimitive("none"), entry["default_reasoning_level"])
+            assertEquals(JsonPrimitive(true), entry["supports_reasoning_effort_updates"])
+            assertEquals(JsonPrimitive(false), entry["supports_reasoning_summary_parameter"])
+            assertEquals(listOf("none", "low", "medium", "high", "xhigh"),
+                entry.getValue("supported_reasoning_levels").jsonArray.map {
+                    it.jsonObject.getValue("effort").jsonPrimitive.content
+                })
+            val modalities = if (model == LocalModel.E4B) """["text","image"]""" else """["text"]"""
+            assertEquals(Json.parseToJsonElement(modalities), entry["input_modalities"])
+            assertEquals(JsonPrimitive(limit), entry["context_window"])
+            assertEquals(JsonPrimitive(limit), entry["max_context_window"])
+            assertEquals(JsonPrimitive(LocalModel.OUTPUT_TOKENS), entry["max_output_tokens"])
+            assertEquals(JsonPrimitive(limit - LocalModel.OUTPUT_TOKENS), entry["auto_compact_token_limit"])
+            assertEquals(JsonPrimitive(false), entry["supports_parallel_tool_calls"])
+            assertEquals(JsonPrimitive("direct"), entry["tool_mode"])
+            assertFalse("service_tiers" in entry)
+            assertTrue(entry.getValue("model_messages").jsonObject
+                .getValue("instructions_template").jsonPrimitive.content.length in 1..300)
+        }
+        val model = LocalModel.E2B
+        val pinned = SolWebModelCatalog.install(
+            temp.root.canonicalFile, model.id, "high", nativeResponses = false, chatCompletions = true,
+            deviceModel = model,
+        ) { error("No upstream prompt needed") }
+        val pinnedRow = Json.parseToJsonElement(pinned.file.readText()).jsonObject
+            .getValue("models").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive(4096), pinnedRow["context_window"])
+        // A third-party provider can legitimately use the exact same model ID.
+        val external = catalog(model.id, "low")
+        assertEquals(JsonPrimitive(272_000), external["context_window"])
+        assertNotEquals(JsonPrimitive("Codex Go · On-device"), external["description"])
+        assertEquals(JsonPrimitive(true), external["supports_parallel_tool_calls"])
+    }
+
+    @Test fun switchingBetweenDeviceAndCloudRequiresAnExplicitNewSession() {
+        val device = LocalModel.E4B.baseUrl
+        val provider = "https://example.org/v1"
+        val loopback = "http://127.0.0.1:11434/v1"
+        assertTrue(SolWebModelCatalog.sameInferenceScope(device, "$device/"))
+        assertFalse(SolWebModelCatalog.sameInferenceScope(device, LocalModel.E2B.baseUrl))
+        assertFalse(SolWebModelCatalog.sameInferenceScope(device, provider))
+        assertFalse(SolWebModelCatalog.sameInferenceScope(provider, device))
+        assertFalse(SolWebModelCatalog.sameInferenceScope(null, device))
+        assertFalse(SolWebModelCatalog.sameInferenceScope(device, loopback))
+        assertTrue(SolWebModelCatalog.sameInferenceScope(provider, loopback))
+        assertTrue(SolWebModelCatalog.sameInferenceScope(null, provider))
     }
 
     @Test fun changingEffortRefreshesTheCliButKeyRotationDoesNot() {

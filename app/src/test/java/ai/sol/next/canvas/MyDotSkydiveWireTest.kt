@@ -34,6 +34,20 @@ class MyDotSkydiveWireTest {
         }
     }
 
+    @Test fun keyedLocalVoiceNeedsAnExplicitLiteralLoopbackWithPort() {
+        for (host in listOf("127.0.0.1", "[::1]")) {
+            val entry = alias.copy(baseUrl = "http://$host:28647/v1", allowKeylessLocal = false)
+            assertEquals(28647, MyDotWire.endpointForSkydive(entry).port)
+            assertTrue(runCatching { MyDotWire.endpoint(entry) }.isFailure)
+        }
+        for (host in listOf("127.0.0.1", "localhost:80", "127.1:81", "127.0.0.1.evil:82",
+            "10.0.0.1:83", "token@127.0.0.1:84", "[::2]:85", "127.0.0.1:82?x=1")) {
+            assertTrue(runCatching {
+                MyDotWire.endpointForSkydive(alias.copy(baseUrl = "http://$host/v1"))
+            }.isFailure)
+        }
+    }
+
     @Test fun unsupportedImageEnvelopesKeepOnlyTheRetryCategory() {
         val raw = """{"error":{"message":"This model does not support images. ${alias.apiKey}"}}"""
         for ((protocol, body) in listOf(

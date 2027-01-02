@@ -28,6 +28,8 @@ use zeroize::Zeroizing;
 
 #[path = "managed_catalog.rs"]
 mod catalog;
+#[path = "chat_upload.rs"]
+mod chat_upload;
 #[path = "dot.rs"]
 mod dot;
 #[path = "external_keys.rs"]
@@ -754,32 +756,35 @@ async fn resolve(s: &AppState, token: &str, portal: bool) -> ApiResult<(Identity
    Ok((id,page))
  }).await
 }
-async fn ticket(State(s): State<AppState>, h: HeaderMap) -> ApiResult<Json<Value>> {
+async fn ticket(State(s): State<AppState>, h: HeaderMap) -> ApiResult<Response> {
     let id = signed_in(&s, &h).await?;
     throttle(&s, &id.uid, "model_ticket", 12., 0.5)?;
     let (ticket, expiry) = issue(&s, id, "chat".into(), TICKET_MS).await?;
-    Ok(Json(
-        json!({"model":ALIAS,"ticket":ticket,"expires_at_ms":expiry}),
-    ))
+    let mut reply =
+        Json(json!({"model":ALIAS,"ticket":ticket,"expires_at_ms":expiry})).into_response();
+    // Reverse proxies must forward Content-Encoding before this is advertised.
+    if env::var("SOL_MODELS_GZIP_CHAT").as_deref() == Ok("1") {
+        reply.headers_mut().insert(
+            chat_upload::CAPABILITY,
+            axum::http::HeaderValue::from_static("gzip"),
+        );
+    }
+    Ok(reply)
 }
 async fn chat(
     State(s): State<AppState>,
     h: HeaderMap,
-    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+    req: axum::extract::Request,
 ) -> ApiResult<Response> {
-    let Json(body) = body.map_err(|e| {
-        if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            error(e.status(), "request_too_large")
-        } else {
-            error(e.status(), "invalid_request")
-        }
-    })?;
+    let upload = chat_upload::Upload::read(req).await?;
     let cfg = enabled(&s)?;
     let token = auth::extract_bearer_token(&h)
         .filter(|s| s.len() == 70 && s.starts_with("go_mt_"))
         .ok_or_else(auth_error)?;
     let (id, _) = resolve(&s, &token, false).await?;
     throttle(&s, &id.uid, "model_run", 12., 2.)?;
+    // A valid, active mobile ticket is required before inflating any input.
+    let body = upload.into_json().await?;
     let (request, backend) = prepare_chat(&cfg, body)?;
     let key = cfg.key(&id);
     inference_with_model(request, &key, backend).await

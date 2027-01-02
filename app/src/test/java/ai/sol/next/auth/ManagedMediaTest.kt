@@ -146,7 +146,7 @@ class ManagedMediaTest {
             put("expires_at_ms", 301000L)
         }
         val chat = wire.ticket(response, 1000L, { 1000L }) { true }
-        val video = wire.ticket(response, 1000L, { 1000L }, media = selection) { true }
+        val video = wire.ticket(response, 1000L, { 1000L }, media = selection, gzipChat = true) { true }
         assertThrows(ModelServiceDenied::class.java) {
             runBlocking { chat.media(selection.model, null, "job", false) { fail() } }
         }
@@ -169,6 +169,7 @@ class ManagedMediaTest {
             val req = ManagedMediaRequest.request(model, body, null)
             assertEquals("POST", req.method)
             assertEquals(root + path, req.url.toString())
+            assertNull(req.header("Content-Encoding"))
             assertNull(req.header("Authorization"))
             assertThrows(ModelServiceDenied::class.java) { ManagedMediaRequest.request(model.copy(id = "go-other"), body, null) }
             assertThrows(ModelServiceDenied::class.java) { ManagedMediaRequest.request(model, body, "job") }

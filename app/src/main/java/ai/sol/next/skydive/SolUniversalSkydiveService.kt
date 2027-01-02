@@ -143,6 +143,18 @@ data class SolUniversalSkydiveState(
     val liveFrameStreamActive: Boolean = false,
 )
 
+/** Resolve package labels off the UI thread. Recheck ownership on the
+ * caller's dispatcher, with no suspension between the last check and launch. */
+internal suspend fun <T : Any> launchCurrentVoiceApp(
+    current: () -> Boolean, resolve: () -> T?, launch: (T) -> Boolean,
+): Boolean {
+    currentCoroutineContext().ensureActive()
+    if (!current()) return false
+    val target = withContext(Dispatchers.IO) { resolve() } ?: return false
+    currentCoroutineContext().ensureActive()
+    return current() && launch(target)
+}
+
 /**
  * Pure JVM policy synchronizing spoken voice feedback strictly with verified action outcomes:
  * - Never claims an action succeeded before execution finishes and passes verification.
@@ -2651,15 +2663,31 @@ class SolUniversalSkydiveService : Service() {
             access.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
 
-    private fun launchAppByName(query: String): Boolean {
+    private suspend fun launchAppByName(query: String): Boolean {
         val access = ax ?: return false
-        val pkg = resolveLaunchablePackage(query) ?: return false
-        val launch = packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return false
-        if (speakerChecks.waiting(captureGeneration)) return false
-        return runCatching {
-            access.startActivity(launch)
-            true
-        }.getOrDefault(false)
+        val session = vision ?: return false
+        val expected = generation
+        val capture = captureGeneration
+        val ticket = dockTicket
+        return launchCurrentVoiceApp(
+            current = {
+                ownsLiveSession() && generation == expected && capture == captureGeneration && dockTicket === ticket &&
+                    !virtualScreenMode && boundVd == null && !slotHumanTakenOver && overlays?.editingLiveText != true &&
+                    ax === access && SolOsAccessibilityService.instance === access && vision === session && session.current() &&
+                    !speakerChecks.waiting(capture) && pendingAsr.get() == 0
+            },
+            resolve = {
+                resolveLaunchablePackage(query)?.let { pkg ->
+                    packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            },
+            launch = { intent ->
+                runCatching {
+                    access.startActivity(intent)
+                    true
+                }.getOrDefault(false)
+            },
+        )
     }
 
     // ── Continuous Voice Listening (4-Tier Cascade: Cloud ASR -> Offline SenseVoice -> Verified System ASR -> Auto-Provision SenseVoice) ──

@@ -73,6 +73,11 @@ internal class CodexMobileService(
         return true
     }
 
+    // The async fingerprint check must never replace a newer host or cancel a running turn.
+    @Synchronized fun reconnectChangedRenderer(
+        owner: String, endpoint: CodexMobileHost.Endpoint, change: CodexMobileHost.RouteChange,
+    ): Boolean = change != CodexMobileHost.RouteChange.NONE && state.value.endpoint === endpoint && reconnect(owner)
+
     private fun start(owner: String, replace: Boolean) {
         if (!replace && state.value.owner == owner && worker?.isActive == true) return
         worker?.cancel()

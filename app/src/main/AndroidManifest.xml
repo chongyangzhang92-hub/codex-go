@@ -74,6 +74,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -207,7 +208,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Non-UI Companion InCallService for AI Phone Calls (preserves native dialer) -->
+        <service
+            android:name="ai.sol.next.local.LocalModelDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name="ai.sol.next.local.LocalInferenceService"
+            android:process=":gemma"
+            android:exported="false" />
+
         <service
             android:name=".calls.SolInCallService"
             android:exported="true"

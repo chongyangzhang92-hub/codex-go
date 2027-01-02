@@ -44,23 +44,23 @@
 
 <a name="release"></a>
 
-## 下载 · v0.4.0 · ARM64 Build 1131
+## 下载 · v0.4.0 · ARM64 Build 1132
 
 虚拟屏任务仅支持 Android 10–17。已有正式版可直接覆盖安装，保留原有数据。
 
-- 【新增】可在悬浮窗里直接语音对话。手动配置的图片和视频生成服务可分别切回内置模型，原配置会保留。
-- 【优化】语音回复等待更短，打字更流畅。滚动列表时，助手能更准确地勾选指定项目，跳过无关项。
-- 【修复】修复了使用部分中转服务时误判回复结束、部分内置模型无法使用，以及连接 GitHub 时输入不稳定的问题。
+- 【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。
+- 【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。
+- 【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。
 
-[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131)
+[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132)
 
-- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
+- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
 - [旧版通用安装包](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)支持 ARM64 与 x86_64，停留在 Build 1059，仅手动更新。
 - [iOS 与鸿蒙安装指南](../../README.zh-CN.md#platforms) · [全部下载方式](../../README.zh-CN.md#release)
 
 ## 进一步了解
 
-- [试用语音、圈选搜索或接管虚拟屏](../../README.zh-CN.md#capabilities)。登录后可选择托管模型，也可以在 CC Switch 中配置自己的模型。
+- [试用语音、圈选搜索或接管虚拟屏](../../README.zh-CN.md#capabilities)。登录后可选择托管模型，也可以在 CC Switch 中配置自己的模型。支持的安卓手机还可打开「模型设置 → 模型配置 → 手机本地部署模型」，6 GB 运存起可选 Gemma 4 E2B（文字，下载约 2.48 GB），8 GB 运存起可选 E4B（文字与单图，下载约 3.49 GB）。可直接下载，也可以导入对应的 `.litertlm` 文件。校验通过后，点「用于对话」即可离线文字聊天，点输入框旁的模型名可调整思考强度。可在同一页测速或删除模型。本地部署仍属实验性功能。语音、生图和视频生成需另接服务。
 - [安卓桌面布局](../guides/desktop-on-android.zh-CN.md) · [Dot 云端助理实拍](../media/v038/codex-go-dot-muse-handheld.jpg) · [手机编译与滑动测试](../media/v038/codex-go-self-compile-120hz.jpg)
 
 [社区](https://dl.solnext.app/community/?lang=zh) · [GitHub 讨论](https://github.com/chongyangzhang92-hub/codex-go/discussions/19) · [X 用户群](https://x.com/i/chat/group_join/g2134654169860718706/D3pmacEv3l) · [小红书用户群](https://api.solnext.app/go/community) · [QQ 群 1121142613](../media/codex-go-qq-1121142613.jpg?raw=true)

@@ -2,11 +2,14 @@
 package ai.sol.next.bridge
 
 import ai.sol.next.core.net.SolMeshClient
+import ai.sol.next.core.net.SolProviderGateway
 import ai.sol.next.core.net.SolSharedHttp
+import ai.sol.next.local.LocalModel
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.asResponseBody
@@ -540,6 +543,105 @@ data: {"output_index":0,"item":{"id":"m","type":"message","role":"assistant","st
         val wire = out.toString("UTF-8")
         assertTrue(wire.startsWith("HTTP/1.1 502"))
         assertFalse("private" in wire)
+    }
+
+    private fun deviceRoute(model: LocalModel) = SolMeshClient.PrimaryRouteSnapshot(
+        model.baseUrl, "", model.id, SolProviderGateway.PROTO_AUTO_CHAT,
+        allowKeylessLocal = true, suppressCloudFallback = true,
+    )
+
+    private fun deviceResponse(request: Request, code: Int, body: String): Response =
+        response(code, body.toResponseBody("application/json; charset=utf-8".toMediaType())).newBuilder()
+            .request(request).message("On-device model")
+            .header("Content-Type", "application/json; charset=utf-8")
+            .header("Cache-Control", "no-store").build()
+
+    @Test fun deviceChatRejectionsReachTheCliOnceWithTheirSpecificInstructions() {
+        val cases = listOf(
+            409 to "请先下载并校验本地模型。",
+            409 to "请先在模型设置中启用本地模型。",
+            409 to "所选本地模型已更改，请重新选择。",
+            409 to "可用内存不足，请关闭其他应用或选择轻量版。",
+            409 to "本地模型未能运行，请检查可用内存，必要时选择轻量版。",
+            400 to "未收到对话内容。",
+            400 to "本地模型当前仅支持文字输入。",
+            400 to "对话内容超出本地模型支持的范围，请缩短输入或新建对话。",
+            413 to "内容过长，请缩短后重试。",
+            404 to "本地模型不存在。",
+            404 to "此本地模型仅支持文字对话和工具调用。",
+        )
+        for (model in LocalModel.entries) for ((code, detail) in cases) {
+            val route = deviceRoute(model)
+            val request = Request.Builder().url(model.baseUrl + "/chat/completions").post("{}".toRequestBody()).build()
+            var sends = 0
+            val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                sends++
+                assertEquals(request.url, chain.request().url)
+                assertNull(chain.request().header("Authorization"))
+                val json = """{"error":{"code":"local_model","message":"$detail"}}"""
+                deviceResponse(chain.request(), code, json)
+            }.addNetworkInterceptor { error("Unexpected network request") }.build()
+            val result = MobileInferenceTransport(client).execute(request) { true }
+            val failure = result.use {
+                assertThrows(IOException::class.java) { SolEmbeddedAgentRuntime.checkDeviceChatResponse(route, it) }
+            }
+            val out = ByteArrayOutputStream()
+            SolEmbeddedAgentRuntime.writeInferenceFailure(out, failure, route)
+            val wire = out.toString("UTF-8")
+            assertEquals(1, sends)
+            // A restored native provider retries 409 five times but stops on 400.
+            assertTrue(wire.startsWith("HTTP/1.1 400 Bad Request"))
+            assertEquals("""{"error":{"type":"local_model","message":"$detail"}}""", wire.substringAfter("\r\n\r\n"))
+        }
+    }
+
+    @Test fun deviceDiagnosticsRequireAnExactKeylessDeviceRouteAndClosedErrorEnvelope() {
+        val route = deviceRoute(LocalModel.E2B)
+        val url = route.baseUrl + "/chat/completions"
+        val request = Request.Builder().url(url).post("{}".toRequestBody()).build()
+        val detail = "请先下载并校验本地模型。"
+        val known = """{"error":{"code":"local_model","message":"$detail"}}"""
+        fun redacted(
+            selected: SolMeshClient.PrimaryRouteSnapshot = route,
+            sent: Request = request,
+            code: Int = 409,
+            body: String = known,
+        ) {
+            deviceResponse(sent, code, body).use { reply ->
+                val failure = assertThrows(SolEmbeddedAgentRuntime.UpstreamStatus::class.java) {
+                    SolEmbeddedAgentRuntime.checkDeviceChatResponse(selected, reply)
+                }
+                val out = ByteArrayOutputStream()
+                SolEmbeddedAgentRuntime.writeInferenceFailure(out, failure, selected)
+                val wire = out.toString("UTF-8")
+                assertFalse("PRIVATE" in wire || detail in wire || "local_model" in wire)
+            }
+        }
+        for (other in listOf("https://provider.invalid/v1", "http://127.0.0.1:11434/v1", route.baseUrl + "/proxy")) {
+            val selected = route.copy(baseUrl = other)
+            deviceResponse(request.newBuilder().url(other + "/chat/completions").build(), 409, known).use {
+                SolEmbeddedAgentRuntime.checkDeviceChatResponse(selected, it)
+                assertEquals(known, it.body!!.string())
+            }
+        }
+        redacted(route.copy(model = LocalModel.E4B.id))
+        redacted(route.copy(apiKey = "PRIVATE"))
+        redacted(route.copy(allowKeylessLocal = false))
+        redacted(sent = request.newBuilder().header("Authorization", "PRIVATE").build())
+        redacted(sent = request.newBuilder().url(url + "?echo=PRIVATE").build())
+        redacted(sent = request.newBuilder().url(LocalModel.E4B.baseUrl + "/chat/completions").build())
+        redacted(sent = request.newBuilder().get().build())
+        redacted(code = 400)
+        redacted(body = known.replace("local_model", "PRIVATE"))
+        redacted(body = known.replace(detail, detail + "PRIVATE"))
+        redacted(body = known.replace(detail, "PRIVATE".repeat(3_000)))
+        redacted(body = known.replace("{\"error\"", "{\"token\":\"PRIVATE\",\"error\""))
+        redacted(body = known.replace("\"message\"", "\"message\":\"PRIVATE\",\"message\""))
+        redacted(body = "PRIVATE")
+        deviceResponse(request, 200, known).use {
+            SolEmbeddedAgentRuntime.checkDeviceChatResponse(route, it)
+            assertEquals(known, it.body!!.string())
+        }
     }
 
     @Test fun translatedFailuresHaveDistinctActionableMessagesAndNeverExposeExceptions() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
-# Official openai/codex rust-v0.181.0-alpha.15, 62279012702d49d41e4328aea02c0404ed4af7a8.
+# Official openai/codex rust-v0.181.0-alpha.34, ca3330cf1adbff537f9e28969c3708981d73b88f.
 # Neither the supplied archive nor the extracted Linux executable is ever run.
 set -euo pipefail
 umask 077
@@ -20,10 +20,10 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 # GitHub release asset SHA-256 and size. The extracted ELF must also match
 # the Linux x64 npm runtime pinned by fetch_android_components.sh.
-url=https://github.com/openai/codex/releases/download/rust-v0.181.0-alpha.15/codex-x86_64-unknown-linux-musl.zst
-packed=7c3d40f4ea270a636c250fac0d687923ad8975de84567ab4c6c445ccf58b82ae
-bytes=96047766
-elf=be4b757bf62726327e9dec05e4c9add999dc10fef30a264e391d6e78a7588ec9
+url=https://github.com/openai/codex/releases/download/rust-v0.181.0-alpha.34/codex-x86_64-unknown-linux-musl.zst
+packed=bb43b32a84ac6da538c344120e1a41d221b168ab5d0d651b08584e624009ba22
+bytes=95839448
+elf=edf7959c77c38d205e0e7c13740015bcc43c5109096aeaa99935c8782a50fe33
 
 check_file() {
   node - "$1" "$2" "$3" <<'NODE'
@@ -40,7 +40,7 @@ try {
   const buf = Buffer.alloc(1024 * 1024);
   let n;
   while ((n = fs.readSync(fd, buf, 0, buf.length, null))) hash.update(buf.subarray(0, n));
-  check(hash.digest("hex") === expected, "SHA-256 mismatch with openai/codex 0.181.0-alpha.15");
+  check(hash.digest("hex") === expected, "SHA-256 mismatch with openai/codex 0.181.0-alpha.34");
   if (size === "elf") {
     function read(at, length) {
       check(Number.isSafeInteger(at) && at >= 0 && length <= buf.length && at + length <= info.size, "Invalid ELF offsets");

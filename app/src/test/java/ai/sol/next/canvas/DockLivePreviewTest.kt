@@ -3,6 +3,7 @@ package ai.sol.next.canvas
 
 import ai.sol.next.bg.SolDisplayGeometry.RenderAndInputViewport
 import ai.sol.next.bg.SolMultiVirtualScreenPool.SlotView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,6 +27,25 @@ class DockLivePreviewTest {
         assertFalse(updated.canRender(slot.copy(previewEpoch = 44)))
         assertFalse(updated.canStop(slot.copy(previewEpoch = 44)))
         assertFalse(rotating.acceptsDockPress(updated))
+    }
+
+    @Test fun firstFrameBeforeDemandStartsCanRebindOnlyTheSameAuthorizedSource() {
+        val pending = frames.mountedDockFrames(true, null) { true }
+        assertSame(frames, pending)
+        assertEquals(updated, state.resolveMountedPreview(original, pending) { frames })
+        assertNull(state.resolveMountedPreview(original, pending) { MutableStateFlow(0) })
+        assertNull(state.resolveMountedPreview(original, pending) { null })
+        assertNull(state.currentMonitor())
+        assertFalse(updated.acceptsDockPress(original))
+        assertFalse(original.canRender(slot.copy(previewEpoch = updated.generation)))
+        assertFalse(original.canStop(slot.copy(previewEpoch = updated.generation)))
+        assertNull(frames.mountedDockFrames(false, null) { error("different pool") })
+        assertNull(frames.mountedDockFrames(true, null, null))
+        assertNull(frames.mountedDockFrames(true, null) { false })
+        val collector = Job()
+        assertSame(frames, frames.mountedDockFrames(true, collector) { error("already active") })
+        collector.cancel()
+        assertNull(frames.mountedDockFrames(true, collector) { true })
     }
 
     @Test fun displayIdAloneAndMatchingFrameValuesAreNotProofOfIdentity() {

@@ -160,3 +160,24 @@ test("reject paths, links, other accounts and desktop invocations", async () => 
   process.env.SOL_MOBILE = "0";
   expect((await mobileConfig({ action: "read" })).ok).toBe(false);
 });
+
+test("device startup restores only the effort saved for this artifact, never a cloud default", () => {
+  const catalog = join(base, "solnext-models.json");
+  const levels = ["none", "low", "medium", "high", "xhigh"];
+  const model = "gemma-4-e2b-it";
+  const row = {slug:model, description:"Codex Go · On-device", supported_reasoning_levels:levels.map(effort => ({effort}))};
+  const args = ["-c", 'model="' + model + '"', "-c", "model_catalog_json=" + JSON.stringify(catalog)];
+  const launch = (effort:string) => [...args, "-c", "model_reasoning_effort=" + JSON.stringify(effort)];
+  fs.writeFileSync(catalog, JSON.stringify({models:[row]}));
+  for (const saved of [undefined, ...levels, "max", "arbitrary", 42]) {
+    const config = 'model="' + model + '"\nmodel_reasoning_effort="xhigh"\n' +
+      '[desktop.codexGoDeviceEffort]\ngemma-4-e4b-it="high"\n' +
+      (saved == null ? "" : model + "=" + JSON.stringify(saved) + "\n");
+    fs.writeFileSync(file, config);
+    const expected = typeof saved === "string" && levels.includes(saved) ? saved : "none";
+    expect(mobileAppServerArgs(launch("none"))).toEqual(launch(expected));
+    expect(fs.readFileSync(file, "utf8")).toBe(config);
+  }
+  fs.writeFileSync(catalog, JSON.stringify({models:[{...row, description:"Remote"}]}));
+  expect(mobileAppServerArgs(launch("none"))).toEqual(args);
+});

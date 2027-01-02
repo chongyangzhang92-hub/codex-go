@@ -240,6 +240,7 @@ internal object SolModelServiceProtocol {
     fun ticket(obj: JsonObject, nowMs: Long, clock: () -> Long = System::currentTimeMillis,
                consent: ModelServiceSelection? = null,
                media: ManagedMediaSelection? = null,
+               gzipChat: Boolean = false,
                current: () -> Boolean): ModelServiceTicket {
         if (!current() || (consent != null && media != null)) throw ModelServiceDenied()
         try {
@@ -252,7 +253,8 @@ internal object SolModelServiceProtocol {
             require(nowMs > 0 && expires > nowMs && expires - nowMs <= TICKET_TTL_MS)
             // The ticket endpoint still reports the service identity. Bind the local grant
             // to the exact model chosen for this login before it can send any chat request.
-            return ModelServiceTicket(secret, expires, current, clock, consent?.model ?: MODEL, media?.model)
+            return ModelServiceTicket(secret, expires, current, clock, consent?.model ?: MODEL, media?.model,
+                gzipChat = gzipChat && consent != null && media == null)
         } catch (change: ModelServiceOfferChanged) {
             throw change
         } catch (_: Exception) {

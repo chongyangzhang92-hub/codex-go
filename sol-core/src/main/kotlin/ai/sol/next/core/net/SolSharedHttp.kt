@@ -322,6 +322,7 @@ object SolSharedHttp {
             maxRequestsPerHost = 16
         }
         OkHttpClient.Builder()
+            .addInterceptor(OnDeviceRoute)
             .dispatcher(dispatcher)
             .socketFactory(lowLatencySocketFactory)
             // Keep warm TLS 1.3 + HTTP/2 sockets across multi-minute reading/thinking pauses while

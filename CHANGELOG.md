@@ -1,3 +1,15 @@
+## v0.4.0 (Build 1132) — 2027-01-02
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132)
+
+- 【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。
+- 【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。
+- 【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。
+
+- [Added] Codex CLI 0.181.0-alpha.34 and experimental on-device models. Download or import Google Gemma 4 E4B or E2B for offline text chat with adjustable reasoning and no per-token fees for local inference. E4B also accepts photos.
+- [Improved] Faster phone controls check each result as they work through a list. Smoother overlay dragging, voice updates and chat replies. On-device downloads pick a fast route, support resume and removal, and include local speed tests.
+- [Fixed] Restored command and file editing access in affected chats. Existing conversations now respect the switch to a local model. Fixed shifting sidebar buttons and overlay access to phone-local APIs.
+
 ## v0.4.0 (Build 1131) — 2027-01-01
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131)

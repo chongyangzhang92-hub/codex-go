@@ -39,7 +39,7 @@ fetch_cli() {
   local dst="runtime/$abi/libsol_agent_rt.so"
   if [[ -f "$out/$dst" ]] && verify_component "$sha" "$out/$dst"; then return; fi
   echo "Fetching Codex CLI for $abi"
-  download "https://registry.npmjs.org/@openai/codex/-/codex-0.181.0-alpha.15-linux-$arch.tgz" "$tmp/$arch.tgz" 209715200
+  download "https://registry.npmjs.org/@openai/codex/-/codex-0.181.0-alpha.34-linux-$arch.tgz" "$tmp/$arch.tgz" 209715200
   verify_component "$integrity" "$tmp/$arch.tgz" 512
   mkdir -p "$tmp/runtime/$abi"
   tar -xOzf "$tmp/$arch.tgz" "package/vendor/$triple/bin/codex" > "$tmp/$dst"
@@ -58,12 +58,12 @@ fetch_ocr() {
 }
 
 fetch_cli arm64-v8a arm64 aarch64-unknown-linux-musl \
-  69f1c7fb1c53cd185d04e6543f715f1a5d703df330df949fc3f9621a52e75174 \
-  c748f5c06d9cd0508e4a7c8f98945fc30ff48990ff7341e36d363142aa5140506593b4ae71a7130615aa98420bb62d5c9723cacbf967b0993cc790e2fc40dcd8
+  90c7e0b19e306abe608f05e006fa025b03641fc9dd7f7f7dd9ffe064e10c2151 \
+  c4ede9c4739a89f4a79a2e98cefb239bba7ee7134e9a787c750dc5ec22568043e18bec8f5607e228070c28ff5705105090512ee37958b585b33f108337d57250
 if [[ "$arm_only" == false ]]; then
   fetch_cli x86_64 x64 x86_64-unknown-linux-musl \
-    be4b757bf62726327e9dec05e4c9add999dc10fef30a264e391d6e78a7588ec9 \
-    8747cd961167175d0c6982a8c1cb27d7d8e03782390f30eb3d6dc0e7efa05ada05fea984238e02eca756036c9e2af436ca2f2aafa01ac6077681423a4872d9d4
+    edf7959c77c38d205e0e7c13740015bcc43c5109096aeaa99935c8782a50fe33 \
+    d38b3bfc909fd58984244ddf3b35682fa405f8a7f38fde902556bedcccf5591a19f200969d48e51a4250021ae7c35decfb6c677c15811f6a0c04190866185fd4
 fi
 fetch_ocr det.onnx \
   'https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx' \

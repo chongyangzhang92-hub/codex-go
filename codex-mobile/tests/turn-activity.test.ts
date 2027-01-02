@@ -11,13 +11,15 @@ const source = readFileSync(new URL("../android/boot.cjs", import.meta.url), "ut
 const exclude = 'shell_environment_policy.exclude=["SOL_RT_PROXY_TOKEN", "SOL_WEB_*", "CODEX_WEB_*"]';
 
 function boot(parent = "4242", realPipe: boolean|string = false, apiKey = "", stdin?: PassThrough,
-    rpcTiming?: string, now: () => number = () => performance.now()) {
+    rpcTiming?: string, now: () => number = () => performance.now(),
+    device?: {port:string; token:string; args:string[]}) {
   const apiArgs = ["-c", 'cli_auth_credentials_store="ephemeral"', "-c", 'forced_login_method="api"',
     "-c", 'model_provider="openai"'];
   const env = {
     HOME: "/home", CODEX_HOME: "/home/.codex", CODEX_WEB_WORKSPACE: "/work",
     CODEX_WEB_USER_DATA: "/data", CODEX_CLI_PATH: "/bin/codex",
-    SOL_WEB_ARGS: JSON.stringify(["-c", exclude, ...(apiKey ? apiArgs : [])]),
+    SOL_WEB_ARGS: JSON.stringify(["-c", exclude, ...(apiKey ? apiArgs : []), ...(device?.args ?? [])]),
+    SOL_WEB_DEVICE_PORT: device?.port, SOL_RT_PROXY_TOKEN: device?.token,
     SOL_WEB_OPENAI_KEY: apiKey,
     SOL_WEB_ACTION_GUARD: "00000000-0000-4000-8000-000000000000",
     SOL_WEB_PARENT: parent,
@@ -264,6 +266,178 @@ test("failed API initialization never forwards private RPC or falls back to pers
   expect(output).toEqual([]);
   expect(hostStdout.filter(line => line==="SOL_API_LOGIN_ERROR")).toHaveLength(1);
   expect(hostStdout.join(" ")).not.toContain("private-key");
+});
+
+const loopback = "http://127.0.0.1:45678";
+const device = {
+  port:"45678", token:"device-private-token",
+  args:['model_provider="sol_proxy"', 'cli_auth_credentials_store="ephemeral"', 'forced_login_method="api"',
+    'features.statsig_gates=false', 'features.apps=false', 'features.api_key_model_discovery=false',
+    'model_providers.sol_proxy.env_key="SOL_RT_PROXY_TOKEN"', 'model_providers.sol_proxy.base_url="'+loopback+'/v1"',
+    'openai_base_url="'+loopback+'/v1"', 'chatgpt_base_url="'+loopback+'/device-account"'].flatMap(x=>["-c",x]),
+};
+const deviceConfig = {
+  model_provider:"sol_proxy", cli_auth_credentials_store:"ephemeral", forced_login_method:"api",
+  features:{statsig_gates:false, apps:false, api_key_model_discovery:false},
+  openai_base_url:loopback+"/v1", chatgpt_base_url:loopback+"/device-account",
+  model_providers:{sol_proxy:{base_url:loopback+"/v1",env_key:"SOL_RT_PROXY_TOKEN"}},
+};
+const deviceBoot=(options=device, key="")=>boot("4242",false,key,new PassThrough(),undefined,undefined,options);
+const deviceLaunch=["-c","features.code_mode_host=true","app-server","--analytics-default-enabled"];
+
+test("device sign-in refuses incomplete isolation or desktop endpoint overrides before spawn",()=>{
+  for(const options of [{...device,port:""}, {...device,port:"65536"}, {...device,token:""},
+      {...device,args:device.args.slice(0,-2)}, {...device,args:device.args.slice(2)}]) {
+    expect(()=>deviceBoot(options).spawn("codex",deviceLaunch)).toThrow("Invalid on-device");
+  }
+  expect(()=>deviceBoot(device,"existing-api").spawn("codex",deviceLaunch)).toThrow("Invalid on-device");
+  for(const extra of [["--listen","ws://127.0.0.1:0"],["-c",'cli_auth_credentials_store="file"'],
+    ["--config=openai_base_url=other"],["-c",'chatgpt_base_url="http://127.0.0.1:34567/"']]){
+    expect(()=>deviceBoot().spawn("codex",[...deviceLaunch,...extra])).toThrow("Invalid on-device");
+  }
+});
+
+async function deviceHandshake(){
+  const {spawn,env,hostStdout}=deviceBoot();
+  const child=spawn("codex",deviceLaunch,{env:{OPENAI_API_KEY:"saved-api",CODEX_API_KEY:"stored",SOL_WEB_DEVICE_PORT:"1234"}});
+  expect(env.SOL_WEB_DEVICE_PORT).toBeUndefined();
+  expect(env.SOL_RT_PROXY_TOKEN).toBeUndefined();
+  expect(child.opts.env.SOL_RT_PROXY_TOKEN).toBe(device.token);
+  for(const name of ["OPENAI_API_KEY","CODEX_API_KEY","SOL_WEB_DEVICE_PORT"])expect(child.opts.env[name]).toBeUndefined();
+  expect(child.argv.join(" ")).not.toContain(device.token);
+  const desktop:string[]=[];
+  child.stdout.on("data",(b:Buffer)=>desktop.push(b.toString()));
+  const init='{"id":1,"result":{"userAgent":"codex"}}\n';
+  const written=once(child.stdin,"data");
+  child.raw.write(init);
+  const verify=JSON.parse((await written)[0].toString());
+  expect(verify.method).toBe("config/read");
+  expect(verify.params).toEqual({cwd:"/work",includeLayers:false});
+  expect(desktop).toEqual([]);
+  return {child,hostStdout,desktop,init,verify};
+}
+
+test("only verified ephemeral device endpoints can receive a real loopback login",async()=>{
+  for(const reject of [false,true]) {
+    const {child,hostStdout,desktop,init,verify}=await deviceHandshake();
+    const written=once(child.stdin,"data");
+    const config=JSON.stringify({id:verify.id,result:{config:deviceConfig}})+"\n";
+    child.raw.write(config.slice(0,12));
+    child.raw.write(config.slice(12));
+    const login=JSON.parse((await written)[0].toString());
+    expect(login.method).toBe("account/login/start");
+    expect(login.params).toEqual({type:"apiKey",apiKey:device.token});
+    expect(desktop).toEqual([]);
+    child.raw.end(JSON.stringify({id:login.id,...(reject?{error:{message:device.token}}:{result:{type:"apiKey"}})})+"\n");
+    await once(child.stdout,"end");
+    child.emit("close");
+    expect(child.killed).toBe(reject);
+    expect(desktop.join("")).toBe(reject?"":init);
+    expect(hostStdout.join(" ")).not.toContain(device.token);
+    expect(hostStdout.includes("SOL_API_LOGIN_ERROR")).toBe(reject);
+  }
+});
+
+test("device config mismatch stops the child without releasing initialization or the token",async()=>{
+  for(const patch of [null, {model_provider:"openai"}, {cli_auth_credentials_store:"file"},
+    {forced_login_method:"chatgpt"}, {openai_base_url:loopback+"@example.invalid/v1"},
+    {chatgpt_base_url:loopback+"/v1"}, {features:{...deviceConfig.features,statsig_gates:true}},
+    {model_providers:{sol_proxy:{base_url:"https://example.invalid/v1"}}}]) {
+    const {child,hostStdout,desktop,verify}=await deviceHandshake();
+    const sent:string[]=[];
+    child.stdin.on("data",(b:Buffer)=>sent.push(b.toString()));
+    const response=patch?{result:{config:{...deviceConfig,...patch}}}:{error:{message:device.token}};
+    child.raw.end(JSON.stringify({id:verify.id,...response})+"\n");
+    await once(child.stdout,"end");
+    child.emit("close");
+    expect(child.killed).toBe(true);
+    expect(sent).toEqual([]);
+    expect(desktop).toEqual([]);
+    expect(hostStdout.join(" ")).not.toContain(device.token);
+    expect(hostStdout.filter(x=>x==="SOL_API_LOGIN_ERROR")).toHaveLength(1);
+  }
+});
+
+async function deviceThreadHarness(){
+  const {child,desktop,verify,hostStdout}=await deviceHandshake();
+  const written=once(child.stdin,"data");
+  const deliver=(message:unknown)=>child.raw.write(JSON.stringify(message)+"\n");
+  deliver({id:verify.id,result:{config:deviceConfig}});
+  const login=JSON.parse((await written)[0].toString());
+  const ready=once(child.stdout,"data");
+  deliver({id:login.id,result:{type:"apiKey"}});
+  await ready;
+  const sent:any[]=[];
+  child.stdin.on("data",(data:Buffer)=>sent.push(JSON.parse(data.toString())));
+  const send=(method:string,id:number,params:unknown)=>child.stdin.write(JSON.stringify({method,id,params})+"\n");
+  const received=()=>desktop.join("").trim().split("\n").map(s=>JSON.parse(s));
+  return {child,desktop,sent,send,deliver,received,hostStdout};
+}
+
+test("device restores only the verified saved provider and exact rollout, with no buffered user turn", async()=>{
+  for(const modelProvider of ["openai","sol_proxy"]) {
+    const {child,desktop,sent,send,received}=await deviceThreadHarness();
+    const threadId=randomUUID(),path="/home/.codex/sessions/fixture.jsonl";
+    send("thread/resume",2,{threadId,history:null,modelProvider:null,path});
+    expect(sent).toHaveLength(1);
+    expect(sent[0].method).toBe("thread/read");
+    expect(sent[0].params).toEqual({threadId,includeTurns:false});
+    send("turn/start",3,{threadId,input:["never-replay"]});
+    expect(received().at(-1).error.message).toContain("新建本机对话");
+    const result=JSON.stringify({id:sent[0].id,result:{thread:{id:threadId,path,modelProvider}}})+"\n";
+    child.raw.write(result.slice(0,19));
+    expect(sent).toHaveLength(1);
+    const resumed=once(child.stdin,"data");
+    child.raw.write(result.slice(19));
+    await resumed;
+    expect(sent[1]).toEqual({id:2,method:"thread/resume",params:{threadId,path,history:null,modelProvider}});
+    expect(desktop.join("")).not.toContain("sol-device-");
+    send("turn/start",4,{threadId,input:["now"]});
+    expect(sent.map(x=>x.method)).toEqual(["thread/read","thread/resume","turn/start"]);
+    expect(JSON.stringify(sent)).not.toContain("never-replay");
+    child.emit("close");
+  }
+});
+
+test("device refuses imported providers, mismatched rollouts and failed reads before resume or fork",async()=>{
+  for(const method of ["thread/resume","thread/fork"]) {
+    const {child,send,sent,deliver,received,hostStdout}=await deviceThreadHarness();
+    const threadId=randomUUID(), path="/private/row";
+    const known={id:threadId,modelProvider:"sol_proxy",path};
+    for(const thread of [{...known,modelProvider:"archived"}, {...known,id:randomUUID()},
+      {...known,path:"/other"}, {...known,modelProvider:null}, null]) {
+      send(method,2,{threadId,path});
+      const check=sent.at(-1);
+      expect(check.method).toBe("thread/read");
+      const denied=once(child.stdout,"data");
+      deliver({id:check.id,...(thread?{result:{thread}}:{error:{message:"private-read-error"}})});
+      await denied;
+      expect(received().at(-1).id).toBe(2);
+      expect(received().at(-1).error.message).toContain("本次未发送");
+    }
+    for(const method of ["turn/start","thread/compact/start","thread/queue/start","thread/goal/set",
+      "review/start","thread/prediction/request","turn/steer","thread/sample"]) send(method,3,{threadId});
+    send("thread/start",4,{modelProvider:"archived"});
+    send("thread/start",5,{config:{"model_providers.sol_proxy.base_url":"https://example.invalid"}});
+    send("thread/resume",6,{threadId,history:[{type:"message"}]});
+    expect(sent.map(s=>s.method)).toEqual(Array(5).fill("thread/read"));
+    expect(JSON.stringify([received(),hostStdout])).not.toContain("private-read-error");
+    child.emit("close");
+  }
+});
+
+test("a fresh device thread can send while imported history stays blocked",async()=>{
+  const {child,sent,send,deliver}=await deviceThreadHarness();
+  const threadId=randomUUID();
+  send("thread/start",2,{modelProvider:null});
+  expect(sent[0].params.modelProvider).toBe("sol_proxy");
+  const started=once(child.stdout,"data");
+  deliver({id:2,result:{thread:{id:threadId,modelProvider:"sol_proxy"}}});
+  await started;
+  send("turn/start",3,{threadId});
+  send("turn/start",4,{threadId:randomUUID()});
+  expect(sent.map(item=>item.id)).toEqual([2,3]);
+  child.emit("close");
 });
 
 function screenHarness(rpcTiming?: string, now?: () => number){

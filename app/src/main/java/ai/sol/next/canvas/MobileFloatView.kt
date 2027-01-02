@@ -342,10 +342,15 @@ internal class MobileFloatView(
     }
     private val compact=column().apply {gravity=Gravity.CENTER_HORIZONTAL}
     private val launcher=DockGlyph(context,"orb").apply {importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO}
+    private var handlePressed=false
+    private val moveHandle=OnTouchListener { view,event ->
+        if(event.actionMasked==MotionEvent.ACTION_DOWN)handlePressed=true
+        drag(view,event)
+    }
     private val badge=row().apply {
         elevation=dp(5).toFloat();setPadding(dp(3),0,dp(4),0)
         press(DockAction.OPEN)
-        setOnTouchListener(drag)
+        setOnTouchListener(moveHandle)
     }
     private val caption=line("",13f).apply {maxWidth=dp(114)}
     private val smallMute=DockGlyph(context,"mic").apply {press(DockAction.MUTE)}
@@ -359,14 +364,14 @@ internal class MobileFloatView(
     private val smallStop=DockGlyph(context,"stop").apply {press(DockAction.STOP);trackCallControl()}
     private val liveHead=SkydiveLiveHead(context).apply {
         press(DockAction.OPEN)
-        setOnTouchListener(drag)
+        setOnTouchListener(moveHandle)
         stop.press(DockAction.STOP)
         stop.trackCallControl()
         visibility=GONE
     }
     private val resting=SkydiveLiveMark(context).apply {
         press(DockAction.OPEN)
-        setOnTouchListener(drag)
+        setOnTouchListener(moveHandle)
         importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES
         visibility=GONE
     }
@@ -374,7 +379,7 @@ internal class MobileFloatView(
         setPadding(dp(12),dp(2),dp(12),dp(10));elevation=dp(5).toFloat()
     }
     private val header=row().apply {
-        press(DockAction.FOLD);setOnTouchListener(drag)
+        press(DockAction.FOLD);setOnTouchListener(moveHandle)
         contentDescription=SolLabels.show("收起，拖动可移动")
     }
     private val title=line("Skydive",15f).apply {
@@ -385,7 +390,7 @@ internal class MobileFloatView(
     private val more=DockGlyph(context,"more").apply {press(DockAction.OPTIONS)}
     private val label=line("",11f).apply { maxWidth=dp(70);setPadding(dp(5),0,dp(3),0) }
     private val fold=DockGlyph(context,"fold").apply {
-        contentDescription=SolLabels.show("收起，拖动可移动");press(DockAction.FOLD);setOnTouchListener(drag)
+        contentDescription=SolLabels.show("收起，拖动可移动");press(DockAction.FOLD);setOnTouchListener(moveHandle)
     }
     private val bar=row().apply {setPadding(0,0,dp(2),0)}
     private val mic=DockGlyph(context,"mic").apply {press(DockAction.VOICE)}
@@ -421,13 +426,38 @@ internal class MobileFloatView(
         addView(liveStart,weight(44))
         addView(liveEnd,cell(80,48))
     }
+    private fun destination(screen:DockScreen?) =
+        if(screen==null)SolLabels.show("虚拟屏") else "${SolLabels.show("屏")} ${screen.number}"
+
+    private fun summary(s:DockState,destination:String):String {
+        val mode=if(s.liveVoice.session?.worker==true)SolLabels.show("虚拟屏任务") else "Skydive"
+        return "$mode · $destination\n${s.liveVoice.statusText.ifBlank { s.compactLabel }}"
+    }
+
+    /** Keep controls, editor, preview and drag geometry intact for speech updates. */
+    fun updateVoiceText(next:DockState):Boolean {
+        if(state==next)return true
+        if(!next.showsVoiceText || !state.onlyVoiceText(next) || theme.dark!=context.isNight())return false
+        if(next.liveVoice.active) {
+            // This label has a fixed, font-scaled height.
+            liveSummary.text=summary(next,destination(next.liveVoice.target))
+        } else {
+            if(status.visibility!=VISIBLE || status.width<=0 || status.height<=0)return false
+            status.text=next.status
+            status.measure(MeasureSpec.makeMeasureSpec(status.width,MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED))
+            if(status.measuredHeight!=status.height)return false
+        }
+        state=next
+        return true
+    }
     private fun updateVoiceStrip(s:DockState) {
         val voice=s.liveVoice
         val active=voice.active
         voiceStrip.show(active || s.canStartSkydive)
         if(!active && !s.canStartSkydive)return
         val target=if(active)voice.target else s.monitor
-        val destination=if(target==null)SolLabels.show("虚拟屏") else "${SolLabels.show("屏")} ${target.number}"
+        val destination=destination(target)
         liveWave.symbol=if(active && !voice.muted && (voice.speaking || voice.listening))"wave" else "mic"
         liveWave.bind(theme,s.phase)
         liveStart.show(!active)
@@ -436,8 +466,7 @@ internal class MobileFloatView(
         liveStart.text="Skydive ${SolLabels.show("实时语音")}  ·  $destination"
         liveStart.setTextColor(theme.accent)
         liveSummary.setTextColor(theme.ink)
-        val mode=if(voice.session?.worker==true)SolLabels.show("虚拟屏任务") else "Skydive"
-        liveSummary.text="$mode · $destination\n${voice.statusText.ifBlank { s.compactLabel }}"
+        liveSummary.text=summary(s,destination)
         liveEnd.text=SolLabels.show("结束会话")
         liveEnd.contentDescription=liveEnd.text
         liveEnd.setTextColor(theme.cutaway)
@@ -854,18 +883,21 @@ internal class MobileFloatView(
         return super.dispatchKeyEventPreIme(event)
     }
     private var editorRevision=0L
+    var isDragging:()->Boolean={false}
     private var pressState:DockState?=null
     private var multiTouchCancelled=false
     override fun dispatchTouchEvent(ev:MotionEvent):Boolean {
         if(ev.actionMasked==MotionEvent.ACTION_DOWN) {
             multiTouchCancelled=false
+            handlePressed=false
             pressingCallControl=false
             pressState=state
         }
         if(ev.actionMasked==MotionEvent.ACTION_CANCEL)pressingCallControl=false
         if(multiTouchCancelled && ev.actionMasked!=MotionEvent.ACTION_OUTSIDE)return true
         if(ev.actionMasked==MotionEvent.ACTION_POINTER_DOWN ||
-            (ev.actionMasked==MotionEvent.ACTION_UP && pressState?.acceptsControlPress(state,pressingCallControl)!=true)) {
+            (ev.actionMasked==MotionEvent.ACTION_UP && pressState.cancelRelease(
+                state,pressingCallControl,handlePressed && isDragging()))) {
             // Cancel before a ViewGroup can split a second finger onto Stop or Send.
             multiTouchCancelled=true
             pressingCallControl=false

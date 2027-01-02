@@ -9,12 +9,21 @@ import {createReadStream, statSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
-const commit = "62279012702d49d41e4328aea02c0404ed4af7a8";
-const cliHash = "69f1c7fb1c53cd185d04e6543f715f1a5d703df330df949fc3f9621a52e75174";
-const cliPath = "lib/arm64-v8a/libsol_agent_rt.so";
+const commit = "ca3330cf1adbff537f9e28969c3708981d73b88f";
+const version = "0.181.0-alpha.34";
+const arm64 = {
+  path: "lib/arm64-v8a/libsol_agent_rt.so", triple: "aarch64-unknown-linux-musl",
+  type: 2, machine: 183, bytes: 317728672,
+  sha256: "90c7e0b19e306abe608f05e006fa025b03641fc9dd7f7f7dd9ffe064e10c2151",
+};
+const x64 = {
+  path: "lib/x86_64/libsol_agent_rt.so", triple: "x86_64-unknown-linux-musl",
+  type: 3, machine: 62, bytes: 323127480,
+  sha256: "edf7959c77c38d205e0e7c13740015bcc43c5109096aeaa99935c8782a50fe33",
+};
 const desktopPath = "assets/codex-mobile/desktop.zip";
 const hashPath = "assets/codex-mobile/desktop.sha256";
-const usage = "Usage: node scripts/solnext-verify-apk.mjs <solnext-arm64.apk>";
+const usage = "Usage: node scripts/solnext-verify-apk.mjs <arm64-or-universal.apk>";
 
 // Ignore user unzip defaults that can change listing, extraction or CRC behavior.
 const env = {...process.env};
@@ -40,11 +49,11 @@ async function readMember(apk, name, limit, consume) {
   return size;
 }
 
-function checkElf(header) {
-  // The pinned runtime is a static little-endian ELF64 AArch64 executable.
+function checkElf(header, target) {
+  // The pinned AArch64 ELF is ET_EXEC. The x86_64 static PIE uses PT_DYNAMIC for relocations.
   if (header.length < 64 || header.toString("hex", 0, 7) !== "7f454c46020101" ||
-      header.readUInt16LE(16) !== 2 || header.readUInt16LE(18) !== 183) {
-    throw new Error("Expected an AArch64 ELF64 executable");
+      header.readUInt16LE(16) !== target.type || header.readUInt16LE(18) !== target.machine) {
+    throw new Error("Unexpected ELF64 executable for " + target.triple);
   }
   const offset = Number(header.readBigUInt64LE(32));
   const stride = header.readUInt16LE(54);
@@ -53,19 +62,19 @@ function checkElf(header) {
     throw new Error("Invalid ELF program headers");
   }
   const types = Array.from({length: count}, (_, i) => header.readUInt32LE(offset + i * stride));
-  if (!types.includes(1) || types.includes(2) || types.includes(3)) {
-    throw new Error("Expected a static CLI without PT_DYNAMIC or PT_INTERP");
+  if (!types.includes(1) || types.includes(3) || (target.type === 2 && types.includes(2))) {
+    throw new Error("Unexpected ELF program headers for " + target.triple);
   }
 }
 
-async function checkCli(apk) {
-  const markers = [commit, "version: 0.181.0-alpha.15", "aarch64-unknown-linux-musl"];
+async function checkCli(apk, target) {
+  const markers = [commit, "version: " + version, target.triple];
   const offsets = new Map();
   const overlap = Math.max(...markers.map(s => s.length)) - 1;
   const header = Buffer.alloc(4096);
   let tail = Buffer.alloc(0);
   const digest = createHash("sha256");
-  const size = await readMember(apk, cliPath, 317728672, (chunk, start) => {
+  const size = await readMember(apk, target.path, target.bytes, (chunk, start) => {
     digest.update(chunk);
     if (start < header.length) chunk.copy(header, start);
     if (offsets.size === markers.length) return;
@@ -77,39 +86,33 @@ async function checkCli(apk) {
     }
     tail = bytes.subarray(-overlap);
   });
-  checkElf(header.subarray(0, size));
+  if (size !== target.bytes) throw new Error("Wrong CLI size for " + target.triple);
+  checkElf(header.subarray(0, size), target);
   for (const marker of markers) {
     if (!offsets.has(marker)) throw new Error("Missing CLI marker " + marker);
   }
   const hash = digest.digest("hex");
-  if (hash !== cliHash) throw new Error("CLI binary differs from the pinned 0.181.0-alpha.15 release");
+  if (hash !== target.sha256) throw new Error("CLI binary differs from the pinned " + version + " " + target.triple);
   console.log("Verified Android CLI", commit, hash);
-  console.log("Static AArch64 ELF64 executable,", size, "bytes");
+  console.log("Static ELF64 executable,", target.triple, size, "bytes");
   for (const marker of markers) console.log("CLI marker at byte", offsets.get(marker), marker);
 }
 
 // The desktop payload and CLI binary are imported separately from the Android
 // assets. Compare the two files used by SolWebModelCatalog to the verified source.
 async function checkModelAssets(apk) {
-  const source = fileURLToPath(new URL("../codex-mobile/upstream/openai-codex-0.181.0-alpha.15.tar.gz", import.meta.url));
-  let legacy = false;
+  const source = fileURLToPath(new URL("../codex-mobile/upstream/openai-codex-" + version + ".tar.gz", import.meta.url));
   for (const name of ["models.json", "prompt.md"]) {
     const upstream = execFileSync("tar", ["-xOzf", source, `codex-${commit}/codex-rs/models-manager/${name}`],
       {env, maxBuffer: 2 * 1024 * 1024});
     const digest = createHash("sha256");
     await readMember(apk, "assets/solnext-models/" + name, 2 * 1024 * 1024, chunk => digest.update(chunk));
     const actual = digest.digest("hex");
-    if (actual === createHash("sha256").update(upstream).digest("hex")) continue;
-    // codex-mobile-from-apk.sh can still reuse a previous private desktop
-    // payload. It does not import this old catalog. Public releases require a match.
-    if (name === "models.json" && actual === "d50b6749506d97e5f334dbabcb666eb1689f423cf3e88cfabdcf3c536b873068") {
-      legacy = true;
-      continue;
+    if (actual !== createHash("sha256").update(upstream).digest("hex")) {
+      throw new Error("Unexpected CLI model asset " + name);
     }
-    throw new Error("Unexpected CLI model asset " + name);
   }
-  if (legacy) console.warn("Legacy 0.173.0 model catalog. Rebuild before release.");
-  else console.log("Verified CLI model assets", commit);
+  console.log("Verified CLI model assets", commit);
 }
 
 async function verify(apk) {
@@ -121,7 +124,7 @@ async function verify(apk) {
   const names = listing.replace(/\r?\n$/, "").split(/\r?\n/);
   const paths = new Set(names);
   if (paths.size !== names.length) throw new Error("APK contains duplicate paths");
-  for (const path of ["AndroidManifest.xml", cliPath, desktopPath, hashPath]) {
+  for (const path of ["AndroidManifest.xml", arm64.path, desktopPath, hashPath]) {
     if (!paths.has(path)) throw new Error("Missing APK entry " + path);
   }
   let expected = "";
@@ -130,7 +133,8 @@ async function verify(apk) {
   if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error("Invalid desktop SHA-256 entry");
 
   await checkModelAssets(apk);
-  await checkCli(apk);
+  await checkCli(apk, arm64);
+  if (paths.has(x64.path)) await checkCli(apk, x64);
   const desktop = createHash("sha256");
   await readMember(apk, desktopPath, 1024 ** 3, chunk => desktop.update(chunk));
   if (desktop.digest("hex") !== expected) throw new Error("Invalid desktop payload hash");

@@ -452,6 +452,7 @@ internal fun CodexMobileRoot(
     var endpoint by remember { mutableStateOf<CodexMobileHost.Endpoint?>(null) }
     var failedRenderer by remember { mutableStateOf<CodexMobileHost.Endpoint?>(null) }
     val rendererRecovery = remember(owner, endpoint) { MobileRendererRecovery() }
+    var retryRenderer by remember(owner, endpoint) { mutableStateOf(false) }
     var openAtHome by remember(owner, endpoint) { mutableStateOf(false) }
     var notice by remember { mutableStateOf("正在准备 codex go") }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -1441,40 +1442,44 @@ internal fun CodexMobileRoot(
             .distinctUntilChanged()
             .collect { value = it }
     }
-    var lastObservedPromptDigest by remember { mutableStateOf<String?>(null) }
-    var pendingPromptReconcile by remember { mutableStateOf(false) }
-    LaunchedEffect(native, activePromptDigest, endpoint, failure) {
-        val promptDigest = activePromptDigest
-        if (promptDigest != null) {
-            val previousPromptDigest = lastObservedPromptDigest
-            lastObservedPromptDigest = promptDigest
-            if ((previousPromptDigest != null && previousPromptDigest != promptDigest) ||
-                (previousPromptDigest == null && endpoint != null)
-            ) {
-                pendingPromptReconcile = true
-            }
-        }
+    val primaryRoute by app.settings.primaryRouteConfig.collectAsState()
+    val subscriptionOwner by app.settings.codexSubscriptionOwner.collectAsState()
+    val restoring = retryRenderer && visible && lifecycle.value == Lifecycle.State.RESUMED
+    // A renderer may die while settings own the screen. Recheck both a retained
+    // host and late settings commits before trusting its process-bound catalog.
+    LaunchedEffect(native, activePromptDigest, endpoint, failure, restoring,
+        primaryRoute, selectedService, subscriptionOwner) {
         if (native) {
             leftClient = true
-        } else if (leftClient || pendingPromptReconcile) {
-            val returnedFromNative = leftClient
-            val active = endpoint
-            if (returnedFromNative && failure != null && failedRenderer == null) {
-                leftClient = false
-                pendingPromptReconcile = false
-                reconnectHost()
-            } else if (active != null && failure == null) {
-                val change = withContext(Dispatchers.IO) {
-                    CodexMobileHost.routeChange(app, active)
-                }
-                if (endpoint === active) {
-                    leftClient = false
-                    pendingPromptReconcile = false
-                    routeChange = change
-                }
-            } else if (returnedFromNative) {
-                leftClient = false
+            return@LaunchedEffect
+        }
+        if (leftClient && failure != null && failedRenderer == null) {
+            leftClient = false
+            reconnectHost()
+            return@LaunchedEffect
+        }
+        val active = endpoint
+        if (active == null) {
+            leftClient = false
+            return@LaunchedEffect
+        }
+        if (failure != null && (!restoring || failedRenderer !== active)) return@LaunchedEffect
+        val change = withContext(Dispatchers.IO) { CodexMobileHost.routeChange(app, active) }
+        val live = mobileService.state.value
+        if (owner == null || live.owner != owner || live.endpoint !== active || endpoint !== active) return@LaunchedEffect
+        leftClient = false
+        routeChange = change
+        if (restoring && failedRenderer === active && lifecycle.value == Lifecycle.State.RESUMED) {
+            retryRenderer = false
+            // A dead editor cannot answer a draft handshake. Keep its native
+            // checkpoint and let the normal switch wait if there is live work.
+            if (!running && !tasks && request == null && scheduleConsent == null && !voiceActive && !speech.active &&
+                mobileService.reconnectChangedRenderer(owner, active, change)) {
+                notice = "正在应用模型设置"
+                return@LaunchedEffect
             }
+            failedRenderer = null
+            failure = null
         }
     }
     // Wait for the old turn to settle. A settings change is never a reason to
@@ -1684,7 +1689,9 @@ internal fun CodexMobileRoot(
                                 account != null && account === app.auth.account.value && owner != null &&
                                 mobileServiceState.owner == owner && mobileServiceState.endpoint === item &&
                                 mobileServiceState.failure == null && failure == null)
-                        if (next == MobileRendererRecovery.Next.PAUSE) {
+                        val retry = next == MobileRendererRecovery.Next.CHECK_ROUTE
+                        if (retry || next == MobileRendererRecovery.Next.PAUSE) {
+                            retryRenderer = retry
                             failedRenderer = item
                             failure = if (reason == RendererFault.PROVIDER)
                                 "无法启动页面，请检查 Android 系统 WebView 后重新连接"
@@ -1743,7 +1750,7 @@ internal fun CodexMobileRoot(
             if(visible && (failure!=null || item==null || !interactive)) {
                 Column(Modifier.fillMaxSize().background(bg).padding(28.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                    if (failure == null) {
+                    if (failure == null || retryRenderer) {
                         CodexLaunchMark(visible)
                         // A slow restore still needs diagnostic progress. Avoid flashing text
                         // for ordinary warm starts and do not delay the first usable frame.
@@ -1765,12 +1772,11 @@ internal fun CodexMobileRoot(
                     } else {
                         Text(localizedMobileFailureText(failure.orEmpty()), color=fg.copy(alpha=.72f), fontSize=15.sp)
                     }
-                    if(failure!=null) {
+                    if(failure!=null && !retryRenderer) {
                         Spacer(Modifier.height(16.dp))
                         Button(onClick={
                             if (failedRenderer != null && failedRenderer === endpoint) {
-                                failedRenderer = null
-                                failure = null
+                                retryRenderer = true
                             } else {
                                 reconnectHost()
                             }
@@ -2245,7 +2251,7 @@ internal fun PhoneBrowser(
                     if(view===current && request.isForMainFrame) onFailure()
                 }
                 override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean {
-                    renderer.gone(view)
+                    renderer.gone(view, didCrash = detail.didCrash())
                     return true
                 }
             }

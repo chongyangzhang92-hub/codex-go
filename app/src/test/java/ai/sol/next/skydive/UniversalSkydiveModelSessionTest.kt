@@ -211,6 +211,15 @@ class UniversalSkydiveModelSessionTest {
         }
     }
 
+    @Test fun keyedPhoneProxyFromTheChatSelectorKeepsTheKeyOnItsExactSocket() {
+        val local = byok.copy(baseUrl = "http://127.0.0.1:28647/v1", allowKeylessLocal = true)
+        val bound = Selection(selected(local)).route()
+        assertEquals(local.copy(allowKeylessLocal = false), bound)
+        assertNotNull(UniversalSkydiveModelSession({ Selection(selected(local)) }, Probe()).open())
+        val remote = local.copy(baseUrl = "http://192.168.0.99:28647/v1")
+        assertNull(UniversalSkydiveModelSession({ Selection(selected(remote)) }, Probe()).open())
+    }
+
     @Test fun knownTextOnlyModelsSkipTheVeryFirstImageAndUseTheRichScreenMap() = runBlocking {
         for (model in listOf("deepseek-r1", "glm-4-flash", "minimax-m2")) {
             val route = byok.copy(model = model)

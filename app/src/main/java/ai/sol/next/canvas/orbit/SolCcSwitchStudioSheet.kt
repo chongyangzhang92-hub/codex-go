@@ -328,6 +328,9 @@ private fun SolCcSwitchStudioSheetLoaded(
     val subscription = codexSubscriptionSelected(app)
     val selectedService = managedChoice?.takeIf { !subscription && it.isCurrent(app) }
     val externalChat = subscription || selectedService != null
+    val deviceModels = if (BuildConfig.SOL_CODEX_MOBILE && !ccStorageFailed) {
+        rememberLocalModelActions(app, externalChat, onToast)
+    } else null
     val serviceName = selectedService?.displayName.orEmpty()
     val publicView = remember(ccState) { ccStore.toPublicView() }
     val singleAuto = remember(ccState) { SolCcSwitchStore.singleAutoUniversalProfile(ccState) }
@@ -380,7 +383,8 @@ private fun SolCcSwitchStudioSheetLoaded(
     var editingProfile by remember { mutableStateOf<SolCcSwitchStore.ProviderProfile?>(null) }
     var editingFor by remember { mutableStateOf("") }
     fun editRoute(profile: SolCcSwitchStore.ProviderProfile?, slot: String = "") {
-        if (profile == null || profile.id == SolTrialGatewayClient.TRIAL_PROFILE_ID) return
+        if (profile == null || profile.id == SolTrialGatewayClient.TRIAL_PROFILE_ID ||
+            localModelForProfile(profile.id, profile.baseUrl) != null) return
         // Do not copy an automatic per-task projection into the editable profile.
         val saved = ccState.profiles.firstOrNull { it.id == profile.id } ?: return
         editingFor = slot
@@ -666,6 +670,11 @@ private fun SolCcSwitchStudioSheetLoaded(
                                 focus.clearFocus(force = true)
                                 showModelAssistant = true
                             }
+                        }
+                    }
+                    if (deviceModels != null) {
+                        item(key = "on-device-models", contentType = "on-device-models") {
+                            LocalModelsPanel(app, palette, deviceModels)
                         }
                     }
                     item(key = "controls", contentType = "controls") {
@@ -1075,6 +1084,13 @@ private fun SolCcSwitchStudioSheetLoaded(
                     }
                     items(filteredProfiles, key = { "provider:" + it.id }, contentType = { "provider" }) { profile ->
                         val pv = if (profile.id == SolTrialGatewayClient.TRIAL_PROFILE_ID) profile.copy(name = trialName) else profile
+                        // An installed model is fixed to its own weights and local runtime.
+                        // Never expose the endpoint, key tools, probe or profile deletion here.
+                        val deviceModel = localModelForProfile(pv.id, pv.baseUrl)
+                        if (deviceModel != null) {
+                            if (deviceModels != null) LocalModelProfile(palette, deviceModel, deviceModels)
+                            return@items
+                        }
                         val fullProfile = profilesById[pv.id]
                         val orderList = if (pv.hasKey) configuredOrderIds else allOrderIds
                         val pos = orderList.indexOf(pv.id)
@@ -1505,7 +1521,8 @@ private fun SolCcSwitchStudioSheetLoaded(
                                     }
                                     val assigned = effectiveAssigned ?: explicitAssigned
                                     val serviceChat = modKey == "chat" && externalChat
-                                    val managed = serviceChat || assigned?.id == SolTrialGatewayClient.TRIAL_PROFILE_ID
+                                    val onDevice = localModelForProfile(assigned?.id, assigned?.baseUrl) != null
+                                    val managed = serviceChat || onDevice || assigned?.id == SolTrialGatewayClient.TRIAL_PROFILE_ID
                                     val isExplicit = !serviceChat && activePid.isNotBlank() && assigned?.id == activePid
                                     val isAutomatic = !serviceChat && !isExplicit && effectiveAssigned != null
                                     val isAutoShared = isAutomatic && singleAuto != null
@@ -1612,11 +1629,18 @@ private fun SolCcSwitchStudioSheetLoaded(
                                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                             ) {
                                                 ccState.profiles.forEach { p ->
+                                                    val deviceModel = localModelForProfile(p.id, p.baseUrl)
+                                                    if (!canAssignLocalModel(deviceModel, deviceModels, modKey)) return@forEach
                                                     val sel = !serviceChat && p.id == assigned?.id
                                                     val profileName = providerName(p.id, p.name)
                                                     val hasK = p.apiKey.isNotBlank() || SolCcSwitchStore.isLocalEndpoint(p.baseUrl)
                                                     Surface(
+                                                        enabled = deviceModel == null || deviceModels?.working == null,
                                                         onClick = {
+                                                            if (deviceModel != null && modKey == "chat") {
+                                                                deviceModels?.activate(deviceModel)
+                                                                return@Surface
+                                                            }
                                                             val targetDefaultModel = p.chatModel.trim()
                                                             val nextModel = if (sel && isAutomatic) currentModel else when (modKey) {
                                                                 "agent" -> p.agentModel.trim().ifBlank { targetDefaultModel }
@@ -1781,7 +1805,7 @@ private fun SolCcSwitchStudioSheetLoaded(
                                                     )
                                                 }
                                             }
-                                            if (modKey == "image" || modKey == "video") {
+                                            if (!onDevice && (modKey == "image" || modKey == "video")) {
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically,

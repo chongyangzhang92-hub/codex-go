@@ -314,8 +314,8 @@ function readConfig(file: string): Snapshot {
 // The renderer saves a model and effort together. Respect the saved effort on
 // restart only if the current phone route still advertises it. Never revive an
 // old provider or load a catalog path from user-controlled TOML.
-function acceptsSavedEffort(home: string, args: string[], model: unknown, effort: unknown) {
-  if (typeof effort !== "string") return false;
+function savedEffort(home: string, args: string[], model: unknown, effort: unknown,
+    device: Record<string, unknown> | undefined): boolean | string {
   const cli = (key:string) => {
     const pair = args.find((value,i)=>args[i-1]==="-c" && value.startsWith(key+"="));
     return pair ? JSON.parse(pair.slice(key.length+1)) : undefined;
@@ -323,9 +323,16 @@ function acceptsSavedEffort(home: string, args: string[], model: unknown, effort
   try {
     const active = cli("model");
     const catalog = path.join(home, "solnext-models.json");
-    if (typeof active !== "string" || (model !== undefined && active !== model) ||
-        cli("model_catalog_json") !== catalog) return false;
+    if (typeof active !== "string" || cli("model_catalog_json") !== catalog) return false;
     const data = JSON.parse(readConfig(catalog).text);
+    if (data.models.length === 1 && data.models[0].slug === active &&
+        data.models[0].description === "Codex Go · On-device") {
+      // Never inherit a cloud model's effort. Only a closed CLI enum can enter argv.
+      const saved = device?.[active];
+      return typeof saved === "string" && ["none", "low", "medium", "high", "xhigh"].includes(saved) &&
+        data.models[0].supported_reasoning_levels?.some((level: any) => level.effort === saved) ? saved : "none";
+    }
+    if (typeof effort !== "string" || (model !== undefined && active !== model)) return false;
     return data.models.some((item: any) => item.slug === active &&
       item.supported_reasoning_levels?.some((level: any) => level.effort === effort));
   } catch { return false; }
@@ -338,16 +345,17 @@ export function mobileAppServerArgs(args: string[]): string[] {
   const home = process.env.CODEX_HOME;
   if (process.env.SOL_MOBILE !== "1" || !home || !path.isAbsolute(home)) return args;
   const skip = new Set<string>();
+  let deviceEffort: string | undefined;
   try {
     if (!fs.lstatSync(home).isDirectory()) throw Error();
     const configPath = path.join(home, "config.toml");
     const { text } = withTomlFileLockSync(configPath, () => readConfig(configPath));
     const config = (globalThis as any).Bun.TOML.parse(text);
     const profile = typeof config.profile === "string" ? config.profiles?.[config.profile] : null;
-    if (acceptsSavedEffort(home, args, profile?.model ?? config.model,
-        profile?.model_reasoning_effort ?? config.model_reasoning_effort)) {
-      skip.add("model_reasoning_effort");
-    }
+    const saved = savedEffort(home, args, profile?.model ?? config.model,
+      profile?.model_reasoning_effort ?? config.model_reasoning_effort, config.desktop?.codexGoDeviceEffort);
+    if (saved === true) skip.add("model_reasoning_effort");
+    if (typeof saved === "string") deviceEffort = saved;
     for (const layer of [config, profile]) {
       if (!layer || typeof layer !== "object") continue;
       if (["sandbox_mode", "approval_policy", "permissions", "default_permissions"]
@@ -376,7 +384,9 @@ export function mobileAppServerArgs(args: string[]): string[] {
         assignment === 'approval_policy="never"' || assignment === "features.shell_tool=true" ||
         assignment === "features.unified_exec=true" ||
         (key === "projects" && assignment.includes('trust_level = "trusted"'));
-      if (!isDefault || !skip.has(key)) result.push("-c", assignment);
+      if (key === "model_reasoning_effort" && deviceEffort) {
+        result.push("-c", key + "=" + JSON.stringify(deviceEffort));
+      } else if (!isDefault || !skip.has(key)) result.push("-c", assignment);
     } else result.push(args[i]!);
   }
   return result;

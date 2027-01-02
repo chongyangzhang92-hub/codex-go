@@ -1,7 +1,11 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 package ai.sol.next.bridge
 
+import ai.sol.next.bridge.CodexMobileHost.routeChange
+import ai.sol.next.core.net.SolMeshClient.PrimaryRouteSnapshot
+import ai.sol.next.local.LocalModel
 import java.io.File
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -63,6 +67,41 @@ class CodexMobileServiceTest {
             service.attach(user)
             test.runCurrent()
             return hosts.last()
+        }
+    }
+
+    @Test fun rendererRecoveryReplacesOnlyTheChangedIdleHost() = runTest {
+        fun device(model: LocalModel) = PrimaryRouteSnapshot(
+            model.baseUrl, "", model.id, "auto_chat", allowKeylessLocal = true,
+        )
+        fun fingerprint(route: PrimaryRouteSnapshot) =
+            SolEmbeddedAgentRuntime.webRouteFingerprint("alice", route, "", "active_chat_cli")
+        var selected = PrimaryRouteSnapshot("https://example.invalid/v1", "test", "cloud")
+        lateinit var busy: (Boolean) -> Unit
+        val service = CodexMobileService(backgroundScope, { login }, { _, _ -> }) { _, ready, active ->
+            busy = active
+            val id = fingerprint(selected)
+            ready(CodexMobileHost.Endpoint(12345, "test", selected.model, File("."), id, selectionFingerprint = id))
+            awaitCancellation()
+        }
+        service.attach(login)
+        runCurrent()
+        for (next in listOf(LocalModel.E2B, LocalModel.E4B, LocalModel.E2B)) {
+            val old = requireNotNull(service.state.value.endpoint)
+            val initial = fingerprint(selected)
+            assertFalse(service.reconnectChangedRenderer(login, old, old.routeChange(initial, initial)))
+            selected = device(next)
+            val id = fingerprint(selected)
+            val change = old.routeChange(id, id)
+            assertEquals(CodexMobileHost.RouteChange.REQUIRED, change)
+            busy(true)
+            assertFalse(service.reconnectChangedRenderer(login, old, change))
+            assertSame(old, service.state.value.endpoint)
+            busy(false)
+            assertTrue(service.reconnectChangedRenderer(login, old, change))
+            runCurrent()
+            assertEquals(next.id, service.state.value.endpoint?.model)
+            assertFalse(service.reconnectChangedRenderer(login, old, change))
         }
     }
 

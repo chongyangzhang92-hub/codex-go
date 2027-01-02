@@ -1,6 +1,8 @@
 package ai.sol.next.bridge
 
 import ai.sol.next.core.net.SolMeshClient
+import ai.sol.next.core.net.SolProviderGateway
+import ai.sol.next.local.LocalModel
 import ai.sol.next.core.frontier.SolWebLookupBudget
 import ai.sol.next.core.hyper.SolBuilderModelSelector
 import kotlinx.coroutines.Dispatchers
@@ -74,11 +76,98 @@ class SolEmbeddedAgentRuntimeTest {
         val bases = SolEmbeddedAgentRuntime.credentialFreeWarmBases(managed, listOf(custom))
         assertEquals(listOf(managed.routeSnapshot.baseUrl, custom.routeSnapshot.baseUrl), bases)
 
+        val model = LocalModel.E4B
+        val device = route(
+            SolMeshClient.PrimaryRouteSnapshot(model.baseUrl, "", model.id, SolProviderGateway.PROTO_AUTO_CHAT,
+                allowKeylessLocal = true, suppressCloudFallback = true), model.profileId,
+        )
+        assertTrue(SolEmbeddedAgentRuntime.credentialFreeWarmBases(device, listOf(custom, managed)).isEmpty())
+        assertEquals(listOf(custom.routeSnapshot.baseUrl),
+            SolEmbeddedAgentRuntime.credentialFreeWarmBases(custom, listOf(device)))
+
         val request = SolEmbeddedAgentRuntime.credentialFreeWarmRequest("https://relay.example/v1/models")
         assertEquals("HEAD", request.method)
         assertNull(request.body)
         for (header in listOf("Authorization", "x-api-key", "x-goog-api-key")) {
             assertNull("Warm-up must not send $header", request.header(header))
+        }
+    }
+
+    @Test fun deviceChatKeepsDirectToolsAndNeverProbesAnAlternateProtocol() {
+        val model = LocalModel.E2B
+        val route = SolMeshClient.PrimaryRouteSnapshot(
+            model.baseUrl, "", model.id, SolProviderGateway.PROTO_AUTO_CHAT,
+            allowKeylessLocal = true, suppressCloudFallback = true,
+        )
+        val session = SolEmbeddedAgentRuntime.ResponsesSession(route)
+        assertEquals(SolProviderGateway.PROTO_OPENAI, session.firstWire(route, null, null))
+        assertFalse(session.canLearn(route))
+        assertFalse(session.supportsPromptCacheKey(route))
+        assertFalse(session.supportsParallelToolCalls(route))
+        for (status in listOf(400, 403, 404, 405, 422, 501)) assertFalse(session.canAutoProbeNativeFallback(route, status))
+        val external = route.copy(baseUrl = "http://127.0.0.1:11434/v1")
+        assertTrue(SolEmbeddedAgentRuntime.ResponsesSession(external).canLearn(external))
+        val settings = SolEmbeddedAgentRuntime.webOverrides(
+            model.id, "none", 23456, java.io.File("/tmp/project"),
+            activePromptPreset = "Reply in Chinese.", androidComputerUse = true, onDevice = true,
+        ).chunked(2).map { it.last() }
+        assertTrue("model_provider=\"sol_proxy\"" in settings)
+        assertTrue("web_search=\"disabled\"" in settings)
+        assertTrue("features.apps=false" in settings)
+        assertTrue("features.statsig_gates=false" in settings)
+        assertTrue("openai_base_url=\"http://127.0.0.1:23456/v1\"" in settings)
+        assertTrue("chatgpt_base_url=\"http://127.0.0.1:23456/device-account\"" in settings)
+        assertTrue("cli_auth_credentials_store=\"ephemeral\"" in settings)
+        assertTrue("forced_login_method=\"api\"" in settings)
+        assertTrue("model_providers.sol_proxy.request_max_retries=0" in settings)
+        assertTrue("features.shell_tool=true" in settings)
+        assertTrue(settings.single { it.startsWith("features.code_mode.direct_only_tool_namespaces=") }
+            .contains("mcp__sol_bridge"))
+        val prompt = settings.single { it.startsWith("developer_instructions=") }
+        assertTrue(prompt.length < 500 && "Reply in Chinese." in prompt)
+        val disabled = settings.single { it.startsWith("mcp_servers.sol_bridge.disabled_tools=") }
+        assertTrue("sol_web_search" in disabled && "sol_generate_image" in disabled)
+        assertFalse("sol_vscreen_exec" in disabled)
+        val remote = SolEmbeddedAgentRuntime.webOverrides(model.id, "low", 23456, java.io.File("/tmp/project"))
+        assertFalse(remote.any { it.startsWith("mcp_servers.sol_bridge.disabled_tools=") || it.startsWith("web_search=") })
+    }
+
+    @Test fun restoredOfficialThreadsUseOnlyTheDeviceHttpRoute() {
+        for (model in LocalModel.entries) {
+            val path = "/v1/responses?stream=true"
+            assertTrue(SolEmbeddedAgentRuntime.needsDeviceHttpFallback("GET", path, model.baseUrl))
+            assertFalse(SolEmbeddedAgentRuntime.needsDeviceHttpFallback("POST", path, model.baseUrl))
+            assertFalse(SolEmbeddedAgentRuntime.needsDeviceHttpFallback("GET", "/mcp", model.baseUrl))
+            assertFalse(SolEmbeddedAgentRuntime.needsDeviceHttpFallback("GET", path, "https://example.invalid/v1"))
+            val exec = SolEmbeddedAgentRuntime.buildLocalRuntimeToml(
+                model.id, "none", 12345, "", "local", onDevice = true,
+            )
+            assertTrue("openai_base_url = \"http://127.0.0.1:12345/v1\"" in exec)
+            assertTrue("cli_auth_credentials_store = \"ephemeral\"" in exec)
+            assertFalse("forced_login_method" in exec)
+            val cloud = SolEmbeddedAgentRuntime.webOverrides(model.id, "low", 23456, java.io.File("/tmp/project"))
+            assertFalse(cloud.any { it.startsWith("openai_base_url=") || it.startsWith("chatgpt_base_url=") ||
+                it.startsWith("features.statsig_gates=") || it.startsWith("cli_auth_credentials_store=") })
+        }
+    }
+
+    @Test fun deviceEffortFollowsTheCurrentTurnEvenOnOlderProfiles() {
+        for (model in LocalModel.entries) {
+            val old = SolProviderGateway.ModelMetadata(model.id, supportsReasoning = false)
+            fun translate(reasoning: String, device: LocalModel? = model) =
+                SolEmbeddedAgentRuntime.translateResponsesRequestToChat(
+                    Json.parseToJsonElement("""{"input":"hello","reasoning":$reasoning}""").jsonObject,
+                    model.id, "high", modelMetadata = old, deviceModel = device,
+                )["reasoning_effort"]
+            for (level in listOf("none", "low", "medium", "high", "xhigh")) {
+                val reasoning = """{"effort":"$level"}"""
+                assertEquals(JsonPrimitive(level), translate(reasoning))
+                // Same upstream model name, but a non-device route must keep its own capabilities.
+                assertNull(translate(reasoning, device = null))
+            }
+            for (reasoning in listOf("null", "{}", """{"effort":"max"}""", """{"effort":{}}""")) {
+                assertEquals(JsonPrimitive("none"), translate(reasoning))
+            }
         }
     }
 

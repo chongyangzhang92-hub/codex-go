@@ -22,9 +22,10 @@ test("1122 inventory separates compiled outputs from pinned native inputs", () =
   const entries = Object.keys(inventory.runtime);
   assert.equal(entries.length,100);
   assert.equal(new Set(entries.map(target)).size,100);
-  assert.equal(new Set([...entries,...inventory.builtAndBundled]).size,226);
+  assert.equal(new Set([...entries,...inventory.builtAndBundled]).size,229);
   for (const digest of Object.values(inventory.runtime)) assert.match(digest,/^[a-f0-9]{64}$/);
-  for (const leaf of ["libsol_kernel.so","libsol_t_exec.so","libsol_board_uci.so"]) {
+  for (const leaf of ["libsol_kernel.so","libsol_t_exec.so","libsol_board_uci.so",
+    "libLiteRt.so","libLiteRtClGlAccelerator.so","liblitertlm_jni.so"]) {
     const name = "lib/arm64-v8a/" + leaf;
     assert(inventory.builtAndBundled.includes(name));
     assert.throws(() => target(name));

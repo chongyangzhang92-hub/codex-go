@@ -953,8 +953,18 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
         }
     }
 
-    /** Acquires an existing live virtual display slot (or creates one) for Skydive direct execution. */
+    // Serialize only cold, unpinned provisioning with the silent standby.
+    // Never hold the pool's UI lock across the Binder call that creates a display.
+    private val firstDisplay = SkydiveStandby()
+
     internal fun ensureSkydiveSlot(requestedScreen: String = "", screenOwner: MobileScreenOwner? = null): Pair<String, SolVirtualDisplay>? {
+        if (requestedScreen.isBlank() && synchronized(lock) { order.isEmpty() }) {
+            return firstDisplay.provision { acquireSkydiveSlot(requestedScreen, screenOwner) }
+        }
+        return acquireSkydiveSlot(requestedScreen, screenOwner)
+    }
+
+    private fun acquireSkydiveSlot(requestedScreen: String, screenOwner: MobileScreenOwner?): Pair<String, SolVirtualDisplay>? {
         val existing: Pair<String, SolVirtualDisplay>? = synchronized(lock) {
             val req = requestedScreen.trim()
             if (screenOwner != null && screenOwner.account != currentScreenAccount()) return null
@@ -1777,29 +1787,23 @@ class SolMultiVirtualScreenPool(private val app: SolNextApp) {
                         publishSnapshot()
                     }
                 } else {
+                    if (BuildConfig.SOL_CODEX_MOBILE) {
+                        firstDisplay.prepare(scope, index = { app.skydiveCore.prewarmAppIndex() }) {
+                            if (app.bgHelper.connected.value) {
+                                createStandbySlot(
+                                    initialTask = "Skydive 虚拟屏已预热待命",
+                                    requireDisplay = true,
+                                    onlyIfEmpty = true,
+                                    forceVisible = false,
+                                )
+                            }
+                        }
+                    }
                     // The chat may have four historical slots and no current frame demand.
                     val wanted = synchronized(lock) {
                         order.mapNotNull { slots[it] }.filter { it.requiresReconnect() }
                     }
                     for (slot in wanted) restoreSlot(slot, null)
-                    if (BuildConfig.SOL_CODEX_MOBILE) {
-                        // Pre-warm launchable app index & 1 silent standby Skydive VirtualDisplay so
-                        //    the first Codex CLI phone command acts in <200ms with zero cold-provision delay!
-                        scope.launch(Dispatchers.IO) {
-                            runCatching { app.skydiveCore.prewarmAppIndex() }
-                            val empty = synchronized(lock) { order.isEmpty() }
-                            if (empty && app.bgHelper.connected.value) {
-                                runCatching {
-                                    createStandbySlot(
-                                        initialTask = "Skydive 虚拟屏已预热待命",
-                                        requireDisplay = true,
-                                        onlyIfEmpty = true,
-                                        forceVisible = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

@@ -243,11 +243,11 @@ private suspend fun <T> exchange(
     credential: () -> String,
     keyAction: ExternalKeyAction? = null,
     freshStatus: Boolean = false,
-    onServerDate: ((Long?) -> Unit)? = null,
+    onTicket: ((Long?, Boolean) -> Unit)? = null,
     diagnostic: ManagedExchangeDiagnostic? = null,
     parse: (ResponseBody) -> T,
 ): T = beforeManagedSend(req.url == SolModelServiceProtocol.ticketUrl || req.url == SolModelServiceProtocol.chatUrl, current) { fresh ->
-    exchangeOnce(req, current, credential, keyAction, freshStatus, onServerDate, fresh, diagnostic, parse)
+    exchangeOnce(req, current, credential, keyAction, freshStatus, onTicket, fresh, diagnostic, parse)
 }
 
 private suspend fun <T> exchangeOnce(
@@ -256,7 +256,7 @@ private suspend fun <T> exchangeOnce(
     credential: () -> String,
     keyAction: ExternalKeyAction?,
     freshStatus: Boolean,
-    onServerDate: ((Long?) -> Unit)?,
+    onTicket: ((Long?, Boolean) -> Unit)?,
     fresh: Boolean,
     diagnostic: ManagedExchangeDiagnostic?,
     parse: (ResponseBody) -> T,
@@ -315,7 +315,8 @@ private suspend fun <T> exchangeOnce(
                                 ModelServiceUnavailable(httpStatus = it.code, stage = ManagedFailureStage.TICKET)
                             else -> ModelServiceUnavailable()
                         }
-                        onServerDate?.invoke(it.headers.getDate("Date")?.time)
+                        onTicket?.invoke(it.headers.getDate("Date")?.time,
+                            ticket && ManagedChatGzip.offeredBy(it, authenticated = once.get()))
                         if (diagnostic == null) parse(it.body ?: throw ModelServiceUnavailable())
                         else diagnostic.consume({ continuation.isActive && !call.isCanceled() }) {
                             parse(it.body ?: throw ModelServiceUnavailable())
@@ -357,6 +358,7 @@ internal class ModelServiceTicket internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     val model: String = SolModelServiceProtocol.MODEL,
     private val authorizedMedia: ManagedMediaModel? = null,
+    private val gzipChat: Boolean = false,
 ) : java.io.Closeable {
     private val secret = token.toCharArray()
     private val closed = AtomicBoolean()
@@ -391,23 +393,32 @@ internal class ModelServiceTicket internal constructor(
         return exchange(req, current, ::takeBearer, parse = consume)
     }
 
-    // Read SSE/JSON within the callback. No headers or HTTP request object reach the caller.
-    internal suspend fun <T> chat(
-        body: JsonObject, diagnostic: ManagedExchangeDiagnostic? = null, consume: (BufferedSource) -> T,
-    ): T {
+    // Only the pre-authentication request is built here. The destination is fixed,
+    // and exchange still checks the active login and adds the bearer exactly once.
+    internal suspend fun chatRequest(body: JsonObject): Request {
         if (authorizedMedia != null || !current()) throw ModelServiceDenied()
         if (body["model"] != JsonPrimitive(model)) throw ModelServiceUnavailable()
         if (!canStart()) throw UnsentManagedRequest(expired = true)
         val streaming = body["stream"] == JsonPrimitive(true)
-        // Reuse the actual send buffer for the final byte check, including escaped JSON.
-        val bytes = body.toString().toByteArray(Charsets.UTF_8)
+        // Check the uncompressed UTF-8 size, including escapes, before any encoding.
+        val bytes = ai.sol.next.bridge.ModelWireBytes.encode(body)
         if (bytes.size > ai.sol.next.bridge.ManagedContextBudget.MAX_BYTES)
             throw ModelServiceUnavailable(httpStatus = 413)
-        val req = Request.Builder().url(SolModelServiceProtocol.chatUrl)
+        val compressed = if (gzipChat) ManagedChatGzip.compress(bytes) else null
+        return Request.Builder().url(SolModelServiceProtocol.chatUrl)
             .header("Accept", if (streaming) "text/event-stream" else "application/json")
             .apply { if (streaming) header("Accept-Encoding", "identity") }
             .header("Cache-Control", "no-store")
-            .post(bytes.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            .apply { if (compressed != null) header("Content-Encoding", "gzip") }
+            .post(compressed ?: bytes.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+    }
+
+    // Read SSE/JSON within the callback. No credentials or response headers reach the caller.
+    internal suspend fun <T> chat(
+        body: JsonObject, diagnostic: ManagedExchangeDiagnostic? = null, consume: (BufferedSource) -> T,
+    ): T {
+        val req = chatRequest(body)
+        val streaming = body["stream"] == JsonPrimitive(true)
         return exchange(req, current, ::takeBearer, diagnostic = diagnostic) { content ->
             val type = content.contentType()
             require((type?.type == "application" && type.subtype == "json") ||
@@ -485,7 +496,7 @@ internal class SolModelServiceClient(
 
     private suspend fun request(url: HttpUrl, body: String? = null, freshStatus: Boolean = false,
                                 diagnostic: ManagedExchangeDiagnostic? = null,
-                                onServerDate: ((Long?) -> Unit)? = null): JsonObject {
+                                onTicket: ((Long?, Boolean) -> Unit)? = null): JsonObject {
         requireCurrent()
         // Never send the account session to chat, even on a future call-site mistake.
         require(when (url) {
@@ -499,7 +510,7 @@ internal class SolModelServiceClient(
                 if (body != null) post(body.toRequestBody("application/json".toMediaType()))
             }.build()
         return exchange(req, ::current, { account.sessionToken }, freshStatus = freshStatus,
-            onServerDate = onServerDate, diagnostic = diagnostic, parse = ::readJson)
+            onTicket = onTicket, diagnostic = diagnostic, parse = ::readJson)
     }
 
     // Fixed origin, no cookies, redirects or retries. This uses the signed-in
@@ -573,14 +584,18 @@ internal class SolModelServiceClient(
     ): ModelServiceTicket {
         requireCurrent()
         var serverDate: Long? = null
+        var gzipChat = false
         val started = android.os.SystemClock.elapsedRealtime()
         val observer = if (consent != null) diagnostic(ticket = true) else null
-        val reply = request(wire.ticketUrl, "{}", diagnostic = observer, onServerDate = { serverDate = it })
+        val reply = request(wire.ticketUrl, "{}", diagnostic = observer) { date, gzip ->
+            serverDate = date
+            gzipChat = gzip
+        }
         val clock = ManagedTicketClock(serverDate, started, System.currentTimeMillis()) {
             android.os.SystemClock.elapsedRealtime()
         }
         return try {
-            wire.ticket(reply, clock(), clock, consent, media) { current() && valid() }
+            wire.ticket(reply, clock(), clock, consent, media, gzipChat) { current() && valid() }
         } catch (e: ModelServiceUnavailable) {
             observer?.failed(ManagedFailureStage.RESPONSE)
             throw e

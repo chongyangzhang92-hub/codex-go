@@ -9,6 +9,7 @@ import ai.sol.next.SolNextApp
 import ai.sol.next.auth.activeManagedMedia
 import ai.sol.next.core.hyper.SolWorkbenchCliEngine
 import ai.sol.next.core.net.SolProviderGateway
+import ai.sol.next.local.LocalModel
 import ai.sol.next.settings.SolSettingsStore
 import ai.sol.next.superapp.SolSearchEngine
 import android.content.ContentValues
@@ -375,8 +376,13 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
         return reply.text.ifBlank { "用户已确认，请继续。" }
     }
 
-    /** Collects all configured model profiles across Settings, active route, and provider studio. */
+    private fun activeDeviceRoute() = resolveActiveChatCliRoute()?.takeIf {
+        LocalModel.forEndpoint(it.routeSnapshot.baseUrl) != null
+    }
+
+    /** The builder and chat use the same active device model while inference is local. */
     fun collectBuilderCandidates(): List<ai.sol.next.core.hyper.SolBuilderModelSelector.CandidateModel> {
+        activeDeviceRoute()?.let { return listOf(it.candidate) }
         val out = LinkedHashMap<String, ai.sol.next.core.hyper.SolBuilderModelSelector.CandidateModel>()
         // 1. User's explicit Custom Model Profiles
         app.settings.customModelProfiles.value.forEach { p ->
@@ -437,7 +443,8 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
                 )
             }
         }
-        return out.values.toList()
+        // An installed but inactive artifact cannot accept requests from a provider session.
+        return out.values.filter { LocalModel.forEndpoint(it.baseUrl) == null }
     }
 
     /**
@@ -519,6 +526,9 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
     fun collectConfiguredChatRoutes(
         active: ai.sol.next.core.hyper.SolBuilderModelSelector.SelectedBuilderRoute? = resolveActiveChatCliRoute(),
     ): List<ConfiguredChatRoute> {
+        // The CLI binds the prompt, network policy and tools when its process starts.
+        // Changing between a device model and a provider requires a fresh model selection.
+        val activeBase = active?.routeSnapshot?.baseUrl
         val result = ArrayList<ConfiguredChatRoute>()
         val seenEndpoints = HashSet<ChatEndpoint>()
         val usedSlugs = HashSet<String>()
@@ -558,6 +568,9 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
             val model = snap.model.trim()
             val baseUrl = snap.baseUrl.trim()
             if (model.isBlank() || baseUrl.isBlank()) return
+            if (!SolWebModelCatalog.sameInferenceScope(activeBase, baseUrl)) return
+            val device = LocalModel.forEndpoint(baseUrl)
+            if (device != null && (model != device.id || snap.apiKey.isNotBlank())) return
             if (!isManaged && snap.apiKey.isBlank() && !snap.allowKeylessLocal) return
             if (!SolProviderGateway.isAllowedDeepSeekModel(model, baseUrl, snap.isBuiltInCharity)) return
             if (!seenEndpoints.add(ChatEndpoint(snap, isManaged))) return
@@ -610,6 +623,9 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
             )
         }
 
+        // LocalModelAccess accepts only the active, verified artifact. Never send a
+        // previous thread's provider slug through a device-only CLI process.
+        if (LocalModel.forEndpoint(activeBase.orEmpty()) != null) return result
         val defaultEff = currentNormalizedChatEffort()
 
         // Aggregation uses the mobile cards, including migrated Settings profiles.
@@ -713,7 +729,9 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
     fun resolveConfiguredChatRoute(routeKey: String): ai.sol.next.core.hyper.SolBuilderModelSelector.SelectedBuilderRoute? {
         if (subscriptionSelected()) return null
         if (routeKey == "active") return resolveActiveChatCliRoute()
+        val activeBase = resolveActiveChatCliRoute()?.routeSnapshot?.baseUrl
         if (routeKey == "managed") {
+            if (LocalModel.forEndpoint(activeBase.orEmpty()) != null) return null
             val managed = app.activeManagedModel() ?: return null
             val snap = ManagedChatRoute.snapshot(managed)
             val eff = currentNormalizedChatEffort()
@@ -744,6 +762,7 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
             val model = p.modelId.trim()
             val local = ai.sol.next.superapp.SolCcSwitchStore.isLocalEndpoint(url)
             if (url.isBlank() || model.isBlank() || (key.isBlank() && !local)) return null
+            if (!SolWebModelCatalog.sameInferenceScope(activeBase, url)) return null
             val snap = ai.sol.next.core.net.SolMeshClient.PrimaryRouteSnapshot(url, key, model, p.protocol, local, false)
             return ai.sol.next.core.hyper.SolBuilderModelSelector.SelectedBuilderRoute(
                 candidate = ai.sol.next.core.hyper.SolBuilderModelSelector.CandidateModel(
@@ -769,6 +788,7 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
             val model = (if (useAgent) p.agentModel else p.chatModel).trim()
             val local = ai.sol.next.superapp.SolCcSwitchStore.isLocalEndpoint(url)
             if (url.isBlank() || model.isBlank() || (key.isBlank() && !local)) return null
+            if (!SolWebModelCatalog.sameInferenceScope(activeBase, url)) return null
             val snap = ai.sol.next.core.net.SolMeshClient.PrimaryRouteSnapshot(url, key, model, p.protocol, local, false)
             return ai.sol.next.core.hyper.SolBuilderModelSelector.SelectedBuilderRoute(
                 candidate = ai.sol.next.core.hyper.SolBuilderModelSelector.CandidateModel(
@@ -798,6 +818,7 @@ class SolAndroidWorkbenchRuntime(private val app: SolNextApp) {
      * if set, or FORCIBLY selects the #1 strongest model in their list at maximum reasoning effort!
      */
     fun resolveActiveBuilderRoute(): ai.sol.next.core.hyper.SolBuilderModelSelector.SelectedBuilderRoute? {
+        activeDeviceRoute()?.let { return it }
         return ai.sol.next.core.hyper.SolBuilderModelSelector.selectForSoftwareBuilder(
             configuredBuilderProfileId = app.settings.softwareBuilderProfileId.value,
             configuredBuilderEffort = app.settings.softwareBuilderEffort.value,

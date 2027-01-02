@@ -7,9 +7,9 @@
 **让 Codex 在后台操作安卓应用，主屏留给你。**<br>原生 Codex CLI 和虚拟屏都在手机上运行。
 
 <a href="https://dl.solnext.app/fast/?lang=zh"><img src="https://solnext.app/media/readme/download-zh.svg" alt="下载 Android ARM64 版"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://solnext.app/media/readme/star-zh.svg" alt="在 GitHub 上给 codex go 点 Star"></a><br>
-<sub>[Build 1131](#release) · Android 10–17 · 免 Root · [其他平台](#platforms)</sub>
+<sub>[Build 1132](#release) · Android 10–17 · 免 Root · [其他平台](#platforms)</sub>
 
-[下载 Build 1131 源码 ZIP](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1131.zip) · [一键编译 ARM64 正式版和签名说明](docs/BUILD-ANDROID.md#中文说明)
+[下载 Build 1132 源码 ZIP](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1132.zip) · [一键编译 ARM64 正式版和签名说明](docs/BUILD-ANDROID.md#中文说明)
 
 <a href="https://github.com/chongyangzhang92-hub/codex-go"><img src="https://img.shields.io/github/stars/chongyangzhang92-hub/codex-go?style=flat-square&color=f59e0b" alt="GitHub Stars"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/releases"><img src="https://img.shields.io/github/downloads/chongyangzhang92-hub/codex-go/total?style=flat-square&color=2563eb" alt="GitHub 发布包下载量"></a> <a href="https://github.com/chongyangzhang92-hub/codex-go/forks"><img src="https://img.shields.io/github/forks/chongyangzhang92-hub/codex-go?style=flat-square&color=7c3aed" alt="GitHub Fork 数"></a> <a href="https://trendshift.io/repositories/384785"><img src="https://img.shields.io/badge/Trendshift-%E8%B6%8B%E5%8A%BF-3f51b5?style=flat-square" alt="查看 Trendshift 趋势"></a>
 
@@ -140,7 +140,7 @@
 ## 三步上手
 
 1. **安装**　[下载 Android ARM64 版](https://dl.solnext.app/fast/?lang=zh)，已有正式版可直接覆盖安装。其他设备看[安装指南](#platforms)。
-2. **选模型**　登录后选择账号提供的模型，也可以在 CC Switch 里[接入自己的服务](docs/guides/BYOK_SETUP.md)。
+2. **选模型**　登录后选择账号提供的模型，也可以在 CC Switch 里[接入自己的服务](docs/guides/BYOK_SETUP.md)。支持的安卓手机还可打开「模型设置 → 模型配置 → 手机本地部署模型」，6 GB 运存起可选 Gemma 4 E2B（文字，下载约 2.48 GB），8 GB 运存起可选 E4B（文字与单图，下载约 3.49 GB）。可直接下载，也可以导入对应的 `.litertlm` 文件。校验通过后，点「用于对话」即可离线文字聊天，点输入框旁的模型名可调整思考强度。可在同一页测速或删除模型。本地部署仍属实验性功能。语音、生图和视频生成需另接服务。
 3. **开虚拟屏**　按手机提示授权并启动本地助手。Android 12 及以上支持无线自动配对。Android 10–11 可复用已有配对，首次设置可能需要 USB。
 
 试试把这段话发给 codex go。
@@ -172,7 +172,7 @@ Dot 已集成在 codex go 中，可用于跟进事项、整理每日待办、拆
 
 ### APK 内置手机端可编译源码
 
-Build 1131 的 ARM64 APK 内置 `codex-go-source`，安装或升级后会同步至本机工作区和 `/sdcard/CodexGo/`。随包提供的 [`scripts/self-build-on-device.sh`](scripts/self-build-on-device.sh) 可检查源码、运行网页检查、还原资源、准备 SDK，并在安卓手机上编译预览 APK。已有真机记录展示了完整流程：智能体修复 60/120 Hz 触控问题，在手机编译并安装预览版，再以 120 Hz 测量 578 帧滚动，0 次 missed vsync，p50 8 ms、p99 12 ms。[查看上方手机实拍](#media-evidence)。
+Build 1132 的 ARM64 APK 内置 `codex-go-source`，安装或升级后会同步至本机工作区和 `/sdcard/CodexGo/`。随包提供的 [`scripts/self-build-on-device.sh`](scripts/self-build-on-device.sh) 可检查源码、运行网页检查、还原资源、准备 SDK，并在安卓手机上编译预览 APK。已有真机记录展示了完整流程：智能体修复 60/120 Hz 触控问题，在手机编译并安装预览版，再以 120 Hz 测量 578 帧滚动，0 次 missed vsync，p50 8 ms、p99 12 ms。[查看上方手机实拍](#media-evidence)。
 
 </details>
 
@@ -324,19 +324,19 @@ Mac 工作台提供源码和构建脚本，尚无经 Apple 公证的安装包。
 
 | 设备 | 下载与安装 |
 | --- | --- |
-| Android ARM64 · Build 1131 | [高速下载](https://dl.solnext.app/fast/?lang=zh) · [直连 APK](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk) |
+| Android ARM64 · Build 1132 | [高速下载](https://dl.solnext.app/fast/?lang=zh) · [直连 APK](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk) |
 | iPhone / iPad · iOS 17+ | [下载 IPA](https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa) · [签名安装与源码](ios/README.md) |
 | 鸿蒙 2/3/4 | 安装上方 ARM64 APK |
 | 鸿蒙 NEXT 5.0+ | [ArkTS 源码与安装指南](harmonyos/README.md) |
 | 通用包 · 旧版 1059 | [手动下载](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)，支持 ARM64 和基础 x86_64 |
 
-- 【新增】可在悬浮窗里直接语音对话。手动配置的图片和视频生成服务可分别切回内置模型，原配置会保留。
-- 【优化】语音回复等待更短，打字更流畅。滚动列表时，助手能更准确地勾选指定项目，跳过无关项。
-- 【修复】修复了使用部分中转服务时误判回复结束、部分内置模型无法使用，以及连接 GitHub 时输入不稳定的问题。
+- 【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。
+- 【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。
+- 【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。
 
-从正式版 ARM64 Build 1130 升级只需下载 128.9 MiB 补丁，比完整安装包节省 77.5% 流量。
+从正式版 ARM64 Build 1131 升级只需下载 264.0 MiB 补丁，比完整安装包节省 54.8% 流量。
 
-[v0.4.0 · Build 1131](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1131) · [SHA-256](SHA256SUMS.txt) · [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go) · [Obtainium JSON](https://solnext.app/obtainium/codex-go.json) · [更新日志](CHANGELOG.md)
+[v0.4.0 · Build 1132](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132) · [SHA-256](SHA256SUMS.txt) · [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/chongyangzhang92-hub/codex-go) · [Obtainium JSON](https://solnext.app/obtainium/codex-go.json) · [更新日志](CHANGELOG.md)
 
 <details>
 <summary>怎样保留数据、使用增量更新</summary>
@@ -347,7 +347,7 @@ ARM64 高速下载支持多线程、断点续传和 SHA-256 校验，也可以�
 
 **后续更新**　ARM64 版优先下载补丁，改动较大时下载量可能接近完整包，必要时回退到完整包。手机仍需留出合成和安装的空间。自动下载默认支持 Wi-Fi 和移动数据，可能产生流量费。可在设置中关闭自动下载。Android 12 及以上可选择空闲时尝试安装，系统仍可能要求确认。Android 10 和 11 需手动确认。通用包仅支持手动更新。
 
-Build 1131 标签收录了 Android 应用源码，以及原生 [iOS](ios/) 和 [鸿蒙](harmonyos/) 客户端源码。部分运行时资源单独分发。第三方组件许可见 [NOTICE](NOTICE)。
+Build 1132 标签收录了 Android 应用源码，以及原生 [iOS](ios/) 和 [鸿蒙](harmonyos/) 客户端源码。部分运行时资源单独分发。第三方组件许可见 [NOTICE](NOTICE)。
 
 </details>
 
@@ -364,11 +364,11 @@ Build 1131 标签收录了 Android 应用源码，以及原生 [iOS](ios/) 和 [
 
 ### HarmonyOS
 - **情况 A：你的手机是 鸿蒙 2.x / 3.x / 4.x（HarmonyOS 2/3/4）**
-  - **下载哪个**：直接下载 **`Sol-Next-v0.4.0-build.1131-arm64.apk`**（[高速下载](https://dl.solnext.app/fast/) · [官网直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1131-arm64.apk) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1131/Sol-Next-v0.4.0-build.1131-arm64.apk)）。
+  - **下载哪个**：直接下载 **`Sol-Next-v0.4.0-build.1132-arm64.apk`**（[高速下载](https://dl.solnext.app/fast/) · [官网直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk) · [GitHub](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk)）。
   - **怎么安装**：下载完成后直接点击 APK 按系统提示安装；如提示纯净模式拦截，前往「**设置 → 系统和更新 → 纯净模式**」关闭增强防护或选择“继续安装”。
 - **情况 B：你的手机是 纯血鸿蒙 / 鸿蒙 NEXT（HarmonyOS NEXT 5.0+）**
   - **方式 1（原生 `.hap` 源码一键编译安装，推荐开发者）**：下载本仓库 [`harmonyos/`](harmonyos/) 目录（纯原生 ArkTS Stage Model API 12+ 工程）→ 用华为官方 **DevEco Studio 5.0+** 打开 `harmonyos/` → 用数据线连接鸿蒙手机，点击顶部 **Automatic Signing（自动签名）** → 点击 **Run** 或 **Build → Build Hap(s)** 即可直接安装到真机（纯血鸿蒙要求华为开发者签名证书才能安装 `.hap`，仓库开放完整源码方便本地一键构建）。
-  - **方式 2（普通用户免电脑安装）**：先在华为应用市场下载官方 **「卓易通」** → 下载 **`Sol-Next-v0.4.0-build.1131-arm64.apk`** → 在系统文件管理中选择用「卓易通」打开安装即可。原生鸿蒙版 App 内也内置了 APK/HAP 安装器，支持校验本地安装包并一键唤起系统安装器或「卓易通」。
+  - **方式 2（普通用户免电脑安装）**：先在华为应用市场下载官方 **「卓易通」** → 下载 **`Sol-Next-v0.4.0-build.1132-arm64.apk`** → 在系统文件管理中选择用「卓易通」打开安装即可。原生鸿蒙版 App 内也内置了 APK/HAP 安装器，支持校验本地安装包并一键唤起系统安装器或「卓易通」。
 - **功能边界**：**`iOS 和鸿蒙版本暂不支持虚拟屏任务`**，完整说明见 [`harmonyos/README.md`](harmonyos/README.md)。
 
 </details>
@@ -411,14 +411,14 @@ Build 1131 标签收录了 Android 应用源码，以及原生 [iOS](ios/) 和 [
 [项目架构](ARCHITECTURE.md) · [插件 SDK](plugins/sdk/README.zh-CN.md) · [Android 控制技能](skills/sol-next-android-agent/) · [Agensi.io](https://www.agensi.io/skills/sol-next-background-android-agent) · [Mac 镜像](#mac-mirror)
 
 <details>
-<summary>克隆源码和查看 Build 1131 的改动</summary>
+<summary>克隆源码和查看 Build 1132 的改动</summary>
 
 ```bash
 git clone https://github.com/chongyangzhang92-hub/codex-go.git
 cd codex-go
 ```
 
-原生 ARM64 Codex CLI `v0.181.0-alpha.15`，支持 16 家服务商模板、67 种语言与地区，以及折叠屏双形态布局。
+原生 ARM64 Codex CLI `v0.181.0-alpha.34`，支持 16 家服务商模板、67 种语言与地区，以及折叠屏双形态布局。
 
 - 在普通对话中，点输入框旁的「Codex 实时语音」即可开口说话。首次使用时，按安卓系统提示允许使用麦克风即可继续。再点一次即可结束语音对话。需要共享屏幕时，点「Skydive 实时看屏」。
 - 「系统工具」升级为真机实操级「Root 助手」：支持硬件/Bootloader/GKI KMI 探测、应用内直装 Magisk/KernelSU/APatch、免电脑解析 `payload.bin`/Pixel/三星 `.tar.md5` (`.lz4`) 提取启动镜像、USB-OTG 手机直刷 Fastboot、导出含校验的电脑一键刷机与救砖脚本及 Root 授权验证。

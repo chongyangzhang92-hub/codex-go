@@ -13,6 +13,8 @@ delete env.SOL_WEB_ACTION_GUARD;
 // Only the isolated app-server login RPC receives the key, never the desktop renderer or shell.
 const openaiKey = env.SOL_WEB_OPENAI_KEY;
 delete env.SOL_WEB_OPENAI_KEY;
+const devicePort = env.SOL_WEB_DEVICE_PORT;
+delete env.SOL_WEB_DEVICE_PORT;
 const bearer = env.SOL_RT_PROXY_TOKEN;
 delete env.SOL_RT_PROXY_TOKEN;
 env.SOL_MOBILE="1";
@@ -221,7 +223,7 @@ function lines(limit,consume){
 
 // Swallow our own JSON-RPC replies only. Preserve all ordinary app-server
 // bytes and streaming backpressure, including partial and large data lines.
-function filterScreenReplies(child,waiting,receive){
+function filterPrivateReplies(child,waiting,receive,marker="sol-screen-"){
   const {Transform}=require("node:stream");
   const source=child.stdout;
   let held=[],size=0,streaming=false,connected=false;
@@ -248,7 +250,7 @@ function filterScreenReplies(child,waiting,receive){
           held.push(piece);size+=piece.length;break;
         }else{
           const line=size?Buffer.concat([...held,piece]):piece;
-          if(!line.includes("sol-screen-") || !receive(line))this.push(line);
+          if(!line.includes(marker) || !receive(line))this.push(line);
         }
         held=[];size=0;i+=piece.length;
       }
@@ -377,7 +379,7 @@ function screenServer(child,timing){
       }})+"\n");
     }catch{finish(route,false)}
   }
-  filterScreenReplies(child,()=>requests.size || expired.size,line=>{
+  filterPrivateReplies(child,()=>requests.size || expired.size,line=>{
     let rpc;
     try{rpc=JSON.parse(line.toString("utf8"))}catch{return false}
     if(typeof rpc?.id!=="string" || !rpc.id.startsWith("sol-screen-") || rpc.method)return false;
@@ -627,11 +629,107 @@ function appServerWorkers() {
   const cpus = os.availableParallelism?.() || os.cpus()?.length || 1;
   return String(Math.min(4, Math.max(1, Math.ceil(cpus / 2))));
 }
+// Only a real, in-memory proxy credential may be presented to a resumed
+// built-in provider. Check the CLI's effective config before handing it over.
+function deviceProxyConfig(config) {
+  const origin = "http://127.0.0.1:" + devicePort;
+  return config?.model_provider === "sol_proxy" &&
+    config.cli_auth_credentials_store === "ephemeral" && config.forced_login_method === "api" &&
+    config.features?.statsig_gates === false && config.features?.apps === false &&
+    config.features?.api_key_model_discovery === false && config.model_providers?.sol_proxy?.env_key === "SOL_RT_PROXY_TOKEN" &&
+    config.openai_base_url === origin + "/v1" && config.chatgpt_base_url === origin + "/device-account" &&
+    config.model_providers?.sol_proxy?.base_url === config.openai_base_url;
+}
+
+// CLI 0.181 restores a saved provider even if the launch configuration uses
+// sol_proxy. Read thread metadata without starting it. Only these two providers
+// have been pinned to our authenticated loopback endpoint, and explicitly
+// supplying the verified ID makes the CLI reject a concurrent provider change.
+function guardDeviceThreads(child) {
+  const input = child.stdin, write = input.write.bind(input);
+  const pending = new Map(), opening = new Set(), known = new Set();
+  const marker = "sol-device-";
+  const supported = name => name === "openai" || name === "sol_proxy";
+  const inference = new Set(["turn/start", "turn/steer", "review/start", "thread/compact/start",
+    "thread/sample", "thread/prediction/request", "thread/goal/set", "thread/queue/start", "thread/realtime/start"]);
+  const deny = id => reply.push(Buffer.from(JSON.stringify({id,error:{code:-32000,
+    message:"无法确认原对话的本机线路，本次未发送。请新建本机对话。"}})+"\n"));
+  function remember(thread) {
+    if (!isUUID(thread?.id) || !supported(thread.modelProvider)) return;
+    if (known.size >= 512) known.delete(known.values().next().value);
+    known.add(thread.id);
+  }
+  function start(rpc,rest) {
+    if (opening.size >= 128) opening.delete(opening.values().next().value);
+    opening.add(rpc.id);
+    return write(JSON.stringify(rpc)+"\n",...rest);
+  }
+  filterPrivateReplies(child,()=>pending.size || opening.size,line=>{
+    if (!opening.size && !line.includes(marker)) return false;
+    let result;
+    try { result = JSON.parse(line.toString("utf8")); } catch { return false; }
+    if (!result || result.method) return false;
+    const thread = result.result?.thread;
+    if (opening.delete(result.id)) {
+      if (!result.error) remember(thread);
+      return false;
+    }
+    const action = pending.get(result.id);
+    if (!action) return false;
+    pending.delete(result.id);
+    clearTimeout(action.timer);
+    const {rpc,rest} = action;
+    const p = rpc.params;
+    if (result.error || !thread || thread.id !== p.threadId || !supported(thread.modelProvider) ||
+        (p.path != null && p.path !== thread.path) ||
+        (p.modelProvider != null && p.modelProvider !== thread.modelProvider)) {
+      deny(rpc.id);
+    } else {
+      p.modelProvider = thread.modelProvider;
+      if (rpc.method === "thread/fork") start(rpc,rest);
+      else { remember(thread); write(JSON.stringify(rpc)+"\n",...rest); }
+    }
+    return true;
+  },"");
+  const reply = child.stdout;
+  // Both desktop 49173 and the screen observer write one RPC per call.
+  // Never buffer a user turn behind a pending read or replay it on failure.
+  input.write = function(chunk,...rest) {
+    let rpc;
+    try { rpc = JSON.parse(typeof chunk==="string" ? chunk : chunk.toString("utf8")); }
+    catch { child.kill(); return false; }
+    const {id,method,params} = rpc || {};
+    const resume = method === "thread/resume" || method === "thread/fork";
+    if (!resume && method !== "thread/start" && !inference.has(method)) return write(chunk,...rest);
+    if (!params || (params.modelProvider != null && !supported(params.modelProvider)) ||
+        Object.keys(params.config || {}).some(name =>
+          /^(?:model_providers?|openai_base_url|chatgpt_base_url|profile|cli_auth_credentials_store|forced_login_method)(?:\.|$)/.test(name))) return deny(id);
+    if (method === "thread/start") {
+      params.modelProvider ??= "sol_proxy";
+      return start(rpc,rest);
+    }
+    if (!resume) return known.has(params.threadId) ? write(chunk,...rest) : deny(id);
+    if (!isUUID(params.threadId) || params.history != null || pending.size >= 128) return deny(id);
+    const check = marker + require("node:crypto").randomUUID();
+    const timer = setTimeout(()=>{ if (pending.delete(check)) deny(id); },15000);
+    pending.set(check,{rpc,rest,timer});
+    return write(JSON.stringify({id:check,method:"thread/read",params:{threadId:params.threadId,includeTurns:false}})+"\n");
+  };
+  child.once("close",()=>{
+    for (const action of pending.values()) clearTimeout(action.timer);
+    pending.clear();
+  });
+}
+
 // Wait for the native initialize response, then complete account/login/start
 // before exposing readiness to the desktop. Do not cache a key in auth.json.
 function signInApiServer(child) {
   const { Transform } = require("node:stream");
   const id = require("node:crypto").randomUUID();
+  const verify = devicePort ? id + "-config" : null;
+  let checked = !devicePort;
+  const login = () => child.stdin.write(JSON.stringify({id,method:"account/login/start",
+    params:{type:"apiKey",apiKey:devicePort ? bearer : openaiKey}})+"\n");
   const source = child.stdout;
   let pending = Buffer.alloc(0), held = [], size = 0, ready = false;
   let failed = false;
@@ -659,8 +757,16 @@ function signInApiServer(child) {
         try { rpc = JSON.parse(line.toString("utf8")); }
         catch { fail(); return done(); }
         if (!rpc || typeof rpc !== "object" || Array.isArray(rpc)) { fail(); return done(); }
+        if (verify && rpc.id === verify) {
+          if (!held.length || checked || rpc.error || !deviceProxyConfig(rpc.result?.config)) {
+            fail(); return done();
+          }
+          checked = true;
+          try { login(); } catch { fail(); return done(); }
+          continue;
+        }
         if (rpc.id === id) {
-          if (rpc.result?.type !== "apiKey" || rpc.error) { fail(); return done(); }
+          if (!checked || rpc.result?.type !== "apiKey" || rpc.error) { fail(); return done(); }
           clearTimeout(timeout);
           ready = true;
           for (const part of held) this.push(part);
@@ -673,8 +779,9 @@ function signInApiServer(child) {
         else if (rpc.id != null && typeof rpc.result?.userAgent === "string") {
           held.push(line);
           try {
-            child.stdin.write(JSON.stringify({id,method:"account/login/start",
-              params:{type:"apiKey",apiKey:openaiKey}})+"\n");
+            if (verify) child.stdin.write(JSON.stringify({id:verify,method:"config/read",
+              params:{includeLayers:false,cwd}})+"\n");
+            else login();
           } catch { fail(); return done(); }
         } else this.push(line);
       }
@@ -714,9 +821,27 @@ cp.spawn = function(file,argv,opts) {
   if(Array.isArray(argv) && argv.includes("app-server") && (file===cli || path.basename(file)==="codex")){
     observe=!!env.SOL_WEB_PARENT && observers.size<MAX_TURN_OBSERVERS &&
       isStdioServer(argv,opts?.stdio);
+    // Desktop 49173 may append endpoint overrides from its environment. On
+    // device, accept only the ordinary stdio launch and its Code Mode flag.
+    const extra = argv;
     argv = [...mobileAppServerArgs(args),...argv];
     file = cli;
-    apiLogin = !!openaiKey && isStdioServer(argv, opts?.stdio);
+    apiLogin = !!(openaiKey || devicePort) && isStdioServer(argv, opts?.stdio);
+    const deviceArgs = argv.includes('model_provider="sol_proxy"') && argv.includes('forced_login_method="api"');
+    if (devicePort || deviceArgs) {
+      const origin = "http://127.0.0.1:" + devicePort;
+      const required = ['cli_auth_credentials_store="ephemeral"', 'features.statsig_gates=false', 'features.apps=false',
+        'features.api_key_model_discovery=false', 'model_providers.sol_proxy.env_key="SOL_RT_PROXY_TOKEN"',
+        'openai_base_url="'+origin+'/v1"', 'chatgpt_base_url="'+origin+'/device-account"',
+        'model_providers.sol_proxy.base_url="'+origin+'/v1"'];
+      if (!deviceArgs || !apiLogin || openaiKey || !bearer || !/^[1-9][0-9]{0,4}$/.test(devicePort) ||
+          Number(devicePort) > 65535 || required.some(flag => !argv.includes(flag)) ||
+          extra.some(value => !["app-server", "--analytics-default-enabled", "-c", "features.code_mode_host=true",
+            "--listen", "stdio://", "--listen=stdio://"].includes(value))) {
+        console.log("SOL_API_LOGIN_ERROR");
+        throw Error("Invalid on-device app-server configuration");
+      }
+    }
     if (openaiKey && (!apiLogin || !argv.includes('cli_auth_credentials_store="ephemeral"') ||
         !argv.includes('forced_login_method="api"') || !argv.includes('model_provider="openai"'))) {
       throw Error("Official API sign-in requires an ephemeral stdio server");
@@ -724,6 +849,11 @@ cp.spawn = function(file,argv,opts) {
     const childEnv={...opts?.env,...process.env,SOL_RT_PROXY_TOKEN:bearer};
     delete childEnv.SOL_WEB_RPC_TIMING;
     delete childEnv.SOL_WEB_OPENAI_KEY;
+    delete childEnv.SOL_WEB_DEVICE_PORT;
+    if (devicePort) {
+      for (const name of ["CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORGANIZATION", "OPENAI_PROJECT",
+          "CODEX_APP_SERVER_OPENAI_BASE_URL", "CODEX_APP_SERVER_CHATGPT_BASE_URL"]) delete childEnv[name];
+    }
     useAndroidShell(childEnv);
     const workers=[opts?.env?.TOKIO_WORKER_THREADS,env.TOKIO_WORKER_THREADS]
       .find(value=>/^\d+$/.test(value) && Number.isSafeInteger(+value) && +value>0);
@@ -740,6 +870,7 @@ cp.spawn = function(file,argv,opts) {
   const sub=spawn.call(cp,file,argv,opts);
   children.add(sub);
   if (apiLogin) signInApiServer(sub);
+  if (apiLogin && devicePort) guardDeviceThreads(sub);
   const detach=observe && sub.stdout ? observeTurns(sub) : null;
   const forget=()=>{if(children.delete(sub))detach?.()};
   sub.once("exit",forget);

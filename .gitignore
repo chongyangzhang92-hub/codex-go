@@ -49,7 +49,7 @@ rust/dist/
 !/codex-mobile/upstream/README.md
 !/codex-mobile/upstream/cc-switch-4.0.55.tar.gz
 !/codex-mobile/upstream/codex-web-7045904.tar.gz
-!/codex-mobile/upstream/openai-codex-0.181.0-alpha.15.tar.gz
+!/codex-mobile/upstream/openai-codex-0.181.0-alpha.34.tar.gz
 
 # Codex mobile frontend build caches
 codex-mobile/node_modules/

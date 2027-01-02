@@ -1,10 +1,11 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { currentDesktop, desktopForPackage } from "../desktop-builds.mjs";
-import { androidComposerKeys, compactTextSource, mobileStaleTool, mobileSystemError, patchReplyAnimation } from "../renderer-patches.mjs";
+import { androidComposerKeys, compactTextSource, mobileModelListChanged, mobileStaleTool, mobileSystemError, patchReplyAnimation } from "../renderer-patches.mjs";
 const compactSettledText = Function("return (" + compactTextSource + ")")();
 
 const stock = "p=t.isStreaming&&(t.animate??!0)&&!d,h=null==n";
@@ -205,6 +206,55 @@ test("system errors keep the raw report behind an explicit local disclosure and 
   }
 });
 
+test("device errors match the CLI's exact status and message, including raw HTTP 400 JSON",()=>{
+  const i18n=require("../android/i18n.js");
+  const jsx=(type:unknown,props:any)=>({type,props});
+  const fixtures:[number,string,string,string][]=[
+    [409,"请先下载并校验本地模型。","model","deviceMissing"],
+    [409,"请先在模型设置中启用本地模型。","model","deviceInactive"],
+    [409,"所选本地模型已更改，请重新选择。","model","deviceChanged"],
+    [409,"可用内存不足，请关闭其他应用或选择轻量版。","model","deviceMemory"],
+    [409,"本地模型未能运行，请检查可用内存，必要时选择轻量版。","model","deviceUnavailable"],
+    [400,"未收到对话内容。","local","deviceEmpty"],
+    [400,"本地模型当前仅支持文字输入。","local","deviceText"],
+    [400,"对话内容超出本地模型支持的范围，请缩短输入或新建对话。","local","deviceContext"],
+    [413,"内容过长，请缩短后重试。","local","deviceSize"],
+    [404,"本地模型不存在。","model","deviceUnknown"],
+    [404,"此本地模型仅支持文字对话和工具调用。","local","deviceUnsupported"],
+  ];
+  const titles:Record<number,string>={400:"Bad Request",404:"Not Found",409:"Conflict",413:"Payload Too Large"};
+  const statusLine=(code:number,text:string)=>"unexpected status "+code+" "+titles[code]+": "+text+", url: http://127.0.0.1:42001/v1/responses";
+  const envelope=(message:string,type="local_model")=>JSON.stringify({error:{type,message}});
+  for(const lang of ["zh-CN","zh-TW","zh-HK","en-US","ja-JP","de-DE"]){
+    const api={errorLabel:(kind:string)=>i18n.errorLabel(kind,lang)};
+    const render=Function("globalThis","return ("+mobileSystemError+")")({__codexMobileI18n:api});
+    for(const [code,text,kind,key] of fixtures){
+      const label=api.errorLabel(key);
+      expect(label.length).toBeGreaterThan(8);
+      if(lang==="zh-CN")expect(label).toContain("本地模型");
+      if(lang==="en-US"||lang==="de-DE")expect(label.toLowerCase()).toContain("on-device model");
+      const wire=code===400?envelope(text):statusLine(code,text);
+      for(const raw of [wire,"stream disconnected before completion: "+wire,statusLine(code,text)]){
+        const {props}=render(jsx,"wrap-anywhere",[raw],raw,()=>[false,()=>{}]);
+        expect(props["data-codex-phone-problem"]).toBe(kind);
+        expect(props["data-codex-phone-status"]).toBe(code);
+        expect(props["data-codex-phone-interrupted"]).toBeUndefined();
+        expect(props.children[0]).toBe(label);
+        expect(props.children[1].type().props.children[1]).toBeNull();
+        expect(JSON.stringify(props)).not.toContain("127.0.0.1");
+      }
+      for(const raw of [statusLine(code===409?400:409,text),statusLine(code,text+" PRIVATE_TEXT"),
+        envelope(text,"upstream_error"),envelope(text+" PRIVATE_TEXT"),envelope(text).replace('}}',',"debug":true}}'),
+        envelope(text)+", url: https://example.invalid/PRIVATE_TEXT",
+        code===400?"prefix "+envelope(text):envelope(text)]){
+        const {props}=render(jsx,"wrap-anywhere",[raw],raw);
+        expect(props.children[0]).not.toBe(label);
+        expect(JSON.stringify(props)).not.toContain("PRIVATE_TEXT");
+      }
+    }
+  }
+});
+
 test("generic 403 copy is distinct from an account denial and never echoes provider hints",()=>{
   const i18n=require("../android/i18n.js");
   const jsx=(type:unknown,props:any)=>({type,props});
@@ -278,7 +328,89 @@ function checkReaderSubscriptions(source: string) {
   expect(read("external",false,true)).toBe("external");
 }
 
-test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the old patch and supports repacks", () => {
+async function checkFirstTurnPriority(source: string) {
+  // Only execute the known 49173 first-turn closure after the full renderer
+  // and all mobile changes have passed the normal signed-source checks.
+  expect(createHash("sha256").update(source).digest("hex"))
+    .toBe("fc28d81994e5d519431dfe004190a0acda8610baab4e82a8a1f102fac3718314");
+  const prefix = "firstTurn:await ";
+  const start = source.indexOf(prefix + "(async()=>{try{let a,o=el.thread.environments");
+  const end = source.indexOf("}})().then(async e=>(await P(e),e)", start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const invoke = source.slice(start + prefix.length, end);
+  class Unknown extends Error {
+    delivery = {stage:"outcome-unknown", requestId:"pending"};
+  }
+  for (const path of ["ok","fallback","duplicate","throw","reject","fallback-throw","rpc-error","unknown","not-started"]) {
+    const order: string[] = [], failures: string[] = [];
+    let settle!: () => void, unblock!: () => void;
+    const admission = new Promise<void>(resolve => { settle = resolve });
+    const title = new Promise<void>(resolve => { unblock = resolve });
+    const ready = (info: {conversationId: string, cwd: string}) => {
+      order.push("title/" + info.conversationId + info.cwd);
+      if (path === "throw" || path === "fallback-throw") throw Error("title");
+      if (path === "reject") return Promise.reject(Error("title"));
+      return title;
+    };
+    let request: any;
+    const context = {
+      w:null, d:null, A:null, p:null, T:null, c:null, E:path === "duplicate" ? ready : null,
+      f:path.startsWith("fallback") ? null : path === "duplicate" ? () => order.push("original") : ready,
+      y:[{type:"text",text:"test"}], n:{}, el:{thread:{environments:[]},model:"go-assistant"},
+      ea:"thread", es:"/work", ep:null, eb:"id", ey:"message", O:"/work", ed:{}, e_:[],
+      M:"composer", D:null, L:null, U:null, $:false, K:false, V:null, Y:null, P:["/work"],
+      ev:{approvalPolicy:"ask",approvalsReviewer:"test"}, eo:{Z:()=>({sandboxPolicy:"test"})},
+      F:{mode:"default",settings:{reasoning_effort:"high"}}, eh:null, q:null, R:null,
+      I:null, i:null, r:null, J:"durable", Q:null, N:null, z:null, eI:false, x:null, h:null,
+      e:{logger:{warning:(message: string)=>{failures.push(message)}}}, v:{q:Unknown},
+      e5:{R:(e:Error)=>e.message}, ld:()=>({}),
+      t:{
+        assertActive(){},
+        runtimeSettings:{onFirstTurnReady:ready},
+        async executeTurnStart(_thread:string, data:any){
+          request = data.request;
+          order.push("dispatch");
+          await admission;
+          order.push("settled");
+          if (path === "rpc-error") throw Object.assign(Error("rejected"), {jsonRpcCode:400});
+          if (path === "unknown") throw new Unknown();
+          if (path === "not-started") throw Error("stopped");
+          return {turn:{id:"turn"}};
+        },
+      },
+    };
+    const first = Function(...Object.keys(context), "return " + invoke)(...Object.values(context));
+    try {
+      // Let all microtasks run before simulating the turn/start reply.
+      await new Promise<void>(resolve=>setTimeout(resolve,0));
+      expect(order).toEqual(["dispatch"]);
+      settle();
+      // A title service that never replies may not block the user or replay a turn.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_,reject) => {
+        timer = setTimeout(()=>reject(Error("title blocked first turn")),500);
+      });
+      const result = await Promise.race([first,timeout]).finally(()=>clearTimeout(timer));
+      await new Promise<void>(resolve=>setTimeout(resolve,0));
+      const expected = path === "rpc-error" ? "rejected" : path === "unknown" ? "outcome-unknown" :
+        path === "not-started" ? "not-started" : "accepted";
+      expect(result.status).toBe(expected);
+      expect(request.effort).toBe("high");
+      expect(request.approvalPolicy).toBe("ask");
+      expect(request.sandboxPolicy).toBe("test");
+      expect(request.input).toEqual(context.y);
+      expect(order).toEqual(["dispatch","settled","title/thread/work"]);
+      expect(failures).toEqual(["throw","reject","fallback-throw"].includes(path) ?
+        ["First turn ready callback failed"] : []);
+    } finally {
+      settle();
+      unblock();
+    }
+  }
+}
+
+test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the old patch and supports repacks", async () => {
   const desktop = desktopForPackage(JSON.parse(readFileSync(join(runtime!, "scratch/asar/package.json"), "utf8")));
   const patch = (source: string) => patchReplyAnimation(source, desktop);
   const index = JSON.parse(readFileSync(join(runtime!, "web.index.json"), "utf8"));
@@ -290,12 +422,23 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
   const patched = patch(original);
   expect(patch(patched)).toBe(patched);
   if (desktop === currentDesktop) {
+    await checkFirstTurnPriority(patched);
     checkReaderSubscriptions(patched);
+    // The 1131 renderer lacks the catalog event and rejects unknown methods.
+    const notification='if("model/list/changed"===e.method)return ('+mobileModelListChanged+')(eN,e);';
+    expect(patched.split(notification+"if(!d.jc(e.method))return;")).toHaveLength(2);
+    const component1131=mobileSystemError
+      .replace(/^  \/\/ SolEmbeddedAgentRuntime.DeviceProblem[\s\S]*?^  const status = device\?\.\[0\] \|\| /m,"  const status = ")
+      .replace(/^  if \(device\)[\s\S]*?^  if \(body\.startsWith.*\n/m,"");
+    const from1131=patched.replace(notification,"").replace(mobileSystemError,()=>component1131);
+    expect(patch(from1131)===patched).toBeTrue();
+    expect(()=>patch(from1131.replace(component1131,()=>component1131+" "))).toThrow("Unexpected chat renderer");
+    expect(()=>patch(patched.replace(notification,()=>notification+" "))).toThrow("Unexpected chat renderer");
     // Reconstruct only our 1130 component. An edit inside it or elsewhere in
     // the pinned asset must still fail the normal migration and digest checks.
-    const previous=mobileSystemError.replace(/^  \/\/ NativeStreamFailure[\s\S]*?^  }\n/m,"");
-    expect(previous).not.toBe(mobileSystemError);
-    const from1130=patched.replace(mobileSystemError,()=>previous);
+    const previous=component1131.replace(/^  \/\/ NativeStreamFailure[\s\S]*?^  }\n/m,"");
+    expect(previous).not.toBe(component1131);
+    const from1130=from1131.replace(component1131,()=>previous);
     expect(patch(from1130)===patched).toBeTrue();
     expect(()=>patch(from1130.replace(previous,()=>previous+" "))).toThrow("Unexpected chat renderer");
     expect(()=>patch(from1130+" ")).toThrow("Unexpected chat renderer");
@@ -316,6 +459,8 @@ test.skipIf(!runtime)("pinned chat applies both streaming stages, migrates the o
       ["stream closed before response.completed","interrupted","请先核对进度",true],
       ["模型服务未开放当前模型，请检查所选模型。","model","未开放当前模型",false],
       ["模型返回的单条事件过大。请核对进度后缩小输出范围，未自动重发。","size","分段输出",true],
+      ['{"error":{"type":"local_model","message":"本地模型当前仅支持文字输入。"}}',"local","移除附件",false],
+      ["unexpected status 409 Conflict: 可用内存不足，请关闭其他应用或选择轻量版。","model","可用内存不足",false],
     ] as const){
       const content="stream disconnected before completion: "+reason;
       const adapters={

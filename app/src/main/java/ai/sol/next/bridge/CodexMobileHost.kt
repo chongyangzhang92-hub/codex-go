@@ -199,7 +199,9 @@ internal object CodexMobileHost {
                             line == "SOL_TURN_IDLE" -> taskActive(false)
                             line=="SOL_WINDOW_READY" -> { window=true; stage="初始化界面" }
                             line=="SOL_API_LOGIN_ERROR" -> {
-                                val failure = IllegalStateException("Codex 无法初始化 API 登录，请检查模型配置后重试")
+                                val failure = IllegalStateException(if ("SOL_WEB_DEVICE_PORT" in session.env)
+                                    "无法连接本机模型，本次未发送。请检查模型设置后重新打开聊天。"
+                                else "Codex 无法初始化 API 登录，请检查模型配置后重试")
                                 started.completeExceptionally(failure)
                                 ended.completeExceptionally(failure)
                                 return@useLines

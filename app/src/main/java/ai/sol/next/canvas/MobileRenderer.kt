@@ -3,22 +3,26 @@ package ai.sol.next.canvas
 
 import java.util.concurrent.CancellationException
 
-internal enum class RendererFault { PROVIDER, PROCESS, OPERATION }
+internal enum class RendererFault { PROVIDER, PROCESS, OPERATION, RECLAIMED }
 
 /** Limit recovery per host. A broken conversation must not lock the app
  * in a renderer restart loop. No host or model requests are replayed. */
 internal class MobileRendererRecovery {
-    enum class Next { RESUME, HOME, PAUSE }
+    enum class Next { RESUME, HOME, PAUSE, CHECK_ROUTE }
     private var firstAt: Long? = null
     private var count = 0
 
     fun next(reason: RendererFault, elapsedMs: Long, foreground: Boolean): Next {
-        if (reason != RendererFault.PROCESS || !foreground) return Next.PAUSE
+        val reclaimed = reason == RendererFault.RECLAIMED
+        if (!reclaimed && (reason != RendererFault.PROCESS || !foreground)) return Next.PAUSE
         val start = firstAt
         if (start == null || elapsedMs - start >= 90_000) {
             firstAt = elapsedMs
             count = 0
         }
+        // A system eviction can happen behind settings. Defer one retry until
+        // the chat is visible again. Do not loop or jump home under pressure.
+        if (reclaimed) return if (++count == 1) Next.CHECK_ROUTE else Next.PAUSE
         return when (++count) {
             1 -> Next.RESUME
             2 -> Next.HOME
@@ -74,8 +78,8 @@ internal class MobileRenderer<T : Any>(
         current?.let { use(it, operation) }
     }
 
-    fun gone(candidate: T) {
-        if (owns(candidate)) finish(RendererFault.PROCESS)
+    fun gone(candidate: T, didCrash: Boolean = true) {
+        if (owns(candidate)) finish(if (didCrash) RendererFault.PROCESS else RendererFault.RECLAIMED)
     }
 
     fun release() = finish(null)

@@ -8,6 +8,7 @@ license.workspace = true
 sol-proto = { path = "../sol-proto" }
 sol-safety = { path = "../sol-safety" }
 axum.workspace = true
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 tokio.workspace = true
 tower.workspace = true
 tower-http.workspace = true

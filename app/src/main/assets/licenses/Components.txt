@@ -1,7 +1,10 @@
-Codex Go 0.3.8 · Copyright 2026 codex go contributors
+Codex Go 0.4.0 · Copyright 2026 codex go contributors
 Android open-source base · Apache-2.0 · https://github.com/chongyangzhang92-hub/codex-go
 Components retain their own licenses. The desktop resources and third party plugins are separately licensed.
-OpenAI Codex CLI 0.181.0-alpha.15 · Apache-2.0 · https://github.com/openai/codex/tree/62279012702d49d41e4328aea02c0404ed4af7a8
+OpenAI Codex CLI 0.181.0-alpha.34 · Apache-2.0 · https://github.com/openai/codex/tree/ca3330cf1adbff537f9e28969c3708981d73b88f
+Google LiteRT-LM 0.21.0 · Apache-2.0 · https://github.com/google-ai-edge/LiteRT-LM/tree/v0.21.0
+Google LiteRT 2.5.0 · Apache-2.0 · https://github.com/google-ai-edge/LiteRT
+Google Gemma 4 E4B / E2B · optional user downloads · https://ai.google.dev/gemma/docs/core
 codex-web Android adaptations · MIT · https://github.com/0xcaff/codex-web/tree/704590431654ed216cb06d73d6a6771d0c5a9ae7
 CC Switch 4.0.63 presets and mobile adaptations · MIT · https://github.com/farion1231/cc-switch/tree/8bd49eb5993e3e291353d111dc171e35b515ff4c
 Plugin catalog and local integrations · https://github.com/openai/plugins/tree/d420d13051bffe4543ed39e30fa46b87148e47dd

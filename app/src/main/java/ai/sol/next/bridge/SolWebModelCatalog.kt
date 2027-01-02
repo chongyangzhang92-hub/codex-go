@@ -3,6 +3,7 @@ package ai.sol.next.bridge
 
 import ai.sol.next.core.net.SolProviderGateway
 import ai.sol.next.core.v2.SolAnyModelMasterEngine
+import ai.sol.next.local.LocalModel
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -73,6 +74,7 @@ internal object SolWebModelCatalog {
         val priority: Int = 1,
         val nativeThinking: Boolean = false,
         val modelMetadata: SolProviderGateway.ModelMetadata? = null,
+        val deviceModel: LocalModel? = null,
     )
 
     data class MultiBinding(
@@ -263,7 +265,7 @@ internal object SolWebModelCatalog {
         return JsonObject(body)
     }
 
-    // Unmodified OpenAI Codex 0.181.0-alpha.15 models-manager/{models.json,prompt.md}
+    // Unmodified OpenAI Codex 0.181.0-alpha.34 models-manager/{models.json,prompt.md}
     // ship only in the mobile edition. Native Responses models retain their
     // actual templates. The proxy adapter supplies the custom-model capabilities.
     fun install(
@@ -272,6 +274,7 @@ internal object SolWebModelCatalog {
         nativeThinking: Boolean = false,
         modelMetadata: SolProviderGateway.ModelMetadata? = null,
         interactive: Boolean = false,
+        deviceModel: LocalModel? = null,
         readAsset: (String) -> String,
     ): Binding {
         val spec = ModelSpec(
@@ -284,6 +287,7 @@ internal object SolWebModelCatalog {
             priority = 1,
             nativeThinking = nativeThinking,
             modelMetadata = modelMetadata,
+            deviceModel = deviceModel,
         )
         val built = buildEntry(spec, metadata, readAsset, overridePriority = false, interactive = interactive)
         val file = writeCatalog(home, listOf(built.json))
@@ -315,6 +319,61 @@ internal object SolWebModelCatalog {
         )
     }
 
+    // A provider can also offer a Gemma model by this name. Only a registered device
+    // endpoint opts into local inference, independent of the model slug or its alias.
+    fun sameInferenceScope(activeBase: String?, candidateBase: String): Boolean =
+        LocalModel.forEndpoint(activeBase.orEmpty()) == LocalModel.forEndpoint(candidateBase)
+
+    private fun deviceEntry(spec: ModelSpec, model: LocalModel): BuiltEntry {
+        require(spec.upstreamModel == model.id)
+        val metadata = spec.modelMetadata?.takeIf { it.id == model.id }
+        val context = if (metadata?.contextWindow == 8192L) 8192
+            else LocalModel.CONTEXT_TOKENS
+        val output = metadata?.maxOutputTokens?.takeIf { it in 1L..LocalModel.OUTPUT_TOKENS.toLong() }
+            ?.toInt() ?: LocalModel.OUTPUT_TOKENS
+        val entry = buildJsonObject {
+            put("slug", spec.slug)
+            put("display_name", spec.displayName.ifBlank { model.displayName })
+            // The mobile picker uses this description to distinguish a same-named cloud model.
+            put("description", "Codex Go · On-device")
+            put("visibility", "list")
+            put("supported_in_api", true)
+            put("priority", spec.priority)
+            put("default_reasoning_level", "none")
+            put("supported_reasoning_levels", buildJsonArray {
+                for ((effort, tokens) in LocalModel.thinkingBudgets) add(buildJsonObject {
+                    put("effort", effort)
+                    put("description", if (tokens == 0) "直接回答" else "本机思考，上限 $tokens tokens")
+                })
+            })
+            put("supports_reasoning_effort_updates", true)
+            put("supports_reasoning_summary_parameter", false)
+            put("default_reasoning_summary", "none")
+            put("support_verbosity", false)
+            put("input_modalities", JsonArray(model.inputModalities.map(::JsonPrimitive)))
+            put("context_window", context)
+            put("max_context_window", context)
+            put("max_output_tokens", output)
+            put("auto_compact_token_limit", context - output)
+            put("truncation_policy", buildJsonObject { put("mode", "tokens"); put("limit", 512) })
+            put("model_messages", buildJsonObject {
+                put("instructions_template", "You are Codex on Android. Reply in the user's language. " +
+                    "Use listed tools one at a time for requested actions. Verify results before reporting success.")
+            })
+            put("shell_type", "unified_exec")
+            put("apply_patch_tool_type", "freeform")
+            put("tool_mode", "direct")
+            put("use_responses_lite", false)
+            put("supports_parallel_tool_calls", false)
+            put("include_apps_usage_instructions", false)
+            put("include_plugin_usage_instructions", false)
+            put("include_skills_usage_instructions", false)
+            put("short_skill_tool_descriptions", true)
+            put("experimental_supported_tools", JsonArray(emptyList()))
+        }
+        return BuiltEntry(entry, "none", true)
+    }
+
     private fun buildEntry(
         spec: ModelSpec,
         metadata: BundledMetadata,
@@ -324,6 +383,7 @@ internal object SolWebModelCatalog {
     ): BuiltEntry {
         require(spec.slug.isNotBlank() && spec.slug.none { it.isISOControl() })
         require(spec.upstreamModel.isNotBlank() && spec.upstreamModel.none { it.isISOControl() })
+        spec.deviceModel?.let { return deviceEntry(spec, it) }
         val model = spec.upstreamModel
         val isUtility = isNonReasoningUtilityModel(model)
         val upstream = if (!spec.nativeResponses || isUtility) null else {

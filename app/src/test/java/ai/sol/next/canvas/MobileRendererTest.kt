@@ -39,6 +39,18 @@ class MobileRendererTest {
         assertEquals(listOf("disconnect", "destroy", "PROCESS"), events)
     }
 
+    @Test fun systemEvictionDefersOneRouteCheckEvenBehindSettings() {
+        renderer.mount({ view }) {}
+        renderer.gone(view, didCrash = false)
+        renderer.gone(view, didCrash = true)
+        assertEquals(listOf("disconnect", "destroy", "RECLAIMED"), events)
+        val policy = MobileRendererRecovery()
+        assertEquals(MobileRendererRecovery.Next.CHECK_ROUTE, policy.next(RendererFault.RECLAIMED, 10, false))
+        assertEquals(MobileRendererRecovery.Next.PAUSE, policy.next(RendererFault.RECLAIMED, 20, true))
+        assertEquals(MobileRendererRecovery.Next.PAUSE, policy.next(RendererFault.RECLAIMED, 30, false))
+        assertEquals(MobileRendererRecovery.Next.CHECK_ROUTE, policy.next(RendererFault.RECLAIMED, 90_010, true))
+    }
+
     @Test fun lateRendererDeathCannotCloseNewTab() {
         renderer.mount({ view }) {}
         renderer.gone(Any())

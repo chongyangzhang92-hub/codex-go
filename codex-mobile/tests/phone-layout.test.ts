@@ -772,6 +772,72 @@ test("desktop layout uses the same draft and restores the original viewport on e
   expect(f.editor.innerText).toBe("原稿 draft");
 });
 
+test("a late sidebar offer never moves a phone shortcut and leaves no placeholder",()=>{
+  const f=fixture();
+  const scroller=f.replaceSidebar(), group=scroller.children[0];
+  const drawer="data-codex-drawer-open";
+  f.document.documentElement.hasAttribute=(name:string)=>f.attrs.has(name);
+  f.drawer(drawer,true);
+  const entries=[...group.children];
+  const index=entries.findIndex(row=>row.dataset.phoneDestination==="floating");
+  expect(index).toBeGreaterThan(0);
+  expect(entries.every(row=>row.dataset.phoneDestination)).toBe(true);
+  const check=(visible:boolean)=>{
+    expect(scroller.children).toHaveLength(1);
+    expect(scroller.children[0]).toBe(group);
+    expect(group.children).toHaveLength(entries.length+Number(visible));
+    for(const [i,row] of entries.entries())expect(group.children[i]).toBe(row);
+    if(visible)expect(group.children.at(-1).dataset.phoneModelOffer).toBe("sidebar");
+  };
+  // Simulate a verified price arriving between pointer down and click.
+  entries[index].emit("pointerdown",{preventDefault(){}});
+  f.state({modelOffer:"plans"});
+  check(true);
+  group.children[index].emit("click",{isTrusted:true,detail:1,preventDefault(){},stopPropagation(){}});
+  f.flush();
+  expect(f.messages.filter(m=>m.type==="open")).toEqual([{type:"open",page:"floating"}]);
+  for(const state of [{running:true},{task:true},{preview:true},{modelOffer:""}]){
+    f.state({modelOffer:"plans",...state});check(false);
+    f.state({modelOffer:"plans"});check(true);
+    f.state({modelOffer:"plans"});check(true);
+  }
+  const next=f.replaceSidebar().children[0];
+  expect(next.children.at(-1).dataset.phoneModelOffer).toBe("sidebar");
+  expect(next.children[index].dataset.phoneDestination).toBe("floating");
+});
+
+test("only one trusted drawer action survives rapid taps while the drawer is closing",()=>{
+  let time=0, closes=0;
+  const f=fixture({now:()=>time,setTimeout,clearTimeout});
+  const drawer="data-codex-drawer-open";
+  f.document.documentElement.hasAttribute=(name:string)=>f.attrs.has(name);
+  f.window.__codexMobile={closeIfOpen:()=>{closes++;f.attrs.delete(drawer);return true}};
+  const group=f.replaceSidebar().children[0];
+  const action=(name:string)=>group.children.find((row:any)=>row.dataset.phoneDestination===name);
+  const tap=(el:any,trusted=true,detail=1)=>el.emit("click",{isTrusted:trusted,detail,preventDefault(){},stopPropagation(){}});
+  const sent=()=>f.messages.filter(m=>["open","dismiss-model-offer","send","mode"].includes(m.type));
+  f.drawer(drawer,true);
+  f.state({modelOffer:"plans"});
+  const [open,dismiss]=group.children.at(-1).children;
+  tap(action("floating"),false);
+  tap(action("floating"));tap(action("floating"));
+  time+=120;tap(action("globe"));tap(open);tap(dismiss);
+  f.flush();
+  expect(closes).toBe(1);
+  expect(sent()).toEqual([{type:"open",page:"floating"}]);
+  time+=300;f.drawer(drawer,true);
+  tap(open);tap(open);tap(action("community"));f.flush();
+  expect(closes).toBe(2);
+  expect(sent()).toEqual([{type:"open",page:"floating"},{type:"open",page:"models"}]);
+  time+=400;f.drawer(drawer,true);
+  tap(dismiss);tap(dismiss);tap(action("globe"));f.flush();
+  expect(sent().slice(2)).toEqual([{type:"dismiss-model-offer"}]);
+  f.state({modelOffer:"plans"});
+  expect(group.children.every((row:any)=>row.dataset.phoneDestination)).toBe(true);
+  tap(action("models"),true,0);f.flush();
+  expect(sent().slice(3)).toEqual([{type:"open",page:"models"}]);
+});
+
 test("a verified offer shares only model settings navigation across home and sidebar and stays dismissible",()=>{
   const f=fixture();
   const anchor=f.home();

@@ -17,7 +17,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SolNext"
-include(":sol-core", ":app")
+include(":sol-core", ":on-device", ":app")
 // Optional private development dependency. Standard builds remain self-contained.
 providers.gradleProperty("solDshHostDir").orNull?.let { path ->
     require(providers.gradleProperty("solLab").orNull == "true")

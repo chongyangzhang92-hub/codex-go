@@ -344,3 +344,39 @@ test("short screen access summary keeps the live warning, never accepts it, and 
   expect(disconnects).toBe(1);
   expect(actions).toBe(0);
 });
+
+test("loopback IPC remains usable offline and real socket closures stay visible", () => {
+  const source = readFileSync(join(import.meta.dir, "../android/boot-connection.js"), "utf8");
+  for (const hostname of ["127.0.0.1", "localhost", "[::1]", "example.test", "127.0.0.1.example.test"]) {
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(hostname);
+    class FakeSocket extends EventTarget {
+      static CONNECTING = 0;
+      static OPEN = 1;
+      readyState = 0;
+      open() { this.readyState = 1; this.dispatchEvent(new Event("open")); }
+      close() { this.readyState = 3; this.dispatchEvent(new Event("close")); }
+    }
+    const window = Object.assign(new EventTarget(), {WebSocket: FakeSocket});
+    const location = new URL("http://" + hostname + ":13119/");
+    const navigator = {onLine: false};
+    const document = Object.assign(new EventTarget(), {documentElement: {}, hidden: true});
+    new Script(source).runInNewContext({
+      URL, performance, location, navigator, document, window,
+      setTimeout: () => 1, clearTimeout() {}, MutationObserver: class {observe() {}},
+      sessionStorage: {getItem: () => null},
+    });
+    const state = () => (window as any).__solredTransport.state;
+    const socket = new (window.WebSocket as any)("ws://" + location.host + "/__backend/ipc") as FakeSocket;
+    expect(state()).toBe(local ? "connecting" : "offline");
+    socket.open();
+    expect(state()).toBe("open");
+    window.dispatchEvent(new Event("offline"));
+    expect(state()).toBe(local ? "open" : "offline");
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    socket.close();
+    expect(state()).toBe(local ? "reconnecting" : "offline");
+    navigator.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    expect(state()).toBe("reconnecting");
+  }
+});

@@ -160,9 +160,15 @@ internal fun ModelQuickStart(
     val sameChat = selected != null && draftId == null && offer?.selectable == true && preview?.canChoose == true
     val keeping = currentOnly || (selected != null && draftId == null && offer == null) || (sameChat && proposal == null)
     val canStart = !keeping && canChoose
-    val busy = reading || applying
+    val localActions = if (ai.sol.next.BuildConfig.SOL_CODEX_MOBILE && !app.ccSwitch.isStorageLoadFailed()) {
+        rememberLocalModelActions(app, selected != null || subscription, onToast = { message ->
+            android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_LONG).show()
+        }, onActivated = onReady)
+    } else null
+    val busy = reading || applying || localActions?.working != null
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (localActions != null && !applying) LocalModelsPanel(app, palette, localActions)
         if (currentOnly) {
             Text(solTr("当前对话模型", "Current chat model"),
                 color = palette.ink, style = SolType.Title.copy(fontSize = 21.sp, lineHeight = 27.sp))
@@ -237,7 +243,7 @@ internal fun ModelQuickStart(
             else -> solTr("同意并启用", "Agree and use")
         }
         if (currentOnly || client != null) Button(onClick = {
-            if (applying || reading) return@Button
+            if (busy) return@Button
             if (!route.current() || offer !== status) { changed = true; return@Button }
             if (keeping) { onReady(readyMessage); return@Button }
             if (noCredit) { onDetails(); return@Button }

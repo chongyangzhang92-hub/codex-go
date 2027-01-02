@@ -62,13 +62,13 @@ internal data class SkydiveCheckOrder(
         private const val digits = "零一二三四五六七八九"
         private const val digit = "([一二三四五六七八九])"
         // Require a zero or explicit tens after a hundred. A bare final digit is ambiguous.
-        private val chinese = Regex("""(?:([一二三四五])百(?:零$digit|${digit}十$digit?)?|$digit?十$digit?)""")
+        private val chinese = Regex("""(?:${digit}百(?:零$digit|${digit}十$digit?)?|$digit?十$digit?)""")
         private val small = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(' ')
         private val tens = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split(' ')
         private val enTarget = run {
             val units = small.slice(1..9).joinToString("|")
             val pair = "(?:${tens.drop(2).joinToString("|")})(?:[ -](?:$units))?|${small.drop(1).joinToString("|")}"
-            val hundreds = "(?:${small.slice(1..5).joinToString("|")}) hundred"
+            val hundreds = "(?:${small.slice(1..9).joinToString("|")}) hundred"
             Regex("""(?:all )?(?:the )?($decimal|$hundreds(?:(?: and)? (?:$pair))?|$pair) (.+)""", RegexOption.IGNORE_CASE)
         }
 
@@ -179,7 +179,8 @@ internal data class SkydiveCheckOrder(
                 val (explicit, direct) = enPrefix.matchEntire(description)?.destructured ?: return null
                 target = explicit.ifEmpty { direct }
             }
-            val count = quantity(amount)?.takeIf { it in 1..500 } ?: return null
+            // All three-digit counts use the same strictly bounded, receipt-checked runner.
+            val count = quantity(amount)?.takeIf { it in 1..999 } ?: return null
             val prefix = safePrefix(target) ?: return null
             return SkydiveCheckOrder(safeName(app) ?: return null, prefix, count,
                 verb in setOf("勾选", "选中", "check", "select", "tick"), preserveOrder)

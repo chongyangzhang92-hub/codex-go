@@ -52,7 +52,7 @@
     el.addEventListener("pointerdown",e=>e.preventDefault());
     el.addEventListener("click",e=>{
       e.preventDefault();e.stopPropagation();
-      if(e.isTrusted)handler();
+      if(e.isTrusted)handler(e);
     });
     return el;
   }
@@ -1104,6 +1104,17 @@
         : "Close the browser or virtual screen and return to chat first.";
     return "";
   }
+  // Only the first tap in a burst may launch a drawer action. The panel can
+  // remain mounted after its open flag clears. Keyboard and accessibility
+  // activations have no click count and stay independent.
+  let drawerTapUntil=0;
+  function acceptDrawerTap(event){
+    if(event.detail===0)return true;
+    const time=now();
+    if(time<drawerTapUntil)return false;
+    if(root.hasAttribute("data-codex-drawer-open"))drawerTapUntil=time+350;
+    return true;
+  }
   function mountSidebar(){
     const nav=document.getElementById?.("app-shell-sidebar");
     if(!nav || !port)return;
@@ -1120,9 +1131,10 @@
       const destination=name==="desktop"&&desktop?"phone":name;
       const label=fallback && !/^zh(?:[-_]|$)/i.test(activeLocaleTag()) ? fallback :
         localLabel(destination==="phone"?"手机布局":textLabel);
-      const entry=button(destination,label,()=>{
+      const entry=button(destination,label,event=>{
         if(!port || !group.isConnected || group!==shortcuts)return;
         if(busy){toast(localLabel("请等待任务提交完成"));return}
+        if(!acceptDrawerTap(event))return;
         if(name==="desktop"){desktopAction(desktop?"phone":"desktop");return}
         const client=port, path=location.pathname;
         if(desktopBridge){
@@ -1443,8 +1455,9 @@
     const valid=()=>client===port && row===offerRows[slot] && row.isConnected &&
       modelOffer===tier && !offerDismissed && !active && !preview && !busy && !taskRunning && !browserSurfaces.size;
     const description=[featured,offerName,savings,basis,price].filter(Boolean).join(" · ");
-    const open=button("offer",description,()=>{
+    const open=button("offer",description,event=>{
       if(!valid() || (home && (location.pathname!=="/" || overlay())))return;
+      if(!home && !acceptDrawerTap(event))return;
       if(!home && root.hasAttribute("data-codex-drawer-open"))window.__codexMobile?.closeIfOpen();
       post({type:"open",page:"models"});
     });
@@ -1468,8 +1481,8 @@
       copy.append(note);
     }
     open.append(copy);
-    const dismiss=button("dismiss",localLabel("不再显示模型服务推荐",langForOffer),()=>{
-      if(!valid())return;
+    const dismiss=button("dismiss",localLabel("不再显示模型服务推荐",langForOffer),event=>{
+      if(!valid() || (!home && !acceptDrawerTap(event)))return;
       offerDismissed=true;
       modelOffer="";
       removeOffer("home");
@@ -1478,7 +1491,10 @@
     });
     row.append(open,dismiss);
     offerRows[slot]=row;
-    if(inlineHome)anchor.after(row);
+    // Verification can complete while a finger is down on a shortcut.
+    // Keep the card in the scroll group, after all stable destinations.
+    if(!home)anchor.append(row);
+    else if(inlineHome)anchor.after(row);
     else anchor.prepend(row);
   }
   function mountOffers() {
@@ -3182,6 +3198,7 @@
     endOfficial();cancelSpoken();chatVoice=false;showVoiceOrb();
     clearPendingSystemLocale();clearTimeout(prefRetryTimer);prefRetryTimer=0;
     port?.close();
+    drawerTapUntil=0;
     removeOffer("home");
     removeOffer("sidebar");
     removeHomeCommunity();

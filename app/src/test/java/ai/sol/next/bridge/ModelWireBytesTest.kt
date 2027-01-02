@@ -31,6 +31,19 @@ class ModelWireBytesTest {
         }
     }
 
+    @Test fun allCodeUnitsAndEscapesMatchJsonAndBudget() {
+        val unicode = CharArray(65536) { it.toChar() }.concatToString()
+        val edges = listOf(
+            unicode, unicode.reversed(), "\uD800\n\uDC00", "\uD800\uDC00",
+            "汉".repeat(2729) + "\"\n👋\t", ("\\\"\r\n\u0000\u001f").repeat(8193),
+        )
+        for (text in edges) {
+            val value = buildJsonObject { put(text, text) }
+            equalToLegacy(value)
+            assertEquals(ManagedContextBudget.encodedSize(value), ModelWireBytes.encode(value).size.toLong())
+        }
+    }
+
     @Test fun everyInputPrimitiveIsPreserved() {
         equalToLegacy(JsonNull)
         equalToLegacy(buildJsonArray { })

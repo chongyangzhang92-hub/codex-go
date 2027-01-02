@@ -10,6 +10,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MobileStartupReadTest {
+    @Test fun sixtyFourReadersUseOneIoDispatchAndWaitingReadersCancelImmediately() = runBlocking {
+        val dispatches = AtomicInteger()
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                dispatches.incrementAndGet()
+                Dispatchers.IO.dispatch(context, block)
+            }
+        }
+        val store = MobileStartupRead(io) {
+            started.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val owner = launch(start = CoroutineStart.UNDISPATCHED) { store.awaitReady() }
+        try {
+            withTimeout(3_000) {
+                started.await()
+                val waiters = List(63) { launch(start = CoroutineStart.UNDISPATCHED) { store.awaitReady() } }
+                assertEquals(1, dispatches.get())
+                waiters.first().cancelAndJoin()
+                assertFalse(store.ready)
+                release.countDown()
+                owner.join()
+                waiters.joinAll()
+                store.awaitReady()
+                assertTrue(store.ready)
+                assertEquals(1, dispatches.get())
+            }
+        } finally {
+            release.countDown()
+        }
+    }
+
     @Test fun slowSettingsLoadAllowsInputAndAServiceReconnect() = runBlocking {
         val caller = Thread.currentThread()
         val started = CompletableDeferred<Unit>()

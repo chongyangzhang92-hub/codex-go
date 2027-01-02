@@ -15,6 +15,43 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MobileStartupPolicyTest {
+    @Test fun touchingJustAfterTheFirstFrameOnlyExtendsTheDeadlineByTheElapsedTime() = runTest {
+        val policy = MobileStartupPolicy { testScheduler.currentTime }
+        val warmed = mutableListOf<Long>()
+        policy.onStart()
+        policy.onResume(this, {}, { warmed += testScheduler.currentTime }, {})
+        advanceTimeBy(1)
+        policy.onInput()
+        advanceTimeBy(299)
+        runCurrent()
+        assertTrue(warmed.isEmpty())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(301L), warmed)
+    }
+
+    @Test fun continuousGestureAndSignOutResetTheQuietDeadline() = runTest {
+        val signedIn = MutableStateFlow(true)
+        val policy = MobileStartupPolicy { testScheduler.currentTime }
+        val warmed = mutableListOf<Long>()
+        policy.onStart()
+        policy.onResume(this, {}, { warmed += testScheduler.currentTime }, {}, { signedIn })
+        repeat(100) {
+            advanceTimeBy(8)
+            policy.onInput()
+        }
+        advanceTimeBy(299)
+        signedIn.value = false
+        advanceTimeBy(500)
+        signedIn.value = true
+        advanceTimeBy(299)
+        runCurrent()
+        assertTrue(warmed.isEmpty())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(1_899L), warmed)
+    }
+
     @Test fun failedAccountReadSkipsOnlyThisWarmupAndResumeStillWaitsForSignIn() = runTest {
         val policy = MobileStartupPolicy()
         val access = MutableStateFlow(false)
@@ -159,7 +196,7 @@ class MobileStartupPolicyTest {
     }
 
     @Test fun gesturesDelayOnlyAutoPreparationAndPauseCancelsIt() = runTest {
-        val policy = MobileStartupPolicy()
+        val policy = MobileStartupPolicy { testScheduler.currentTime }
         var warmups = 0
         var refreshes = 0
         fun resume() = policy.onResume(this, {}, { warmups++ }, { refreshes++ })
@@ -183,7 +220,7 @@ class MobileStartupPolicyTest {
     }
 
     @Test fun manualFailureIsNotRetriedByAnAutomaticRequestDuringTouch() = runTest {
-        val policy = MobileStartupPolicy()
+        val policy = MobileStartupPolicy { testScheduler.currentTime }
         var attempts = 0
         val startup = BundledStartup(MutableStateFlow(SolRuntimeInstall.Status(SolRuntimeInstall.Step.HIDDEN))) {
             attempts++

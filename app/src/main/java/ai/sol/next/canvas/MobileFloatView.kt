@@ -188,6 +188,36 @@ private class DockTheme(val dark:Boolean) {
     }
 }
 
+/**
+ * Main thread only. Parent redraws must not fork a new animation loop or
+ * push out the next pulse. A changed cadence replaces the outstanding tick.
+ */
+internal class DockGlyphPulse(
+    private val post: (Runnable, Long) -> Boolean,
+    private val remove: (Runnable) -> Unit,
+    private val redraw: () -> Unit,
+) : Runnable {
+    private var interval = 0L
+
+    fun schedule(delayMs: Long) {
+        if (interval == delayMs) return
+        cancel()
+        if (delayMs > 0L && post(this, delayMs)) interval = delayMs
+    }
+
+    fun cancel() {
+        if (interval == 0L) return
+        interval = 0L
+        remove(this)
+    }
+
+    override fun run() {
+        if (interval == 0L) return
+        interval = 0L
+        redraw()
+    }
+}
+
 /** Glyphs shared by the expanded controls and the compact status badge. */
 private class DockGlyph(c:Context,kind:String):View(c) {
     var symbol=kind
@@ -248,13 +278,22 @@ private class DockGlyph(c:Context,kind:String):View(c) {
         brush.strokeWidth=width
         return brush
     }
+    private val animationTick = DockGlyphPulse(
+        post = { task, delay -> postDelayed(task, delay) },
+        remove = { removeCallbacks(it) },
+        redraw = { invalidate() },
+    )
     override fun onVisibilityAggregated(isVisible:Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if(isVisible)invalidate()
+        if(isVisible) invalidate() else animationTick.cancel()
+    }
+    override fun onDetachedFromWindow() {
+        animationTick.cancel()
+        super.onDetachedFromWindow()
     }
     override fun onDraw(c:Canvas){
         val d=min(width,height).toFloat()
-        if(d<1f)return
+        if(d<1f) return animationTick.cancel()
         c.translate(width*.5f,height*.5f)
         val motion=isShown && isAttachedToWindow && windowVisibility==VISIBLE && ValueAnimator.areAnimatorsEnabled()
         val time=(SystemClock.uptimeMillis()-started)/1000.0
@@ -263,9 +302,10 @@ private class DockGlyph(c:Context,kind:String):View(c) {
             val pulse=phase==DockPhase.LISTENING && motion
             val tone=if(phase==DockPhase.IDLE && readyIdle)p.landed else p.dot(phase)
             c.drawCircle(0f,0f,d*.5f,paint(if(pulse)tone.opacity((.55+.45*cos(2*PI*time/1.2)).toFloat()) else tone))
-            if(pulse)postInvalidateDelayed(48)
+            animationTick.schedule(if(pulse) 48L else 0L)
             return
         }
+        var interval = 0L
         c.scale(d/44,d/44)
         when(symbol){
             "orb" -> {
@@ -282,7 +322,7 @@ private class DockGlyph(c:Context,kind:String):View(c) {
                 brush.shader=null
                 c.drawCircle(0f,0f,10.7f,paint(Color.WHITE.opacity(.78f),.8f))
                 c.drawArc(-8.2f,-8.2f,8.2f,8.2f,202f+7f*pulse,55f,false,paint(Color.WHITE.opacity(.86f),1.7f))
-                if(animate)postInvalidateDelayed(if(active)34L else 76L)
+                if(animate) interval = if(active) 34L else 76L
             }
             "mic","wave","muted" -> {
                 val listening=symbol=="wave"
@@ -295,13 +335,14 @@ private class DockGlyph(c:Context,kind:String):View(c) {
                         val x=-6f+4*i
                         c.drawLine(x,-h,x,h,paint(if(p.dark)p.sunken else Color.WHITE,1.9f))
                     }
-                    if(motion)postInvalidateDelayed(40)
+                    if(motion) interval = 40L
                 }
             }
             "stop" -> c.drawCircle(0f,0f,16f,paint(0xffd5233e.toInt()))
             "send" -> c.drawCircle(0f,0f,16f,paint(p.accent))
             "less" -> c.drawCircle(0f,0f,16f,paint(p.accent.opacity(.12f)))
         }
+        animationTick.schedule(interval)
         icon?.draw(c)
     }
 }

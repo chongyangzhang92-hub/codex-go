@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.IntSize
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,7 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlin.math.roundToInt
 
 // The first non-black copy can set ACTIVE before the upright preview is published.
@@ -83,7 +84,16 @@ internal class MobilePreviewUpdates {
 // StateFlow on Main would suppress the last A even though its pixels changed.
 // Only signal on the publishing thread. Never queue bitmaps or draw off Main.
 internal suspend fun <T> StateFlow<T>.collectPreviewUpdates(present: (T) -> Unit) {
-    map { Unit }.conflate().flowOn(Dispatchers.Unconfined).collect { present(value) }
+    // Conflation alone still allows one wake en route to Main and one in
+    // the queue, both presenting the same final frame after a stall. Keep
+    // a single wake per mount. Clear before reading to cover a publication
+    // racing with presentation, including reuse of the same ring slot.
+    val pending = AtomicBoolean()
+    mapNotNull { if (pending.compareAndSet(false, true)) Unit else null }
+        .conflate().flowOn(Dispatchers.Unconfined).collect {
+            pending.set(false)
+            present(value)
+        }
 }
 
 /** One observer per mounted surface. Borrow the current bitmap only for the draw call. */

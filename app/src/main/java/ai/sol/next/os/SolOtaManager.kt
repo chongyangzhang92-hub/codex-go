@@ -55,6 +55,32 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+// An IME can be dismissed with a partially written message. Query the live
+// renderer, including unsynced composition and attachments. Only return a bool.
+private const val MOBILE_RENDERER_IDLE = """
+(() => {
+  if (document.readyState !== "complete") return false;
+  const editor = '[data-codex-composer-root] [data-codex-composer][contenteditable="true"]';
+  const root = document.documentElement;
+  if (root.hasAttribute('data-solnext-uploading') || document.querySelector('[data-sol-dirty="true"]')) return false;
+  for (const box of document.querySelectorAll(editor)) {
+    if (box.textContent.trim() || box.querySelector('img,[contenteditable="false"]')) return false;
+  }
+  for (const composer of document.querySelectorAll('[data-codex-composer-root]')) {
+    if (composer.querySelector('[data-composer-attachment-pill],[data-inline-selection-pill],[data-composer-attachments][data-visible-attachments]:not([data-visible-attachments="false"]):not([data-visible-attachments="0"])')) return false;
+  }
+  for (const node of document.querySelectorAll('button[aria-label^="停止"],button[aria-label^="Stop"],[role="dialog"],[role="alertdialog"],dialog[open]')) {
+    if (!node.closest('[inert],[aria-hidden="true"],[hidden],[data-state="closed"]') && node.getClientRects().length) return false;
+  }
+  return true;
+})()
+"""
+
+// News belongs on the empty landing page. Never cover a conversation, even
+// while the user is reading with the keyboard down or restoring a draft.
+private const val MOBILE_HOME_IDLE =
+    """!document.hidden && location.pathname === "/" && !!document.querySelector('[data-codex-composer-root] [data-codex-composer][contenteditable="true"]') && """ + MOBILE_RENDERER_IDLE
+
 /** Mobile releases are served directly. A GitHub fallback or third-party proxy can mix editions. */
 internal object MobileOtaPolicy {
     private const val PUBLIC = "ai.sol.next"
@@ -398,11 +424,14 @@ class SolOtaManager(private val app: SolNextApp) {
         )
     }.getOrDefault(false)
 
-    internal suspend fun rendererIdle(renderer: android.webkit.WebView? = chatView?.get()): Boolean = withContext(Dispatchers.Main) {
-        val view = renderer ?: return@withContext true
+    internal suspend fun rendererIdle(
+        renderer: android.webkit.WebView? = chatView?.get(),
+        homeOnly: Boolean = false,
+    ): Boolean = withContext(Dispatchers.Main) {
+        val view = renderer ?: return@withContext !homeOnly
         val result = kotlinx.coroutines.CompletableDeferred<Boolean>()
         runCatching {
-            view.evaluateJavascript("""document.readyState==="complete" && !Array.from(document.querySelectorAll('button[aria-label^="停止"],button[aria-label^="Stop"],[role="dialog"],dialog[open]')).some(e=>e.getClientRects().length&&!e.closest('[inert],[aria-hidden="true"],[hidden],[data-state="closed"]'))""") {
+            view.evaluateJavascript(if (homeOnly) MOBILE_HOME_IDLE else MOBILE_RENDERER_IDLE) {
                 result.complete(it == "true")
             }
         }.onFailure { result.complete(false) }

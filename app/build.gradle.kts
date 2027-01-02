@@ -92,7 +92,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = when {
-            mobileRelease == "public" -> 1133
+            mobileRelease == "public" -> 1134
             mobileRelease == "dev" -> 1070
             codexWebAssets != null -> 1125
             aurora -> 1050
@@ -765,7 +765,7 @@ val generateSelfSourceMetadata by tasks.registering {
     val shaFile = generatedSolSelfSourceDir.map { it.file("source.sha256") }
     val manifestFile = generatedSolSelfSourceDir.map { it.file("manifest.json") }
     val vName = android.defaultConfig.versionName ?: "0.4.0"
-    val vCode = android.defaultConfig.versionCode ?: 1133
+    val vCode = android.defaultConfig.versionCode ?: 1134
     inputs.file(archiveFile)
     inputs.property("versionName", vName)
     inputs.property("versionCode", vCode)

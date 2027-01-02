@@ -223,17 +223,25 @@ internal fun DesktopInteractions(
         val host = activity as? SolCanvasActivity
         val processKey: (KeyEvent) -> Boolean = handle@{ event ->
             val key = event.keyCode
-            val id = event.deviceId to key
-            if (event.action == KeyEvent.ACTION_UP) return@handle held.remove(id)
-            if (event.action != KeyEvent.ACTION_DOWN || !browser.isShown || !browser.hasWindowFocus() ||
-                !isReady() || !event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
-                event.device?.isVirtual != false || event.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0
+            if (event.action == KeyEvent.ACTION_UP) {
+                return@handle held.isNotEmpty() && held.remove(event.deviceId to key)
+            }
+            if (event.action != KeyEvent.ACTION_DOWN) return@handle false
+            // Filter regular typing before looking up devices or walking the WebView tree.
+            // A captured repeat can arrive after Ctrl has already been released.
+            val action = if (event.repeatCount > 0) {
+                if (held.isEmpty() || (event.deviceId to key) !in held) return@handle false
+                null
+            } else {
+                desktopShortcut(key, event.isCtrlPressed, event.isShiftPressed,
+                    event.isAltPressed || event.isMetaPressed || event.isFunctionPressed || event.isSymPressed)
+                    ?: return@handle false
+            }
+            if (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0 || !event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
+                !browser.isShown || !browser.hasWindowFocus() || !isReady() || event.device?.isVirtual != false
             ) return@handle false
-            if (event.repeatCount > 0) return@handle id in held
-            val action = desktopShortcut(key, event.isCtrlPressed, event.isShiftPressed,
-                event.isAltPressed || event.isMetaPressed || event.isFunctionPressed || event.isSymPressed)
-                ?: return@handle false
-            held.add(id)
+            if (action == null) return@handle true
+            held.add(event.deviceId to key)
             dispatch(action)
             true
         }

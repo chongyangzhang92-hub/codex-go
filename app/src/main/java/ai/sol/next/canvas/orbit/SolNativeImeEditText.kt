@@ -491,14 +491,15 @@ internal fun SolNativeImeEditText(
                 }
                 if (et.hint?.toString() != placeholder) et.hint = placeholder
                 val editable = et.text
-                val currentText = editable?.toString().orEmpty()
-                if (value.isEmpty() && currentText.isNotEmpty()) {
+                // The watcher already copied the IME edit. Avoid copying it again
+                // on each recomposition, including updates unrelated to text.
+                if (value.isEmpty() && !editable.isNullOrEmpty()) {
                     // Always honor programmatic clear even mid-Pinyin composition!
                     syncState.suppressingWatcher = true
                     SolImeFocusHelper.clearEditTextSafely(et)
                     syncState.lastDispatchedText = ""
                     syncState.suppressingWatcher = false
-                } else if (value != syncState.lastDispatchedText && currentText != value) {
+                } else if (value != syncState.lastDispatchedText && !value.contentEquals(editable)) {
                     val isComposing = editable != null && BaseInputConnection.getComposingSpanStart(editable) != -1
                     if (!isComposing) {
                         syncState.suppressingWatcher = true

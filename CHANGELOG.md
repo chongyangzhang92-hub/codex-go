@@ -1,3 +1,15 @@
+## v0.4.0 (Build 1134) — 2027-01-02
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1134)
+
+- 【新增】自动更新会避开未发的草稿、待发送的附件和正在进行的上传。
+- 【优化】改善长对话滚动、键盘输入和悬浮窗实时预览的流畅度。登录后，公告只在空白首页展示。
+- 【修复】修复滑动聊天记录时误弹键盘，以及从后台返回后输入框位置异常的问题。
+
+- [Added] Automatic updates now wait while you have unsent drafts, pending attachments or uploads in progress.
+- [Improved] Smoother scrolling in long chats, typing and live previews. After sign-in, announcements appear only on the empty home screen.
+- [Fixed] Scrolling through a chat could open the keyboard. The message box could also shift out of place when returning to the app.
+
 ## v0.4.0 (Build 1133) — 2027-01-02
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133)

@@ -39,15 +39,15 @@
     }[label] || label);
   };
   const findButtonByAria = (matcher) => {
-    const scoped = [...document.querySelectorAll("button[data-app-shell-workspace-layout-toggle][aria-label]")];
-    const rest = [...document.querySelectorAll("button[aria-label]")];
-    const seen = new Set();
-    for (const b of [...scoped, ...rest]) {
-      if (seen.has(b)) continue;
-      seen.add(b);
-      if (usable(b) && !b.hasAttribute("data-codex-close") && matcher((b.getAttribute("aria-label") || "").trim())) {
-        return b;
-      }
+    const eligible = (b) =>
+      usable(b) && !b.hasAttribute("data-codex-close") && matcher((b.getAttribute("aria-label") || "").trim());
+    // A transcript can contain a button per response and code block. Only
+    // enumerate them for renderers that lack a matching shell toggle.
+    const scoped = document.querySelectorAll("button[data-app-shell-workspace-layout-toggle][aria-label]");
+    for (const b of scoped) if (eligible(b)) return b;
+    const seen = new Set(scoped);
+    for (const b of document.querySelectorAll("button[aria-label]")) {
+      if (!seen.has(b) && eligible(b)) return b;
     }
     return undefined;
   };
@@ -81,6 +81,9 @@
   // Markdown animation is optional. The transcript also owns non-animated
   // turns and virtualized rows, while the composer lives outside it.
   const streamedText = '[data-thread-user-message-navigation-content],[data-markdown-text-style="assistant-message"],[data-markdown-animated],[data-markdown-copy-content],pre,code';
+  // ProseMirror rebuilds paragraphs and inline marks during IME commits and
+  // paste. Only their host can change the shell, never the editable contents.
+  const localContent = streamedText + ",[data-codex-composer]";
   let homeComposer = null;
   let inspectHome = true;
   let revealPending = false;
@@ -155,7 +158,7 @@
   // above the editor. Scroll only that landing page, never the conversation.
   function revealComposer() {
     revealPending = false;
-    if (!compact.matches || drawer || preview || !homeComposer?.isConnected) return;
+    if (document.hidden || !compact.matches || drawer || preview || !homeComposer?.isConnected) return;
     // Wait for the last keyboard resize before adjusting the home scroll. Do
     // not fight the WebView's own focus pan on every intermediate frame.
     if (viewportPending) return scheduleReveal();
@@ -512,9 +515,10 @@
   function textOnlyMutation(record) {
     if (record.type !== "childList") return false;
     const added = record.addedNodes, removed = record.removedNodes;
-    return (added.length === 1 || removed.length === 1) &&
-      (!added.length || (added.length === 1 && added[0].nodeType === 3)) &&
-      (!removed.length || (removed.length === 1 && removed[0].nodeType === 3));
+    if (!added.length && !removed.length) return false;
+    for (let i = 0; i < added.length; i++) if (added[i].nodeType !== 3) return false;
+    for (let i = 0; i < removed.length; i++) if (removed[i].nodeType !== 3) return false;
+    return true;
   }
   // Ignore token streaming and editor mutations. A shell transition only needs
   // one pass per frame even when React replaces several nested nodes together.
@@ -532,7 +536,7 @@
       if (record.type === "attributes") {
         if (!syncPending && record.target.matches(watched)) scheduleSync();
       } else {
-        if (record.target.closest?.(streamedText)) continue;
+        if (record.target.closest?.(localContent)) continue;
         for (const list of [record.addedNodes, record.removedNodes]) for (const node of list) {
           if (node.nodeType !== 1 || node.matches(streamedText)) continue;
           if (
@@ -583,6 +587,13 @@
     if (!editor) return;
     if (editor.matches(homeSelector)) inspectHome = true;
     scheduleViewport();
+  });
+  // WebView may dismiss the IME while hidden without a second resize on resume.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      inspectHome = true;
+      scheduleViewport();
+    }
   });
   window.addEventListener("resize", scheduleViewport, { passive: true });
   window.visualViewport?.addEventListener("resize", scheduleViewport, { passive: true });

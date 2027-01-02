@@ -67,6 +67,22 @@ for (const script of ["mobile", "identity"] as const) {
   });
 }
 
+test("mobile ignores rich composer updates but still catches shell nodes in the same batch", () => {
+  const f = fixture("mobile");
+  const editor = f.node("[data-codex-composer]");
+  const paragraph = f.node("p");
+  paragraph.closest = (selector: string) => editor.matches(selector) ? editor : null;
+  const mark = f.node("span");
+  for (let i = 0; i < 500; i++) f.change(paragraph, mark);
+  expect(f.scans()).toBe(0);
+  expect(f.frames).toHaveLength(0);
+  f.main.notify([
+    { type: "childList", target: editor, addedNodes: [paragraph], removedNodes: [mark] },
+    { type: "childList", target: f.root, addedNodes: [f.node("[data-app-shell-tabs]")], removedNodes: [] },
+  ]);
+  expect(f.frames).toHaveLength(1);
+});
+
 test("identity still observes in-place text updates on the application title", () => {
   const f = fixture("identity");
   const text = { nodeType: 3, data: "ChatGPT" };
@@ -179,4 +195,16 @@ test("mobile does not attach drawer overlay to Settings rail and closes sidebar 
   expect(toggleClicks).toBe(1);
   expect(asideAttrs.has("data-codex-mobile-drawer")).toBe(false);
   expect(rootAttrs.has("data-codex-drawer-open")).toBe(false);
+});
+
+test("batched token replacements bypass shell ancestry but a mixed change still updates it", () => {
+  const f = fixture("mobile");
+  let walks = 0;
+  const target = { closest() { walks++; return null } };
+  const text = { nodeType: 3 };
+  for (let i = 0; i < 500; i++) f.change(target, text, text);
+  expect(walks).toBe(0);
+  expect(f.frames).toHaveLength(0);
+  f.change(target, text, f.node("[data-app-shell-tabs]"));
+  expect(f.frames).toHaveLength(1);
 });

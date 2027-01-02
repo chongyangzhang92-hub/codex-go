@@ -271,6 +271,38 @@ test("chat skips virtualized turns but observes preview dialogs and mixed attach
   expect(f.messages.some(m=>m.type==="send")).toBe(false);
 });
 
+test("focused chat control updates avoid document-wide composer searches and fall back on replacement",()=>{
+  const f=fixture();
+  f.flush();
+  const doc=f.document,all=doc.querySelectorAll;
+  let searches=0;
+  doc.querySelectorAll=(s:string)=>{
+    if(s===composerSelector)searches++;
+    return all(s);
+  };
+  f.editor.closest=(s:string)=>s===composerSelector?f.composer:null;
+  const controls={closest:(s:string)=>s.includes("[data-composer-trailing-controls]")?{}:null};
+  function refresh(){
+    f.mutate([{type:"childList",target:controls,addedNodes:[{nodeType:1}],removedNodes:[]}]);
+    expect(f.frames).toHaveLength(1);
+    f.flush();
+  }
+  for(let i=0;i<100;i++)refresh();
+  expect(searches).toBe(0);
+  // During a renderer swap the old owner may still hold focus but be hidden.
+  const stale={...f.composer,getClientRects:()=>[]};
+  f.editor.closest=(s:string)=>s===composerSelector?stale:null;
+  refresh();
+  expect(searches).toBe(1);
+  const nested={...f.composer,parentElement:{closest:()=>f.composer}};
+  f.editor.closest=(s:string)=>s===composerSelector?nested:null;
+  refresh();
+  expect(searches).toBe(2);
+  f.document.activeElement=f.document.body;
+  refresh();
+  expect(searches).toBe(3);
+});
+
 test("IME candidate changes never serialize a draft or send a command on Enter",async()=>{
   const f=fixture();
   f.state({task:true});
@@ -2191,6 +2223,7 @@ test("tap the native todo pill with the keyboard open, close and re-open from th
 test("todo tap adapter skips mouse, keyboard, synthetic, cancelled and stale interactions",()=>{
   for(const scenario of ["mouse","keyboard","script","cancel","replaced","opened","ordinary tooltip"]){
     const {f,pill,hover,touch}=todoPillFixture();
+    f.editor.getBoundingClientRect=()=>({top:610,bottom:654});
     if(scenario==="mouse")touch.pointerType="mouse";
     if(scenario==="keyboard")touch.detail=0;
     if(scenario==="script")touch.isTrusted=false;
@@ -2231,13 +2264,17 @@ test("while a task runs, a touch on empty composer padding binds the field befor
   f.state({running:true});
   f.document.activeElement=f.document.body;
   const target={closest:(s:string)=>s===composerSelector?f.composer:null};
-  const touch={target,isTrusted:true,pointerType:"touch",isPrimary:true,button:0};
+  f.editor.getBoundingClientRect=()=>({top:610,bottom:654});
+  const touch={target,isTrusted:true,clientY:602,pointerType:"touch",isPrimary:true,button:0};
   const focus=f.editor.focus;
   f.editor.focus=()=>{
     expect(f.messages.some(m=>m.type==="composer-focus")).toBe(false);
     focus();
   };
   f.document.emit("pointerdown",touch);
+  expect(f.document.activeElement).toBe(f.document.body);
+  expect(f.messages.some(m=>m.type==="composer-focus")).toBe(false);
+  f.document.emit("click",touch);
   expect(f.document.activeElement).toBe(f.editor);
   expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(1);
   f.editor.closest=(s:string)=>s.includes("contenteditable")?f.editor:null;
@@ -4803,4 +4840,84 @@ test("desktop call prefers native mic echo processing, preserves constraints and
     expect(media.getUserMedia).toBe(original);
     expect(stopped).toBe(1);
   }
+});
+
+test("recycled turns do not force card layout and a simultaneous IME resize still wins",()=>{
+  const f=fixture();
+  f.location.pathname="/thread/history";
+  f.state({preview:true});
+  let measures=0,checks=0;
+  f.composer.getBoundingClientRect=()=>{measures++;return f.frame};
+  f.header.getBoundingClientRect=()=>{measures++;return f.bar};
+  const main={querySelector:()=>f.header,querySelectorAll:()=>{checks++;return []}};
+  f.composer.closest=(s:string)=>s==="main"?main:null;
+  const turn={nodeType:1,childElementCount:1,
+    matches:(s:string)=>s.split(",").includes("[data-turn-key]"),querySelector:()=>null};
+  const row={type:"childList",target:f.document.body,addedNodes:[turn],removedNodes:[turn]};
+  for(let i=0;i<120;i++){f.mutate([row]);f.flush()}
+  expect(measures).toBe(0);
+  expect(checks).toBe(120);
+  for(const first of [true,false]){
+    if(first)f.mutate([row]);
+    f.frame.top=first?350:300;
+    f.viewport.height=500;
+    f.viewport.emit("resize");
+    if(!first)f.mutate([row]);
+    expect(f.flush()).toMatchObject({available:true,bottom:first ? .7 : .6});
+  }
+  expect(measures).toBe(4);
+  expect(checks).toBe(122);
+});
+
+test("grouped streamed text replacements skip ancestor walks without hiding controls",()=>{
+  const f=fixture();
+  f.location.pathname="/thread/stream";
+  f.window.emit("popstate");f.flush();
+  let walks=0;
+  const target={closest(){walks++;return null}};
+  const text={nodeType:3};
+  const change={type:"childList",target,addedNodes:[text,text],removedNodes:[text,text]};
+  for(let i=0;i<500;i++)f.mutate([change]);
+  expect(walks).toBe(0);
+  expect(f.frames).toHaveLength(0);
+  const control={nodeType:1,matches:(s:string)=>s.includes("[data-composer-leading-controls]")};
+  f.mutate([{...change,addedNodes:[text,control]}]);
+  expect(f.frames).toHaveLength(1);
+});
+
+test("dragging or tapping a notice above a focused composer does not request the IME",()=>{
+  const f=fixture();
+  let focuses=0;
+  f.document.activeElement=f.editor;
+  f.editor.focus=()=>{focuses++};
+  f.editor.getBoundingClientRect=()=>({top:610,bottom:654});
+  const target={closest:(s:string)=>s===composerSelector?f.composer:null};
+  const event={target,isTrusted:true,pointerType:"touch",button:0,isPrimary:true,clientY:430};
+  f.document.emit("pointerdown",event);
+  f.document.emit("pointercancel",event);
+  f.document.emit("click",event);
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(0);
+  expect(focuses).toBe(0);
+});
+
+test("composer padding waits for a completed tap while the editor reacts immediately",()=>{
+  const f=fixture();
+  let focuses=0,reads=0;
+  f.document.activeElement=f.document.body;
+  f.editor.focus=()=>{focuses++;f.document.activeElement=f.editor};
+  f.editor.getBoundingClientRect=()=>{reads++;return {top:610,bottom:654}};
+  const target={closest:(s:string)=>s===composerSelector?f.composer:null};
+  const event={target,isTrusted:true,pointerType:"touch",button:0,isPrimary:true,clientY:603};
+  f.document.emit("pointerdown",event);
+  expect(reads).toBe(0);
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(0);
+  f.document.emit("click",event);
+  expect(focuses).toBe(1);
+  expect(f.messages.filter(m=>m.type==="composer-focus")).toHaveLength(1);
+  expect(reads).toBe(1);
+  f.document.activeElement=f.document.body;
+  f.editor.closest=(s:string)=>s===composerSelector?f.composer:s.includes("contenteditable")?f.editor:null;
+  f.document.emit("pointerdown",{...event,target:f.editor,clientY:633});
+  expect(focuses).toBe(2);
+  expect(reads).toBe(1);
 });

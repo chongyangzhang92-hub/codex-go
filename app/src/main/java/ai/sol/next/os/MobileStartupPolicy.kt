@@ -1,6 +1,7 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 package ai.sol.next.os
 
+import java.util.function.LongSupplier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -14,16 +15,19 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 /** Main-thread lifecycle for speculative work only. Manual requests never join this job. */
-internal class MobileStartupPolicy {
+internal class MobileStartupPolicy(
+    private val clockMs: LongSupplier = LongSupplier { System.nanoTime() / 1_000_000L },
+) {
     private var warmed = false
     private var refreshPending = false
     private var waiter: Job? = null
-    private var interaction = 0
+    private var waitingForQuiet = false
+    private var quietUntil = 0L
 
     /** The first idle callback can fall between two events of the same gesture.
      * No allocation or rescheduling on the input path. */
     fun onInput() {
-        if (!warmed) interaction++
+        if (waitingForQuiet) quietUntil = clockMs.asLong + QUIET_MS
     }
 
     fun onStart() { refreshPending = true }
@@ -58,10 +62,21 @@ internal class MobileStartupPolicy {
                 }
                 access.distinctUntilChanged().transformLatest { ready ->
                     if (ready) {
-                        do {
-                            val observed = interaction
-                            delay(300L)
-                        } while (observed != interaction)
+                        // Preserve the full quiet interval after sign-in and the last touch.
+                        // A gesture extending the first timer by 1 ms should only cost 1 ms.
+                        waitingForQuiet = true
+                        try {
+                            quietUntil = clockMs.asLong + QUIET_MS
+                            var remaining = QUIET_MS
+                            do {
+                                val observed = quietUntil
+                                delay(remaining)
+                                if (quietUntil == observed) break
+                                remaining = quietUntil - clockMs.asLong
+                            } while (remaining > 0L)
+                        } finally {
+                            waitingForQuiet = false
+                        }
                         emit(Unit)
                     }
                 }.first()
@@ -70,6 +85,10 @@ internal class MobileStartupPolicy {
                 warmed = true
             }
         }
+    }
+
+    private companion object {
+        const val QUIET_MS = 300L
     }
 
     fun onPause() {

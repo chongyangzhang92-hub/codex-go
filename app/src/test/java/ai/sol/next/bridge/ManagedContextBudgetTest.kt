@@ -167,6 +167,20 @@ class ManagedContextBudgetTest {
         assertEquals(JsonPrimitive("other"), byok["model"])
         assertEquals(JsonPrimitive(false), byok["stream"])
     }
+    @Test fun repeatedFrameBytesCountOncePerOccurrenceAndNeverSurviveATurn() {
+        val large = ("多语言\u0000\n🤖" + "a".repeat(4096)).repeat(120)
+        val content = JsonPrimitive(large)
+        val repeated = buildJsonObject {
+            put("role", "user")
+            put("content", buildJsonArray { repeat(3) { add(content) } })
+        }
+        val wire = buildJsonObject { put("messages", buildJsonArray { add(repeated) }) }
+        assertEquals(ModelWireBytes.encode(wire).size.toLong(), ManagedContextBudget.encodedSize(wire))
+        assertNull(ManagedContextBudget.fit(wire))
+        val smaller = buildJsonObject { put("messages", buildJsonArray { add(message("user", large)) }) }
+        assertSame(smaller, ManagedContextBudget.fit(smaller))
+    }
+
     @Test fun compactJsonAccountingMatchesTheActualWireEncoding() {
         val values = listOf("", (0..255).map { it.toChar() }.joinToString(""), "中文🌱\n🪽",
             "a\"b\\c", "\u07ff\u0800", "\ud800", "\udfff", "\u2028\u2029")

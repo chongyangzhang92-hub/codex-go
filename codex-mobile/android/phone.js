@@ -94,7 +94,7 @@
     releaseVoiceField();
   }
   let currentPath=location.pathname;
-  let controlsDirty=true, recoveryDirty=false, layoutLayers=null, mountedWidth=0;
+  let controlsDirty=true, recoveryDirty=false, geometryDirty=false, layoutLayers=null, mountedWidth=0;
   const visible=el=>!!el?.isConnected && !!el.getClientRects().length && !el.closest('[inert],[aria-hidden=true],[hidden]');
   // Cache candidates between structural changes, never their visibility. User
   // actions always consult the live DOM, including before a pending frame.
@@ -302,8 +302,19 @@
     if(typeof event.detail==="string")toast(event.detail);
   });
   function findComposer(){
-    const candidates=[...document.querySelectorAll(composerSelector)].filter(el=>visible(el)&&visible(el.querySelector(editorSelector)));
-    return candidates.find(el=>el.contains(document.activeElement))||candidates[0]||null;
+    // Controls can change while the IME is open. Resolve the focused owner
+    // locally, but retain document order for nested or transitioning editors.
+    const focus=document.activeElement;
+    const owner=focus?.closest?.(composerSelector);
+    if(owner && !owner.parentElement?.closest?.(composerSelector) &&
+       visible(owner) && visible(owner.querySelector(editorSelector)))return owner;
+    let first=null;
+    for(const el of document.querySelectorAll(composerSelector)){
+      if(!visible(el)||!visible(el.querySelector(editorSelector)))continue;
+      if(el.contains(focus))return el;
+      first??=el;
+    }
+    return first;
   }
   const editor=()=>current?.querySelector(editorSelector);
   function choose(value) {
@@ -3017,8 +3028,7 @@
     if(problemKind(item) || interruptedReply(item) || /^(?:unexpected status \d{3}\b|request timed out\b|HTTP [45]\d\d\b|error\b|错误|请求失败|网络异常|连接失败)/i.test(item.textContent.trim()))return item;
     return null;
   }
-  function latestInterruption(){
-    const item=latestError();
+  function latestInterruption(item=latestError()){
     if(!item)return null;
     if(problemKind(item))return interruptedReply(item)?item:null;
     return interruptedReply(item) || /^(?:unexpected status (?:502|503|504|524)\b|request timed out\b)/i.test(item.textContent.trim())?item:null;
@@ -3069,7 +3079,7 @@
     const code=status?"chat_http":kind==="timeout"?"chat_timeout":interruptedReply(item)?"chat_interrupted":
       /^request timed out/i.test(error)?"chat_timeout":"chat_error";
     reportTurnFailure(path,turnKey,code,status);
-    const recoverable=latestInterruption()===item;
+    const recoverable=latestInterruption(item)===item;
     // A denied request needs a model check, never a replay. Open the existing
     // native settings only for a trusted tap on the latest, unchanged card.
     const configure=!recoverable && ["auth","access","forbidden","model","quota"].includes(kind);
@@ -3086,7 +3096,7 @@
     item.parentElement.append(diagnostics);
     recovery={item,path,turnKey,kind,http,recoverable:interruptedReply(item),button:recoverable || configure?button:diagnostics,diagnostics};
   }
-  function sync(mount=true) {
+  function sync(mount=true,measure=true) {
     if(!port||!document.body)return;
     if(currentPath!==location.pathname) {
       mount=true;
@@ -3136,6 +3146,9 @@
       mountRecovery();
     }
     recoveryDirty=false;
+    // Recycling transcript rows affects the last error card, not the fixed
+    // composer. An actual scroll of its ancestor, resize or remount still wins.
+    if(!mount&&!measure)return;
     const dark=root.dataset.theme==="dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme:dark)").matches);
     // Preview only requests a rectangle. It must never enable task controls,
     // intercept the renderer's Enter key, or change where a draft is sent.
@@ -3178,14 +3191,16 @@
     controlsDirty=true;
     requestSync();
   }
-  function requestSync(){
-    if(queued||!port)return;
+  function requestSync(measure=true){
+    if(!port)return;
+    if(measure)geometryDirty=true;
+    if(queued)return;
     queued=true;
     requestAnimationFrame(()=>{
       queued=false;
-      const mount=controlsDirty;
-      controlsDirty=false;
-      sync(mount);
+      const mount=controlsDirty,measure=geometryDirty;
+      controlsDirty=geometryDirty=false;
+      sync(mount,measure);
       if(spokenTurn?.layoutCheck){
         spokenTurn.layoutCheck=false;
         checkSpokenLayout(spokenTurn);
@@ -3650,9 +3665,10 @@
   function textOnly(change){
     if(change.type!=="childList")return false;
     const added=change.addedNodes,removed=change.removedNodes;
-    return (added.length===1||removed.length===1) &&
-      (!added.length || added.length===1&&added[0].nodeType===3) &&
-      (!removed.length || removed.length===1&&removed[0].nodeType===3);
+    if(!added.length&&!removed.length)return false;
+    for(let i=0;i<added.length;i++)if(added[i].nodeType!==3)return false;
+    for(let i=0;i<removed.length;i++)if(removed[i].nodeType!==3)return false;
+    return true;
   }
   function isHomeHeadingMutation(change){
     if(!port || location.pathname!=="/" || active || preview || busy || taskRunning)return false;
@@ -3717,7 +3733,7 @@
       }
     }
     if(recoveryDirty){
-      if(restore||quotes.length)schedule();else requestSync();
+      if(restore||quotes.length)schedule();else requestSync(false);
     }
   }).observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:["data-theme","data-visible-attachments","data-solnext-uploading","data-codex-drawer-open","data-codex-right-open","data-sol-dirty","data-codex-phone-problem","data-codex-phone-interrupted","data-codex-phone-status",...layerAttributes,...spokenMarkers]});
   for(const name of ["popstate","pageshow","focus"])window.addEventListener(name,schedule,{passive:true});
@@ -3785,6 +3801,19 @@
     if(trigger?.querySelector(':scope > svg.text-chart-blue + span.whitespace-nowrap.tabular-nums'))return trigger;
     return null;
   }
+  // The root can also wrap banners, suggested actions and attachments above
+  // the editor. Hit-test only its text row and adjacent padding. Direct editor
+  // events never need a layout read, even if the field is already focused.
+  function paddingEditor(target,event){
+    const owner=target.closest(composerSelector);
+    if(!owner || !Number.isFinite(event.clientY) ||
+       target.closest('[contenteditable="false"],[data-composer-attachments],[tabindex],[role="alert"],[role="status"]'))return null;
+    const field=owner.querySelector(editorSelector);
+    if(!field || field.getAttribute("aria-disabled")==="true")return null;
+    const box=field.getBoundingClientRect();
+    const inset=16; // CSS px, in the same visual coordinate space as clientY
+    return box.bottom>box.top && event.clientY>=box.top-inset && event.clientY<=box.bottom+inset ? field : null;
+  }
   let planTap=null;
   document.addEventListener("pointercancel",event=>{
     if(event.pointerId===planTap?.id)planTap=null;
@@ -3822,20 +3851,8 @@
       notifyComposerFocus();
       return;
     }
-    const owner=target.closest(composerSelector);
-    const field=owner?.querySelector(editorSelector);
-    if(field && visible(field)){
-      manualVoiceField();
-      if(event.isPrimary!==false)protectEditorScale(owner);
-      // Empty padding is part of the composer hit area. Bind the text editor
-      // before asking Android to show the keyboard, as for a direct text tap.
-      if(event.isPrimary!==false && event.pointerType==="touch" && event.button===0 &&
-         field===editor() && document.activeElement!==field && !composingEditor &&
-         !target.closest('[contenteditable="false"],[data-composer-attachments],[tabindex]') &&
-         field.getAttribute("aria-disabled")!=="true" && field.getAttribute("inputmode")!=="none")
-        field.focus({preventScroll:true});
-      notifyComposerFocus();
-    }
+    // A drag in the surrounding composer must not resize the WebView.
+    // Handle padding on a completed click, after Android resolves scrolling.
   },{capture:true,passive:true});
   document.addEventListener("click",event=>{
     if(!event.isTrusted)return;
@@ -3858,9 +3875,12 @@
       return;
     }
     if(target.closest('button,a,[role="button"],[data-composer-leading-controls],[data-composer-trailing-controls]'))return;
-    const edit=target.closest(editableInputSelector) || target.closest(composerSelector)?.querySelector(editorSelector);
+    const direct=target.closest(editableInputSelector);
+    const edit=direct || paddingEditor(target,event);
     if(edit && visible(edit)){
+      if(!direct && (event.isPrimary===false || composingEditor))return;
       if((spokenTurn || quietVoiceField) && edit.matches(editorSelector))manualVoiceField();
+      if(!direct)protectEditorScale(edit);
       if(document.activeElement!==edit){
         lastComposerFocusAt=-Infinity;
         edit.focus({preventScroll:true});

@@ -25,7 +25,7 @@ function viewport(probeHeight = 800, phone = true) {
     closest: (selector: string) => selector.includes("home-composer-layout") ? { parentElement: scroller } : null,
   };
   const document = {
-    readyState: "complete",
+    readyState: "complete", hidden: false,
     documentElement: {
       toggleAttribute: (key: string, on: boolean) => on ? attributes.add(key) : attributes.delete(key),
       style: { setProperty(key: string, value: string) {
@@ -38,7 +38,7 @@ function viewport(probeHeight = 800, phone = true) {
       style: { cssText: "" }, remove() {},
       get offsetHeight() { reads++; return probeHeight },
     }),
-    addEventListener() {}, getElementById: () => null,
+    addEventListener(event: string, fn: Function) { listeners.set(event, fn) }, getElementById: () => null,
     querySelector: (s: string) => s.includes("home-feed-composer") ? editor : null,
     querySelectorAll: () => [],
   };
@@ -53,6 +53,7 @@ function viewport(probeHeight = 800, phone = true) {
   runInNewContext(source, context);
   flush();
   return {
+    hide(hidden: boolean) { document.hidden = hidden; listeners.get("visibilitychange")?.(); },
     heights, attributes, scroller, flush, offset: () => offset, reads: () => reads,
     resize(layout: number, visible = layout, top = 0, scale = 1) {
       context.innerHeight = layout;
@@ -109,4 +110,18 @@ test("zero or mismatched vh retains pixel sizing and the zero-vh menu fallback",
 
 test("a wide desktop viewport initializes without a mobile drawer", () => {
   expect(() => viewport(800, false)).not.toThrow();
+});
+
+test("returning to chat after a hidden keyboard resize restores the viewport without another resize", () => {
+  const f = viewport();
+  f.resize(800, 400, 28);
+  f.hide(true);
+  f.resize(800, 800);
+  expect(f.scroller.scrollTop).toBe(0);
+  f.hide(false);
+  f.flush();
+  expect(f.heights.at(-1)).toBe("100vh");
+  expect(f.offset()).toBe("0px");
+  expect(f.attributes.has("data-codex-ime")).toBe(false);
+  expect(f.attributes.has("data-codex-short-screen")).toBe(false);
 });

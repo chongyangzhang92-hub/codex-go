@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.4.0-build.1133",
+  "tag": "v0.4.0-build.1134",
   "versionName": "0.4.0",
-  "versionCode": 1133,
-  "version_code": 1133,
-  "publishedAt": "2027-01-02T05:02:35Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133",
+  "versionCode": 1134,
+  "version_code": 1134,
+  "publishedAt": "2027-01-02T09:21:25Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1134",
   "mirrors": [],
-  "tag_name": "v0.4.0-build.1133",
-  "name": "codex go 0.4.0 · Build 1133",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133",
-  "published_at": "2027-01-02T05:02:35Z",
+  "tag_name": "v0.4.0-build.1134",
+  "name": "codex go 0.4.0 · Build 1134",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1134",
+  "published_at": "2027-01-02T09:21:25Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.4.0-build.1133-arm64.apk",
-      "size": 611947584,
-      "digest": "sha256:0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
-      "sha256": "0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
-      "browser_download_url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk",
+      "name": "Sol-Next-v0.4.0-build.1134-arm64.apk",
+      "size": 611955776,
+      "digest": "sha256:e53cabdaf76a3890670722956ce153e4f74f76853e33743d941c4df1f0f9d6d8",
+      "sha256": "e53cabdaf76a3890670722956ce153e4f74f76853e33743d941c4df1f0f9d6d8",
+      "browser_download_url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1134-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk",
-  "arm64SizeBytes": 611947584,
-  "arm64Sha256": "0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1133/Sol-Next-v0.4.0-build.1133-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1134-arm64.apk",
+  "arm64SizeBytes": 611955776,
+  "arm64Sha256": "e53cabdaf76a3890670722956ce153e4f74f76853e33743d941c4df1f0f9d6d8",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1134/Sol-Next-v0.4.0-build.1134-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1133.sidx",
-      "size": 1742928,
-      "sha256": "8b1f2cefca8658ab2042cfd55dbcd40ed0e8f9645e3372046856de4cd6778abf"
+      "name": "arm64-1134.sidx",
+      "size": 1742448,
+      "sha256": "4d46d9f49459306c08e3df4e792fc4c4018a4fe8bf0d26c88685536c9383b25e"
     },
     "from": [
       {
-        "versionCode": 1132,
-        "baseSha256": "3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5",
-        "name": "arm64-1132-1133.snd.gz",
-        "size": 46611451,
-        "sha256": "3175ce272638b65d17cad05bdcc60089b15f601ef6e513e12fdee058df311974"
+        "versionCode": 1133,
+        "baseSha256": "0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
+        "name": "arm64-1133-1134.snd.gz",
+        "size": 36595886,
+        "sha256": "bcbf3311d98dad32c1e51f3db7d168343f3778c73d30081b8d6f13e880e215d5"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。\n【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。\n【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。\n\n[Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.\n[Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.\n[Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.",
-  "body": "## codex go 0.4.0 · Build 1133\n\n【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。\n\n【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。\n\n【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。\n\n[Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.\n\n[Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.\n\n[Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1133` · Android 10+\n\n- [Sol-Next-v0.4.0-build.1133-arm64.apk](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk) · 611,947,584 bytes (583.6 MiB)\n- SHA-256 `0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1133.zip)\n"
+  "notes": "【新增】自动更新会避开未发的草稿、待发送的附件和正在进行的上传。\n【优化】改善长对话滚动、键盘输入和悬浮窗实时预览的流畅度。登录后，公告只在空白首页展示。\n【修复】修复滑动聊天记录时误弹键盘，以及从后台返回后输入框位置异常的问题。\n\n[Added] Automatic updates now wait while you have unsent drafts, pending attachments or uploads in progress.\n[Improved] Smoother scrolling in long chats, typing and live previews. After sign-in, announcements appear only on the empty home screen.\n[Fixed] Scrolling through a chat could open the keyboard. The message box could also shift out of place when returning to the app.",
+  "body": "## codex go 0.4.0 · Build 1134\n\n【新增】自动更新会避开未发的草稿、待发送的附件和正在进行的上传。\n\n【优化】改善长对话滚动、键盘输入和悬浮窗实时预览的流畅度。登录后，公告只在空白首页展示。\n\n【修复】修复滑动聊天记录时误弹键盘，以及从后台返回后输入框位置异常的问题。\n\n[Added] Automatic updates now wait while you have unsent drafts, pending attachments or uploads in progress.\n\n[Improved] Smoother scrolling in long chats, typing and live previews. After sign-in, announcements appear only on the empty home screen.\n\n[Fixed] Scrolling through a chat could open the keyboard. The message box could also shift out of place when returning to the app.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1134` · Android 10+\n\n- [Sol-Next-v0.4.0-build.1134-arm64.apk](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1134-arm64.apk) · 611,955,776 bytes (583.6 MiB)\n- SHA-256 `e53cabdaf76a3890670722956ce153e4f74f76853e33743d941c4df1f0f9d6d8`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1134.zip)\n"
 }

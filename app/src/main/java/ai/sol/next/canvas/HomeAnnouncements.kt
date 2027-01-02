@@ -106,7 +106,11 @@ private object AnnouncementSource {
 @Composable
 internal fun HomeAnnouncements(app: SolNextApp, signedIn: Boolean, web: WebView? = null) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    if (lifecycle != Lifecycle.State.RESUMED || WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
+    if (lifecycle != Lifecycle.State.RESUMED) return
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val typing by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    if (typing) return
     val prefs = remember(app) { app.getSharedPreferences("service_notices", Context.MODE_PRIVATE) }
     var notice by remember { mutableStateOf<HomeNotice?>(null) }
     LaunchedEffect(prefs) {
@@ -126,9 +130,11 @@ internal fun HomeAnnouncements(app: SolNextApp, signedIn: Boolean, web: WebView?
         val passcode by app.auth.pendingPasscodeBackup.collectAsState()
         val frame by app.frameApproval.preview.collectAsState()
         if (ota.shouldShowPopup || !passcode.isNullOrBlank() || frame != null || mobilePromptBlocked(app)) return
-        val idle by produceState(false, web, item.id) {
-            while (!app.otaManager.rendererIdle(web)) delay(5_000)
-            value = true
+        val idle by key(web, item.id) {
+            produceState(false) {
+                while (!app.otaManager.rendererIdle(web, homeOnly = true)) delay(5_000)
+                value = true
+            }
         }
         if (!idle) return
     }

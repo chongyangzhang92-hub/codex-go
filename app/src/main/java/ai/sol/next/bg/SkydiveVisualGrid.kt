@@ -33,7 +33,7 @@ internal object SkydiveVisualGrid {
         val pixels = IntArray(side * side)
         var count = 0
         fun luma(c: Int) = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
-        for (i in 0 until side) for (j in 0 until side) {
+        for (j in 0 until side) for (i in 0 until side) {
             val dx = (i - side / 2) * stride
             val dy = (j - side / 2) * stride
             if (dx * dx + dy * dy > r * r) continue
@@ -93,13 +93,15 @@ internal object SkydiveVisualGrid {
         val w = width / step
         val h = height / step
         if (min(w, h) < 64) return emptyList()
-        val luma = IntArray(w * h)
+        // All consumers use differences. Biasing by 128 keeps the full 8-bit
+        // range in a signed byte, including transitions across 127/128.
+        val luma = ByteArray(w * h)
         var low = 255
         var high = 0
         for (y in 0 until h) for (x in 0 until w) {
             val c = argb[step * (y * width + x)]
             val value = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
-            luma[y * w + x] = value
+            luma[y * w + x] = (value - 128).toByte()
             low = min(low, value)
             high = max(high, value)
         }
@@ -110,7 +112,7 @@ internal object SkydiveVisualGrid {
 
     // Fit each axis independently. Reward agreement across many observations,
     // including gaps of several pitches, not just a single equally spaced row.
-    private fun fit(values: List<Int>, radius: Int): Axis? {
+    private fun fit(values: IntArray, radius: Int): Axis? {
         var bestScore = 0.0
         var best: Axis? = null
         val tolerance = max(2.0, radius / 4.0)
@@ -136,14 +138,25 @@ internal object SkydiveVisualGrid {
         return best?.takeIf { bestScore >= values.size * 1.18 }
     }
 
-    private class Detector(val w: Int, val h: Int, val luma: IntArray) {
+    // Unit vectors are invariant across snapshots. Keep multiplication and
+    // rounding in the same order for half-pixel ties at any radius.
+    private val dx32 = DoubleArray(32) { cos(2 * PI * it / 32) }
+    private val dy32 = DoubleArray(32) { sin(2 * PI * it / 32) }
+    private val dx16 = DoubleArray(16) { cos(2 * PI * (it + 0.5) / 16) }
+    private val dy16 = DoubleArray(16) { sin(2 * PI * (it + 0.5) / 16) }
+
+    private class Detector(val w: Int, val h: Int, val luma: ByteArray) {
         private val minRadius = 6
         private val maxRadius = min(w, h) / 10
-        private val votes = IntArray(w * h)
+        // The shorter sampled side is at most 480, hence maxRadius <= 48.
+        // Only a 97x97 neighbourhood can vote at a point. The dominant
+        // gradient component advances >= 181/256 per radius, so it can
+        // round to the same offset at most twice, in only one direction.
+        // Even 2 * 97 * 97 votes fit in a signed short.
+        private val votes = ShortArray(w * h)
         private val offsets = Array(maxRadius + 2) { r ->
             IntArray(32) { i ->
-                val angle = 2 * PI * i / 32
-                (cos(angle) * r).roundToInt() + (sin(angle) * r).roundToInt() * w
+                (dx32[i] * r).roundToInt() + (dy32[i] * r).roundToInt() * w
             }
         }
 
@@ -203,7 +216,7 @@ internal object SkydiveVisualGrid {
             }
             if (edges == 0) return emptyList()
             val peaks = ArrayList<Int>()
-            val maximum = votes.maxOrNull() ?: 0
+            val maximum = votes.maxOrNull()?.toInt() ?: 0
             if (maximum < 14) return emptyList()
             val required = max(14, maximum / 3)
             for (y in minRadius until h - minRadius) for (x in minRadius until w - minRadius) {
@@ -228,7 +241,7 @@ internal object SkydiveVisualGrid {
         // a filled disc both qualify, isolated strokes or a partial arc do not.
         private fun circle(x: Int, y: Int, low: Int, high: Int, refine: Boolean): Circle? {
             val p = x + y * w
-            val limit = minOf(maxRadius, x - 1, y - 1, w - x - 2, h - y - 2, high)
+            val limit = minOf(maxRadius, high, minOf(x - 1, y - 1, min(w - x - 2, h - y - 2)))
             var best = 0
             var radius = 0
             val minimum = if (refine) 26 else 23
@@ -237,19 +250,25 @@ internal object SkydiveVisualGrid {
                 var light = 0
                 var score = 0
                 var good = 0
+                val inner = offsets[r - 1]
+                val ring = offsets[r]
+                val outer = offsets[r + 1]
                 for (i in 0..31) {
-                    val a = luma[p + offsets[r - 1][i]]
-                    val b = luma[p + offsets[r][i]]
-                    val c = luma[p + offsets[r + 1][i]]
+                    val a = luma[p + inner[i]].toInt()
+                    val b = luma[p + ring[i]].toInt()
+                    val c = luma[p + outer[i]].toInt()
                     val contrast = maxOf(a, b, c) - minOf(a, b, c)
                     if (contrast < 24) {
                         if (good + 31 - i < minimum) break
                         continue
                     }
                     good++
-                    score += min(contrast, 105) + max(0, min(abs(a - b), abs(c - b)) - abs(a - c) / 2)
-                    if (b - a <= -22 || c - b <= -22 || c - a <= -22) dark++
-                    if (b - a >= 22 || c - b >= 22 || c - a >= 22) light++
+                    val ab = a - b
+                    val bc = b - c
+                    val ac = a - c
+                    score += min(contrast, 105) + max(0, min(abs(ab), abs(bc)) - abs(ac) / 2)
+                    dark += if (maxOf(ab, bc, ac) >= 22) 1 else 0
+                    light += if (minOf(ab, bc, ac) <= -22) 1 else 0
                 }
                 val consistent = max(dark, light)
                 if (good < minimum || consistent < 18) continue
@@ -268,8 +287,8 @@ internal object SkydiveVisualGrid {
                 ?: return emptyList()
             val support = candidates.filter { abs(it.radius - mode) <= max(1, mode / 8) }.take(80)
             if (support.size < 6) return emptyList()
-            val xs = fit(support.map { it.x }, mode) ?: return emptyList()
-            val ys = fit(support.map { it.y }, mode) ?: return emptyList()
+            val xs = fit(IntArray(support.size) { support[it].x }, mode) ?: return emptyList()
+            val ys = fit(IntArray(support.size) { support[it].y }, mode) ?: return emptyList()
             if (xs.count * ys.count > 300) return emptyList()
             val dots = Dots(mode, step, width, argb)
             val targets = ArrayList<Target>()
@@ -308,8 +327,7 @@ internal object SkydiveVisualGrid {
             val high = max(3, (mode * 0.45).roundToInt())
             val ring = Array(high * 2 + 1) { r ->
                 IntArray(16) { i ->
-                    val angle = 2 * PI * (i + 0.5) / 16
-                    (cos(angle) * r * step).roundToInt() + (sin(angle) * r * step).roundToInt() * width
+                    (dx16[i] * r * step).roundToInt() + (dy16[i] * r * step).roundToInt() * width
                 }
             }
 

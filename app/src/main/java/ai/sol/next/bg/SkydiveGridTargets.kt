@@ -71,16 +71,18 @@ internal object SkydiveGridTargets {
 
         // Compare the interior and the rim. A stale mark easily falls between
         // global luma samples. Store only the small per-control signature.
-        private fun samples(read: (Int, Int) -> Int): IntArray = IntArray(81) { index ->
+        private fun sample(index: Int, read: (Int, Int) -> Int): Int {
             val x = (index % 9 - 4) * target.radius / 4 + target.x
             val y = (index / 9 - 4) * target.radius / 4 + target.y
-            read(x.coerceIn(0, width - 1), y.coerceIn(0, height - 1))
+            return read(x.coerceIn(0, width - 1), y.coerceIn(0, height - 1))
         }
-        private val patch = samples(luma)
+        private val patch = IntArray(81) { sample(it, luma) }
         override fun current(stateId: String?, w: Int, h: Int, luma: (Int, Int) -> Int): Boolean {
             if (state.isBlank() || stateId != state || width != w || height != h) return false
-            val live = samples(luma)
-            return live.indices.all { abs(live[it] - patch[it]) <= 8 } && grid?.current(luma) != false
+            // One mismatch is a veto. Only an intact patch reaches the
+            // whole-grid check, which can still veto a different moving cell.
+            for (i in patch.indices) if (abs(sample(i, luma) - patch[i]) > 8) return false
+            return grid?.current(luma) != false
         }
     }
 

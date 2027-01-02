@@ -21,16 +21,35 @@ internal object ModelWireBytes {
         return sink.readByteString()
     }
 
-    private fun Buffer.appendString(text: String, element: JsonPrimitive? = null) {
-        // Inline pictures and schema names are usually plain ASCII. All escaping,
-        // including control characters and Unicode, stays with kotlinx.serialization.
-        for (c in text) {
-            if (c < ' ' || c > '~' || c == '"' || c == '\\') {
-                writeUtf8((element ?: JsonPrimitive(text)).toString())
-                return
+    private const val HEX = "0123456789abcdef"
+
+    // Copy unescaped spans, including non-ASCII text, straight into the wire buffer.
+    // This avoids allocating an escaped copy of long transcripts and tool output.
+    private fun Buffer.appendString(text: String) {
+        writeByte('"'.code)
+        var start = 0
+        for (i in text.indices) {
+            val c = text[i]
+            if (c >= ' ' && c != '"' && c != '\\') continue
+            if (i > start) writeUtf8(text, start, i)
+            writeByte('\\'.code)
+            when (c) {
+                '"', '\\' -> writeByte(c.code)
+                '\b' -> writeByte('b'.code)
+                '\t' -> writeByte('t'.code)
+                '\n' -> writeByte('n'.code)
+                '\u000c' -> writeByte('f'.code)
+                '\r' -> writeByte('r'.code)
+                else -> {
+                    writeUtf8("u00")
+                    writeByte(HEX[c.code ushr 4].code)
+                    writeByte(HEX[c.code and 15].code)
+                }
             }
+            start = i + 1
         }
-        writeByte('"'.code).writeUtf8(text).writeByte('"'.code)
+        if (start < text.length) writeUtf8(text, start, text.length)
+        writeByte('"'.code)
     }
 
     private fun Buffer.appendElement(value: JsonElement) {
@@ -56,7 +75,7 @@ internal object ModelWireBytes {
                 writeByte(']'.code)
             }
             is JsonPrimitive -> {
-                if (value.isString) appendString(value.content, value)
+                if (value.isString) appendString(value.content)
                 else writeUtf8(value.toString())
             }
         }

@@ -12,7 +12,8 @@ const mobileCss = readFileSync(new URL("../android/mobile.css", import.meta.url)
 
 // Exercise the injected script and its real pointer listeners. Deliberately
 // leave the native pane mounted after a toggle to simulate a slow renderer.
-function sheet(right = false) {
+function sheet(right = false, scoped = false) {
+  let broadScans = 0;
   let now = 0, id = 0, reads = 0, toggles = 0, overlay = false, captured = 0;
   const frames = new Map<number, Function>();
   const timers = new Map<number, Function>();
@@ -73,6 +74,8 @@ function sheet(right = false) {
       querySelectorAll(s: string) {
         if (overlay && s.includes("dialog[open]")) return [element()];
         if (right && s.startsWith("aside[")) return [panel];
+        if (scoped && s === "button[data-app-shell-workspace-layout-toggle][aria-label]") return [button];
+        if (s === "button[aria-label]") broadScans++;
         if (s === "button[aria-label]" || (!right && s.includes("aria-expanded"))) return [button];
         return [];
       },
@@ -106,6 +109,7 @@ function sheet(right = false) {
   return {
     handle, panel, shade, window, click, pointer, frames, timers, flush,
     block: () => { overlay = true; },
+    broadScans: () => broadScans,
     stats: () => ({ reads, toggles, captured }),
     offset: () => panel.style[right ? "--codex-right-drag" : "--codex-drag-x"],
   };
@@ -354,4 +358,14 @@ test("custom sidebar dropdown bypassing hover wrapper opens on tap and never on 
     expect(s.stats().toggles).toBe(kind==="swipe"?1:0);
   }
   for(const bad of ["",directTrigger+code,code+code])expect(()=>patchDirectDrawerMenus(bad)).toThrow();
+});
+
+test("a labeled workspace toggle avoids scanning every chat button while retaining the legacy fallback", () => {
+  for (const scoped of [true, false]) {
+    const f = sheet(true, scoped);
+    expect(f.broadScans()).toBe(scoped ? 0 : 1);
+    expect(f.window.__codexMobile.closeIfOpen()).toBe(true);
+    expect(f.stats().toggles).toBe(1);
+    expect(f.broadScans()).toBe(scoped ? 0 : 2);
+  }
 });

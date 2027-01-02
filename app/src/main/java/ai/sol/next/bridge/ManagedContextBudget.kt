@@ -3,6 +3,7 @@ package ai.sol.next.bridge
 
 import kotlinx.serialization.json.*
 import okio.utf8Size
+import java.util.IdentityHashMap
 
 /** Limit the outgoing managed request only. Never mutate the stored Responses history. */
 internal object ManagedContextBudget {
@@ -35,14 +36,26 @@ internal object ManagedContextBudget {
         return bytes
     }
 
-    internal fun encodedSize(value: JsonElement): Long = when (value) {
-        is JsonPrimitive -> if (value.isString) quoted(value.content) else value.content.utf8Size()
-        is JsonObject -> 2L + (value.size - 1).coerceAtLeast(0) +
-            value.entries.sumOf { (k, v) -> quoted(k) + 1L + encodedSize(v) }
-        is JsonArray -> 2L + (value.size - 1).coerceAtLeast(0) + value.sumOf(::encodedSize)
+    // The full turn and the successive excerpt sizes can share the exact same frame.
+    // Only memoize immutable long strings during one fit; never retain an account's payload.
+    private class SizeCounter {
+        private var measured: IdentityHashMap<String, Long>? = null
+
+        private fun stringSize(text: String): Long {
+            if (text.length < 4096) return quoted(text)
+            val lengths = measured ?: IdentityHashMap<String, Long>(4).also { measured = it }
+            return lengths.getOrPut(text) { quoted(text) }
+        }
+
+        fun size(value: JsonElement): Long = when (value) {
+            is JsonPrimitive -> if (value.isString) stringSize(value.content) else value.content.utf8Size()
+            is JsonObject -> 2L + (value.size - 1).coerceAtLeast(0) +
+                value.entries.sumOf { (k, v) -> quoted(k) + 1L + size(v) }
+            is JsonArray -> 2L + (value.size - 1).coerceAtLeast(0) + value.sumOf { size(it) }
+        }
     }
 
-    private fun cost(value: JsonElement) = encodedSize(value) + 1L // include a separator
+    internal fun encodedSize(value: JsonElement): Long = SizeCounter().size(value)
 
     private data class Group(val first: Int, val end: Int)
     private fun groups(messages: List<JsonObject>): List<Group> = buildList {
@@ -69,7 +82,9 @@ internal object ManagedContextBudget {
     fun fit(wire: JsonObject): JsonObject? {
         val messages = wire.getValue("messages").jsonArray.map { it.jsonObject }
         val base = wire.with("messages", JsonArray(emptyList()))
-        val budget = MAX_BYTES - encodedSize(base) + 1L
+        val measures = SizeCounter()
+        fun cost(value: JsonElement) = measures.size(value) + 1L // include a separator
+        val budget = MAX_BYTES - measures.size(base) + 1L
         if (budget < 1L) return null
         var full = 0L
         for (message in messages) {
@@ -107,13 +122,14 @@ internal object ManagedContextBudget {
         }
         // Make room for the task and recent corrections even when the last turn just says "continue".
         val task = listOfNotNull(users.firstOrNull(), users.getOrNull(users.size - 2)).distinct().filter { it != latest }
-        val reserve = task.sumOf { cost(excerpt(messages[it.first], 1024, false)) }
+        val taskCosts = task.map { cost(excerpt(messages[it.first], 1024, false)) }
+        val reserve = taskCosts.sum()
         if (currentTool != null && !keep(currentTool, 32_768, true, reserve) &&
             !keep(currentTool, 8_192, true, reserve) && !keep(currentTool, 8_192, reserve = reserve) &&
             !keep(currentTool, 512)) return null
         var remainingTask = reserve
-        for (g in task) {
-            remainingTask -= cost(excerpt(messages[g.first], 1024, false))
+        for ((index, g) in task.withIndex()) {
+            remainingTask -= taskCosts[index]
             if (!keep(g, 32_768, reserve = remainingTask)) keep(g, 1024)
         }
         if (lastTool != null && lastTool != currentTool) {
@@ -138,7 +154,7 @@ internal object ManagedContextBudget {
         }
         if (value !is JsonArray) return message
         val texts = value.mapNotNull { (it as? JsonObject)?.str("text") }
-        val raw = texts.joinToString("\n")
+        val raw = texts.singleOrNull() ?: texts.joinToString("\n")
         val status = if (raw.length > limit && message.str("role") == "tool") receipt(raw) else ""
         val text = status + shorten(raw, limit)
         val frame = value.lastOrNull { (it as? JsonObject)?.str("type") == "image_url" }

@@ -243,6 +243,15 @@ class SolCanvasActivity : ComponentActivity() {
                 ai.sol.next.ui.theme.SolOpticsThemeEngine.hydrateEyeCareWarmth(app)
                 // The constructor reads the saved update policy. It never launches an installer.
                 app.otaManager.updateUiEnabled
+                // getSharedPreferences() alone need not wait for its XML to load.
+                // Finish the first access here, never in Activity.onCreate/onResume.
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    runCatching {
+                        app.getSharedPreferences(PREF_LOCALE_SYNC, android.content.Context.MODE_PRIVATE)
+                            .contains(KEY_LAST_SYNCED_OS_APP_LOCALES)
+                    }
+                }
+                Unit
             }.also { mobileUiStores = it }
     }
 
@@ -449,12 +458,12 @@ class SolCanvasActivity : ComponentActivity() {
         }
         val app = application as SolNextApp
         ai.sol.next.i18n.SolLanguage.bindContext(app)
-        reconcileExternalOsAppLocale(app)
         val mobile = ai.sol.next.BuildConfig.SOL_CODEX_MOBILE
         val startup = if (mobile) MobileActivityStartup(mobileStores(app)).also {
             mobileActivityStartup = it
             it.preload(app.appScope)
         } else null
+        reconcileExternalOsAppLocale(app)
         configureGpuWindowAndTouchBoost()
         if (mobile) {
             // Establish edge-to-edge before the first measurement. Applying it from
@@ -1603,13 +1612,18 @@ class SolCanvasActivity : ComponentActivity() {
      */
     private fun reconcileExternalOsAppLocale(app: SolNextApp) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        // The first language effect already reconciles before writing to Android.
+        // On cold starts that effect runs after both stores are ready. Warm resumes
+        // and subsequent configuration changes still adopt external changes here.
+        if (ai.sol.next.BuildConfig.SOL_CODEX_MOBILE &&
+            (mobileActivityStartup?.stores?.ready != true || !app.mobileSettings.read.ready)
+        ) return
         runCatching {
             val lm = getSystemService(android.app.LocaleManager::class.java) ?: return@runCatching
             val prefs = getSharedPreferences(PREF_LOCALE_SYNC, MODE_PRIVATE)
             val osLocales = lm.applicationLocales
             val osTags = osLocales.toLanguageTags()
-            val hasSyncedBefore = prefs.contains(KEY_LAST_SYNCED_OS_APP_LOCALES)
-            val lastSyncedOsTags = if (hasSyncedBefore) prefs.getString(KEY_LAST_SYNCED_OS_APP_LOCALES, "") ?: "" else null
+            val lastSyncedOsTags = prefs.getString(KEY_LAST_SYNCED_OS_APP_LOCALES, null)
 
             if (lastSyncedOsTags == null) {
                 // First run after install/upgrade: if Android Settings already has a per-app locale set, adopt it
@@ -1666,14 +1680,21 @@ class SolCanvasActivity : ComponentActivity() {
             val currentOsLang = if (currentOsLocales.isEmpty) null else resolveFirstSupportedOsLocale(currentOsLocales)
             val desiredLang = if (isAuto) null else resolved
             val prefs = getSharedPreferences(PREF_LOCALE_SYNC, MODE_PRIVATE)
-            if (isAuto) {
-                if (!currentOsLocales.isEmpty) {
+            val applied = when {
+                isAuto && !currentOsLocales.isEmpty -> {
                     lm.applicationLocales = android.os.LocaleList.getEmptyLocaleList()
+                    lm.applicationLocales
                 }
-            } else if (currentOsLang != desiredLang) {
-                lm.applicationLocales = android.os.LocaleList.forLanguageTags(resolved.bcp47Tag)
+                !isAuto && currentOsLang != desiredLang -> {
+                    lm.applicationLocales = android.os.LocaleList.forLanguageTags(resolved.bcp47Tag)
+                    lm.applicationLocales
+                }
+                else -> currentOsLocales
             }
-            prefs.edit().putString(KEY_LAST_SYNCED_OS_APP_LOCALES, lm.applicationLocales.toLanguageTags()).apply()
+            val tags = applied.toLanguageTags()
+            if (prefs.getString(KEY_LAST_SYNCED_OS_APP_LOCALES, null) != tags) {
+                prefs.edit().putString(KEY_LAST_SYNCED_OS_APP_LOCALES, tags).apply()
+            }
         }
     }
 
@@ -1685,9 +1706,10 @@ class SolCanvasActivity : ComponentActivity() {
         desktopKeyHandler?.invoke(event) == true || super.dispatchKeyShortcutEvent(event)
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        val solApp = application as? SolNextApp
-        if (solApp != null && solApp.playbackStopGuard.handleHardwareKeyEvent(event)) {
-            return true
+        // Ordinary typing must not initialize the voice service or read its settings.
+        if (ai.sol.next.os.SolPlaybackStopGuard.isStopKeyCode(event.keyCode)) {
+            val app = application as? SolNextApp
+            if (app?.playbackStopGuard?.handleHardwareKeyEvent(event) == true) return true
         }
         return desktopKeyHandler?.invoke(event) == true || super.dispatchKeyEvent(event)
     }

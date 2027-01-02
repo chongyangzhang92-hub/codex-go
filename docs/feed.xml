@@ -3,9 +3,23 @@
   <title>codex go · Android releases · codex go</title>
   <link href="https://solnext.app/feed.xml" rel="self"/>
   <link href="https://solnext.app/"/>
-  <updated>2027-01-02T00:32:23Z</updated>
+  <updated>2027-01-02T05:02:35Z</updated>
   <id>https://chongyangzhang92-hub.github.io/Sol-Next/</id>
   <author><name>codex go</name><email>chongyangzhang92@gmail.com</email></author>
+  <entry>
+    <title>codex go · Build 1133 · ARM64</title>
+    <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133" />
+    <link rel="related" href="https://solnext.app/try.html?src=press" title="Copy a task in six languages" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/discussions/19" title="codex go launch announcement" />
+    <link rel="related" href="https://dl.solnext.app/fast/" title="Fast ARM64 download" />
+    <link rel="enclosure" type="application/vnd.android.package-archive" href="https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk" length="611947584" title="ARM64 APK" />
+    <link rel="related" href="https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1133/Sol-Next-v0.4.0-build.1133-arm64.apk" title="ARM64 APK on GitHub" />
+    <id>tag:solnext.app,2027-01-02:v0.4.0-build.1133</id>
+    <updated>2027-01-02T05:02:35Z</updated>
+    <summary>[Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.
+[Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.
+[Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.</summary>
+  </entry>
   <entry>
     <title>codex go · Build 1132 · ARM64</title>
     <link href="https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132" />

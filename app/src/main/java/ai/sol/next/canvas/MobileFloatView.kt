@@ -11,6 +11,10 @@ import ai.sol.next.bg.SolMultiVirtualScreenPool.SlotView
 import ai.sol.next.canvas.orbit.overviewStatus
 import ai.sol.next.i18n.SolLabels
 import ai.sol.next.skydive.SkydivePace
+import ai.sol.next.skydive.SkyGlyph
+import ai.sol.next.skydive.SkydiveControlPress
+import ai.sol.next.skydive.skyPressMotion
+import android.graphics.drawable.Drawable
 import ai.sol.next.skydive.SkydiveControlStatus
 import ai.sol.next.skydive.SkydiveLiveHead
 import ai.sol.next.skydive.SkydiveLiveMark
@@ -19,6 +23,7 @@ import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
@@ -167,6 +172,7 @@ private class DockTheme(val dark:Boolean) {
     private fun tone(day:Int,night:Int)=Color.BLACK or if(dark) night else day
     val accent=tone(0x135cce,0x8ebdff)
     val hold=tone(0xf2a600,0xffbb2e)
+    val muted=tone(0x89500a,0xffc66a)
     val cutaway=tone(0xb3213a,0xff8095)
     val landed=tone(0x1fa971,0x38c98b)
     val ink=tone(0x15171c,0xf3f4f7)
@@ -185,9 +191,39 @@ private class DockTheme(val dark:Boolean) {
 /** Glyphs shared by the expanded controls and the compact status badge. */
 private class DockGlyph(c:Context,kind:String):View(c) {
     var symbol=kind
-        set(value){ if(field!=value){field=value;invalidate()} }
+        set(value){ if(field!=value){field=value;refreshIcon();invalidate()} }
     private val brush=Paint(Paint.ANTI_ALIAS_FLAG).apply {strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND}
     private var palette=DockTheme(context.isNight())
+    private var icon:Drawable?=null
+    init { refreshIcon() }
+
+    // Static vectors change with the symbol or palette only, never on the animation clock.
+    private fun refreshIcon(){
+        val glyph=when(symbol){
+            "mic" -> SkyGlyph.MIC
+            "muted" -> SkyGlyph.MIC_OFF
+            "send" -> SkyGlyph.ARROW_UP
+            "stop" -> SkyGlyph.SQUARE
+            "fold" -> SkyGlyph.CHEVRON_DOWN
+            "more","less" -> SkyGlyph.ELLIPSIS
+            else -> null
+        }
+        val color=when(symbol){
+            "muted" -> palette.muted
+            "stop" -> Color.WHITE
+            "send" -> if(palette.dark)palette.sunken else Color.WHITE
+            "fold","more" -> palette.ink2
+            else -> palette.accent
+        }
+        val radius=when(symbol){
+            "stop" -> 8
+            "more","less" -> 12
+            else -> 10
+        }
+        icon=glyph?.drawable(context,color)?.apply {
+            setBounds(-radius,-radius,radius,radius)
+        }
+    }
     private var phase=DockPhase.IDLE
     private var readyIdle=false
     private var started=SystemClock.uptimeMillis()
@@ -200,7 +236,10 @@ private class DockGlyph(c:Context,kind:String):View(c) {
     fun bind(theme:DockTheme,state:DockPhase,ready:Boolean=false){
         if(phase==state && palette===theme && readyIdle==ready)return
         if(phase!=state)started=SystemClock.uptimeMillis()
-        phase=state;palette=theme;readyIdle=ready
+        phase=state;readyIdle=ready
+        val retint=palette.dark!=theme.dark
+        palette=theme
+        if(retint)refreshIcon()
         invalidate()
     }
     private fun paint(color:Int,width:Float=0f):Paint {
@@ -247,42 +286,23 @@ private class DockGlyph(c:Context,kind:String):View(c) {
             }
             "mic","wave","muted" -> {
                 val listening=symbol=="wave"
-                val tint=if(symbol=="muted")p.cutaway else p.accent
-                c.drawCircle(0f,0f,14f,paint(tint,if(listening)0f else 1.25f))
+                val tint=if(symbol=="muted")p.muted else p.accent
+                c.drawCircle(0f,0f,16f,paint(if(listening)tint else tint.opacity(.11f)))
                 if(listening){
                     // The voice service exposes listening state, not microphone samples.
                     for(i in 0..3){
                         val h=if(motion)(3.5+2.4*sin(time*12+i*1.8)).toFloat() else if(i%2==0)2f else 5f
                         val x=-6f+4*i
-                        c.drawLine(x,-h,x,h,paint(Color.WHITE,1.9f))
+                        c.drawLine(x,-h,x,h,paint(if(p.dark)p.sunken else Color.WHITE,1.9f))
                     }
                     if(motion)postInvalidateDelayed(40)
-                } else {
-                    c.drawRoundRect(-2.6f,-7f,2.6f,2f,3f,3f,paint(tint))
-                    c.drawArc(-5f,-5f,5f,5f,0f,180f,false,paint(tint,1.5f))
-                    c.drawLine(0f,5f,0f,7f,brush)
-                    if(symbol=="muted")c.drawLine(-7f,-7f,7f,7f,paint(tint,1.9f))
                 }
             }
-            "stop" -> {
-                c.drawCircle(0f,0f,16f,paint(0xff101114.toInt()))
-                if(p.dark)c.drawCircle(0f,0f,16f,paint(Color.WHITE.opacity(.65f),1f))
-                c.drawRoundRect(-5.4f,-5.4f,5.4f,5.4f,1.6f,1.6f,paint(Color.WHITE))
-            }
-            "send" -> {
-                c.drawCircle(0f,0f,14f,paint(p.accent))
-                c.drawLine(0f,-6f,0f,6f,paint(Color.WHITE,2f))
-                c.drawLine(-5f,-1f,0f,-6f,brush);c.drawLine(0f,-6f,5f,-1f,brush)
-            }
-            "fold" -> {
-                c.drawLine(-5.5f,-5.5f,5.5f,5.5f,paint(p.ink2,1.8f))
-                c.drawLine(-5.5f,5.5f,5.5f,-5.5f,brush)
-            }
-            "more","less" -> {
-                if(symbol=="less")c.drawCircle(0f,0f,16f,paint(p.accent.opacity(.12f)))
-                for(i in -1..1)c.drawCircle(i*6f,0f,1.65f,paint(if(symbol=="less")p.accent else p.ink2))
-            }
+            "stop" -> c.drawCircle(0f,0f,16f,paint(0xffd5233e.toInt()))
+            "send" -> c.drawCircle(0f,0f,16f,paint(p.accent))
+            "less" -> c.drawCircle(0f,0f,16f,paint(p.accent.opacity(.12f)))
         }
+        icon?.draw(c)
     }
 }
 
@@ -308,17 +328,61 @@ internal class MobileFloatView(
         typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         setSingleLine(true);ellipsize=TextUtils.TruncateAt.END;includeFontPadding=false
     }
+    private val buttonAccessibility=object:View.AccessibilityDelegate(){
+        override fun onInitializeAccessibilityNodeInfo(host:View,info:AccessibilityNodeInfo){
+            super.onInitializeAccessibilityNodeInfo(host,info)
+            info.className=Button::class.java.name
+        }
+    }
+    // View normally accepts a swipe that stays inside a wide button. Keep native pressed,
+    // ripple and scroll handling, but turn a displaced release into CANCEL even on a round trip.
+    private fun View.guardTap(callControl:Boolean=false,usesDraft:Boolean=false){
+        isFocusable=true
+        accessibilityDelegate=buttonAccessibility
+        skyPressMotion()
+        val tap=SkydiveControlPress(ViewConfiguration.get(context).scaledTouchSlop)
+        var revision=0L
+        setOnTouchListener { view,event ->
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN -> {
+                    if(callControl)pressingCallControl=state.liveVoice.active
+                    revision=editorRevision
+                    tap.begin(event.rawX,event.rawY)
+                }
+                MotionEvent.ACTION_MOVE -> tap.update(event)
+                MotionEvent.ACTION_CANCEL -> tap.cancel()
+                MotionEvent.ACTION_UP -> {
+                    tap.update(event)
+                    if(!tap.takeTap() || usesDraft && revision!=editorRevision){
+                        val cancel=MotionEvent.obtain(event)
+                        cancel.action=MotionEvent.ACTION_CANCEL
+                        try { view.onTouchEvent(cancel) } finally { cancel.recycle() }
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+    }
     private fun View.press(action:DockAction){
-        isClickable=true;isFocusable=true;setOnClickListener { act(action) }
+        isClickable=true;isFocusable=true
+        setOnClickListener {
+            if(action!=DockAction.SKYDIVE || state.canStartSkydive)act(action)
+        }
+        if(action!=DockAction.OPEN && action!=DockAction.FOLD)
+            guardTap(action==DockAction.STOP || action==DockAction.HANGUP,action==DockAction.VOICE)
     }
     private fun View.show(value:Boolean){visibility=if(value)VISIBLE else GONE}
+    private fun TextView.fitLabel(minDp:Int=10){
+        setHorizontallyScrolling(false)
+        setAutoSizeTextTypeUniformWithConfiguration(dp(minDp),max(dp(minDp+1),textSize.roundToInt()),
+            max(1,dp(1)/2),android.util.TypedValue.COMPLEX_UNIT_PX)
+    }
     private fun action(label:String,a:DockAction)=line(label,12f).apply {
         // Let the user's font scale through wherever the label fits. On a 274 dp window
         // the segmented buttons have 57 dp each. Avoid hiding the last character or count.
-        setHorizontallyScrolling(false)
         setPadding(dp(3),0,dp(3),0)
-        setAutoSizeTextTypeUniformWithConfiguration(dp(10),max(dp(12),textSize.roundToInt()),
-            max(1,dp(1)/2),android.util.TypedValue.COMPLEX_UNIT_PX)
+        fitLabel()
         background=RippleDrawable(android.content.res.ColorStateList.valueOf(theme.accent.opacity(.2f)),null,ColorDrawable(Color.WHITE))
         press(a)
     }
@@ -326,6 +390,7 @@ internal class MobileFloatView(
     private val handleAccessibility=object:View.AccessibilityDelegate(){
         override fun onInitializeAccessibilityNodeInfo(host:View,info:AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host,info)
+            info.className=Button::class.java.name
             info.addAction(AccessibilityAction.ACTION_SCROLL_LEFT)
             info.addAction(AccessibilityAction.ACTION_SCROLL_RIGHT)
             info.addAction(AccessibilityAction.ACTION_SCROLL_UP)
@@ -355,18 +420,11 @@ internal class MobileFloatView(
     private val caption=line("",13f).apply {maxWidth=dp(114)}
     private val smallMute=DockGlyph(context,"mic").apply {press(DockAction.MUTE)}
     private var pressingCallControl=false
-    private fun View.trackCallControl() {
-        setOnTouchListener { _, event ->
-            if(event.actionMasked==MotionEvent.ACTION_DOWN)pressingCallControl=state.liveVoice.active
-            false
-        }
-    }
-    private val smallStop=DockGlyph(context,"stop").apply {press(DockAction.STOP);trackCallControl()}
+    private val smallStop=DockGlyph(context,"stop").apply {press(DockAction.STOP)}
     private val liveHead=SkydiveLiveHead(context).apply {
         press(DockAction.OPEN)
         setOnTouchListener(moveHandle)
         stop.press(DockAction.STOP)
-        stop.trackCallControl()
         visibility=GONE
     }
     private val resting=SkydiveLiveMark(context).apply {
@@ -388,16 +446,30 @@ internal class MobileFloatView(
     }
     private val headerDot=DockGlyph(context,"orb")
     private val more=DockGlyph(context,"more").apply {press(DockAction.OPTIONS)}
-    private val label=line("",11f).apply { maxWidth=dp(70);setPadding(dp(5),0,dp(3),0) }
+    private val label=line("",11f).apply { maxWidth=dp(70);setPadding(dp(7),dp(3),dp(7),dp(3)) }
+    private var labelTone:Int?=null
+    private fun tintLabel(phase:DockPhase){
+        val tone=when(phase){
+            DockPhase.ERROR -> theme.cutaway
+            DockPhase.PAUSED,DockPhase.WAITING -> if(theme.dark)theme.hold else 0xff864700.toInt()
+            DockPhase.IDLE,DockPhase.DONE -> if(theme.dark)theme.landed else 0xff106949.toInt()
+            else -> theme.accent
+        }
+        if(labelTone==tone)return
+        labelTone=tone
+        label.setTextColor(tone)
+        label.background=box(tone.opacity(.10f),14,Color.TRANSPARENT)
+    }
     private val fold=DockGlyph(context,"fold").apply {
         contentDescription=SolLabels.show("收起，拖动可移动");press(DockAction.FOLD);setOnTouchListener(moveHandle)
     }
     private val bar=row().apply {setPadding(0,0,dp(2),0)}
     private val mic=DockGlyph(context,"mic").apply {press(DockAction.VOICE)}
     private val send=DockGlyph(context,"send").apply {
+        guardTap(usesDraft=true)
         setOnClickListener { submitEditor() }
     }
-    private val stop=DockGlyph(context,"stop").apply {press(DockAction.STOP);trackCallControl()}
+    private val stop=DockGlyph(context,"stop").apply {press(DockAction.STOP)}
     private val answer=line("",13.5f).apply {
         gravity=Gravity.START;setSingleLine(false);setTextIsSelectable(true)
         setPadding(dp(12),dp(9),dp(12),dp(9))
@@ -406,41 +478,51 @@ internal class MobileFloatView(
     private val mark=ImageView(context).apply {
         scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription=SolLabels.show("本次共享画面中的位置提示")
     }
-    private val liveStart=action("",DockAction.SKYDIVE)
-    private val liveEnd=action("",DockAction.HANGUP).apply {trackCallControl()}
-    private val liveSummary=line("",12f).apply {
-        gravity=Gravity.CENTER_VERTICAL or Gravity.START
+    private val startLabel=line("",13f).apply {
         setSingleLine(false)
         maxLines=2
-        setPadding(dp(6),0,dp(3),0)
+        compoundDrawablePadding=dp(8)
+        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
+        fitLabel(11)
+    }
+    // One centred glyph and title, one full-width hit area and one TalkBack node.
+    private val liveStart=row().apply {
+        gravity=Gravity.CENTER
+        setPadding(dp(6),0,dp(6),0)
+        addView(startLabel,LinearLayout.LayoutParams(wrap,full))
+        press(DockAction.SKYDIVE)
+    }
+    private val liveEnd=action("",DockAction.HANGUP).apply { compoundDrawablePadding=dp(4) }
+    private val liveTarget=line("",12f).apply {
+        gravity=Gravity.CENTER_VERTICAL or Gravity.START
+        fitLabel()
+    }
+    private val liveSummary=line("",13f).apply {
+        gravity=Gravity.CENTER_VERTICAL or Gravity.START
+        setHorizontallyScrolling(false)
         accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val liveWave=DockGlyph(context,"wave").apply {
-        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
-        setOnClickListener { if(state.canStartSkydive)act(DockAction.SKYDIVE) }
+    private val liveDetails=column().apply {
+        setPaddingRelative(dp(8),dp(2),dp(4),dp(2))
+        addView(liveTarget,LinearLayout.LayoutParams(full,wrap))
+        addView(liveSummary,LinearLayout.LayoutParams(full,max(dp(21),liveSummary.lineHeight+dp(3))))
     }
     private val voiceStrip=row().apply {
         setPadding(dp(2),dp(2),dp(2),dp(2))
-        addView(liveWave,cell(36,44))
-        addView(liveSummary,weight(maxOf(48,(resources.configuration.fontScale*34).roundToInt())))
-        addView(liveStart,weight(44))
-        addView(liveEnd,cell(80,48))
+        addView(liveStart,LinearLayout.LayoutParams(full,dp(48)))
+        addView(liveDetails,LinearLayout.LayoutParams(0,wrap,1f))
+        addView(liveEnd,cell(96,48))
     }
     private fun destination(screen:DockScreen?) =
-        if(screen==null)SolLabels.show("虚拟屏") else "${SolLabels.show("屏")} ${screen.number}"
-
-    private fun summary(s:DockState,destination:String):String {
-        val mode=if(s.liveVoice.session?.worker==true)SolLabels.show("虚拟屏任务") else "Skydive"
-        return "$mode · $destination\n${s.liveVoice.statusText.ifBlank { s.compactLabel }}"
-    }
+        if(screen==null)SolLabels.localized("虚拟屏","Screens") else "${SolLabels.show("屏")} ${screen.number}"
 
     /** Keep controls, editor, preview and drag geometry intact for speech updates. */
     fun updateVoiceText(next:DockState):Boolean {
         if(state==next)return true
         if(!next.showsVoiceText || !state.onlyVoiceText(next) || theme.dark!=context.isNight())return false
         if(next.liveVoice.active) {
-            // This label has a fixed, font-scaled height.
-            liveSummary.text=summary(next,destination(next.liveVoice.target))
+            // One dedicated line: a long target can never crowd the current voice state out.
+            liveSummary.text=next.liveVoice.statusText.ifBlank { next.compactLabel }
         } else {
             if(status.visibility!=VISIBLE || status.width<=0 || status.height<=0)return false
             status.text=next.status
@@ -458,24 +540,24 @@ internal class MobileFloatView(
         if(!active && !s.canStartSkydive)return
         val target=if(active)voice.target else s.monitor
         val destination=destination(target)
-        liveWave.symbol=if(active && !voice.muted && (voice.speaking || voice.listening))"wave" else "mic"
-        liveWave.bind(theme,s.phase)
         liveStart.show(!active)
-        liveSummary.show(active)
-        liveWave.show(!active)
-        liveStart.text="Skydive ${SolLabels.show("实时语音")}  ·  $destination"
-        liveStart.setTextColor(theme.accent)
-        liveSummary.setTextColor(theme.ink)
-        liveSummary.text=summary(s,destination)
-        liveEnd.text=SolLabels.show("结束会话")
+        liveDetails.show(active)
+        if(!active){
+            startLabel.text="Skydive ${SolLabels.show("实时语音")} · $destination"
+            liveStart.contentDescription=startLabel.text
+            return
+        }
+        val mode=if(voice.session?.worker==true)SolLabels.show("虚拟屏任务") else "Skydive"
+        liveTarget.text="$mode · $destination"
+        liveSummary.text=voice.statusText.ifBlank { s.compactLabel }
+        liveEnd.text=SolLabels.localized("结束会话","End call")
         liveEnd.contentDescription=liveEnd.text
         liveEnd.setTextColor(theme.cutaway)
-        voiceStrip.background=box(theme.accent.opacity(.08f),16,theme.accent.opacity(.19f))
     }
     private val grid=column()
     val live=DockLiveView(context).apply {
         isClickable=true
-        isFocusable=true
+        guardTap()
         clipToOutline=true
         background=box(0xff141922.toInt(),14)
     }
@@ -483,8 +565,8 @@ internal class MobileFloatView(
     private val monitorButtons=column()
     private val monitorCard=row().apply {
         setPadding(dp(5),dp(5),dp(5),dp(5))
-        addView(live,weight(168,1.05f))
-        addView(monitorButtons,weight(168,1f).apply { leftMargin=dp(6) })
+        addView(live,weight(184,1.05f))
+        addView(monitorButtons,weight(184,1f).apply { marginStart=dp(6) })
     }
     private fun updateMonitor(screen:DockScreen,previous:DockScreen?,retint:Boolean) {
         val summary="${SolLabels.show("屏")} ${screen.number} · ${SolLabels.show(if(screen.waiting)"等待确认" else screen.status)}"
@@ -502,17 +584,19 @@ internal class MobileFloatView(
         monitorCard.background=box(theme.sunken,17)
         live.setOnClickListener { select(screen) }
         monitorButtons.addView(line(summary,12f).apply {
+            fitLabel()
             setTextColor(theme.ink)
             accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
-        },LinearLayout.LayoutParams(full,dp(24)))
+        },LinearLayout.LayoutParams(full,dp(28)))
         fun button(label:String,tone:Int,click:()->Unit) {
             monitorButtons.addView(line(SolLabels.show(label),12f).apply {
+                setSingleLine(false);maxLines=2;fitLabel()
                 setTextColor(tone)
-                isFocusable=true
+                guardTap()
                 setOnClickListener { click() }
                 background=RippleDrawable(android.content.res.ColorStateList.valueOf(tone.opacity(.14f)),
                     box(tone.opacity(.08f),11,Color.TRANSPARENT),null)
-            },LinearLayout.LayoutParams(full,dp(44)).apply { topMargin=dp(4) })
+            },LinearLayout.LayoutParams(full,dp(48)).apply { topMargin=dp(4) })
         }
         if(screen.active && !screen.manual)button("接管",theme.accent){onMonitor?.invoke(DockMonitorAction.TAKE,screen)}
         else button("打开虚拟屏",theme.accent){select(screen)}
@@ -539,21 +623,21 @@ internal class MobileFloatView(
     private val balanced=action("均衡",DockAction.BALANCED)
     private val careful=action("审慎",DockAction.DELIBERATE)
     private val paceRow=row().apply {
-        addView(quick,weight(46));addView(balanced,weight(46));addView(careful,weight(46))
+        addView(quick,weight(48));addView(balanced,weight(48));addView(careful,weight(48))
     }
     private val options=column().apply {
         setPadding(dp(5),dp(3),dp(5),dp(3))
         addView(paceTitle,LinearLayout.LayoutParams(full,dp(28)))
         addView(paceRow,LinearLayout.LayoutParams(full,wrap))
-        addView(clearInk,LinearLayout.LayoutParams(full,dp(46)))
-        addView(close,LinearLayout.LayoutParams(full,dp(46)))
+        addView(clearInk,LinearLayout.LayoutParams(full,dp(48)))
+        addView(close,LinearLayout.LayoutParams(full,dp(48)))
     }
     private fun bindOptions(s:DockState) {
         val direct=s.liveVoice.session?.worker!=true
         val pace=direct && !s.sharing && !s.confirm && !s.control
         val canHide=!s.needsStop && !s.confirm && s.monitor==null
         val ink=s.liveVoice.active && direct
-        more.show(pace || canHide || ink || (s.monitor==null && !s.liveVoice.active))
+        more.show(pace || canHide || ink)
         more.symbol=if(s.options)"less" else "more"
         more.contentDescription=SolLabels.show(if(s.options)"收起更多操作" else "更多操作")
         more.isSelected=s.options
@@ -561,20 +645,21 @@ internal class MobileFloatView(
         if(!s.options)return
         options.background=box(theme.sunken,16)
         paceTitle.show(pace);paceRow.show(pace)
-        paceTitle.text=SolLabels.show("操作节奏");paceTitle.setTextColor(theme.ink2)
-        fun option(view:TextView,label:String,value:SkydivePace) {
+        paceTitle.text=SolLabels.localized("操作节奏","Pace");paceTitle.setTextColor(theme.ink2)
+        fun option(view:TextView,label:String,en:String,value:SkydivePace) {
             val selected=s.pace==value
-            view.text=SolLabels.show(label)
+            view.text=SolLabels.localized(label,en)
             view.isSelected=selected
             view.setTextColor(if(selected)theme.accent else theme.ink2)
-            view.background=box(if(selected)theme.surface else Color.TRANSPARENT,12,
-                if(selected)theme.accent.opacity(.25f) else Color.TRANSPARENT)
+            view.background=RippleDrawable(android.content.res.ColorStateList.valueOf(theme.accent.opacity(.16f)),
+                box(if(selected)theme.surface else Color.TRANSPARENT,12,
+                    if(selected)theme.accent.opacity(.35f) else Color.TRANSPARENT),null)
         }
-        option(quick,"快速",SkydivePace.FAST)
-        option(balanced,"均衡",SkydivePace.BALANCED)
-        option(careful,"审慎",SkydivePace.DELIBERATE)
-        clearInk.show(ink);clearInk.text=SolLabels.show("清除标记");clearInk.setTextColor(theme.accent)
-        close.show(canHide);close.text=SolLabels.show("隐藏悬浮窗")
+        option(quick,"快速","Fast",SkydivePace.FAST)
+        option(balanced,"均衡","Balanced",SkydivePace.BALANCED)
+        option(careful,"审慎","Careful",SkydivePace.DELIBERATE)
+        clearInk.show(ink);clearInk.text=SolLabels.localized("清除标记","Clear marks");clearInk.setTextColor(theme.accent)
+        close.show(canHide);close.text=SolLabels.localized("隐藏悬浮窗","Hide overlay")
     }
     private val read=action("朗读",DockAction.READ)
     private val status=line("",12f).apply {
@@ -582,7 +667,27 @@ internal class MobileFloatView(
         setPadding(dp(3),dp(6),dp(3),0)
         accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
     }
+    private var editorPrompt=""
+    // The overlay has a fixed height between binds. Shorten only the placeholder when
+    // necessary. The editor, its selection and its multiline input connection stay intact.
+    private fun fitEditorPrompt(content:Int) {
+        // Send is hidden whenever a hint can be visible.
+        val room=(content-bar.paddingLeft-bar.paddingRight-mic.layoutParams.width-
+            input.compoundPaddingLeft-input.compoundPaddingRight-dp(2)).coerceAtLeast(1)
+        val shown=if(input.paint.measureText(editorPrompt)<=room)editorPrompt else {
+            val compact=if(state.liveVoice.active || state.control || state.confirm || state.monitor!=null)
+                SolLabels.localized("指令","Command") else SolLabels.localized("输入","Type")
+            if(input.paint.measureText(compact)<=room)compact
+            else TextUtils.ellipsize(SolLabels.localized("输入","Type"),input.paint,room.toFloat(),TextUtils.TruncateAt.END)
+        }
+        if(!TextUtils.equals(input.hint,shown))input.hint=shown
+    }
     val input:EditText=object : EditText(context) {
+        override fun onInitializeAccessibilityNodeInfo(info:AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            info.hintText=editorPrompt
+            if(info.isShowingHintText)info.text=editorPrompt
+        }
         override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
             super.onWindowFocusChanged(hasWindowFocus)
             if (hasWindowFocus) ai.sol.next.canvas.orbit.SolImeFocusHelper.onDockWindowFocused(this)
@@ -590,6 +695,7 @@ internal class MobileFloatView(
         // TextView marks every multiline connection as no-action, even with ACTION_SEND.
         override fun onCreateInputConnection(outAttrs:EditorInfo):android.view.inputmethod.InputConnection? {
             val connection=super.onCreateInputConnection(outAttrs) ?: return null
+            outAttrs.hintText=editorPrompt
             outAttrs.imeOptions=outAttrs.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION.inv()
             val owner=state.editorOwner()
             return object : android.view.inputmethod.InputConnectionWrapper(connection,false) {
@@ -668,10 +774,10 @@ internal class MobileFloatView(
         smallStop.show(state.needsStop || state.tracked!=null)
         send.contentDescription=when {
             state.liveVoice.active -> SolLabels.show("发送到当前会话")
-            state.monitor!=null -> "${SolLabels.show("补充指令")} · ${SolLabels.show("屏")} ${state.monitor?.number}"
+            state.monitor!=null -> "${SolLabels.localized("补充指令","Add a command")} · ${SolLabels.show("屏")} ${state.monitor?.number}"
             state.confirm && state.freefall -> SolLabels.show("确认仅接管当前应用")
             state.confirm -> SolLabels.show("确认接管")
-            state.control -> SolLabels.show("补充指令")
+            state.control -> SolLabels.localized("补充指令","Add a command")
             state.sharing -> SolLabels.show("发送提问")
             else -> SolLabels.show("带入对话")
         }
@@ -696,19 +802,46 @@ internal class MobileFloatView(
         tools.background=box(theme.sunken,15)
         answer.background=box(theme.sunken,10)
         for(view in listOf(caption,title,answer,share,control,screens,read))view.setTextColor(theme.ink)
-        for(view in listOf(label,status,close))view.setTextColor(theme.ink2)
+        for(view in listOf(status,close))view.setTextColor(theme.ink2)
+        voiceStrip.background=box(theme.accent.opacity(.07f),17,theme.accent.opacity(.16f))
+        startLabel.setTextColor(theme.accent)
+        startLabel.setCompoundDrawablesRelative(SkyGlyph.AUDIO_LINES.drawable(context,theme.accent,20),null,null,null)
+        liveStart.background=RippleDrawable(android.content.res.ColorStateList.valueOf(theme.accent.opacity(.14f)),
+            null,box(Color.WHITE,15,Color.TRANSPARENT))
+        liveTarget.setTextColor(theme.ink2)
+        liveSummary.setTextColor(theme.ink)
+        liveEnd.setCompoundDrawablesRelative(SkyGlyph.PHONE_OFF.drawable(context,theme.cutaway,16),null,null,null)
+        liveEnd.background=RippleDrawable(android.content.res.ColorStateList.valueOf(theme.cutaway.opacity(.18f)),
+            box(theme.cutaway.opacity(.09f),15,Color.TRANSPARENT),null)
+        fun tile(view:TextView,glyph:SkyGlyph){
+            view.setCompoundDrawablesRelative(null,glyph.drawable(context,theme.accent,18),null,null)
+            val fill=StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_selected),box(theme.accent.opacity(.10f),12,theme.accent.opacity(.28f)))
+                addState(intArrayOf(),box(Color.TRANSPARENT,12,Color.TRANSPARENT))
+            }
+            view.background=RippleDrawable(android.content.res.ColorStateList.valueOf(theme.accent.opacity(.18f)),
+                fill,box(Color.WHITE,12,Color.TRANSPARENT))
+            view.setSingleLine(false)
+            view.maxLines=2
+            view.setPadding(dp(2),dp(6),dp(2),dp(3))
+            view.compoundDrawablePadding=dp(2)
+        }
+        tile(share,SkyGlyph.SCREEN_SHARE)
+        tile(control,SkyGlyph.MOUSE_POINTER_2)
+        tile(freefall,SkyGlyph.APP_WINDOW)
+        tile(screens,SkyGlyph.SMARTPHONE)
         input.setTextColor(theme.ink);input.setHintTextColor(theme.ink2)
         input.textCursorDrawable=GradientDrawable().apply {setColor(theme.accent);setSize(dp(2),dp(15))}
         freefall.setTextColor(theme.ink)
-        freefall.background=RippleDrawable(android.content.res.ColorStateList.valueOf(theme.accent.opacity(.28f)),
-            box(theme.accent.opacity(.10f),12,theme.accent.opacity(.26f)),null)
         updateField()
     }
     init {
         setPadding(dp(6),dp(6),dp(6),dp(8))
         for(handle in listOf(badge,header,fold,liveHead,resting))handle.accessibilityDelegate=handleAccessibility
+        for(decoration in listOf(title,headerDot,label,caption))
+            decoration.importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
         badge.addView(launcher,cell(44,44))
-        badge.addView(caption);badge.addView(smallMute,cell(46,48));badge.addView(smallStop,cell(48,48))
+        badge.addView(caption);badge.addView(smallMute,cell(48,48));badge.addView(smallStop,cell(48,48))
         compact.addView(badge,LinearLayout.LayoutParams(wrap,dp(50)))
         compact.addView(liveHead,LinearLayout.LayoutParams(wrap,wrap))
         compact.addView(resting,cell(54,54))
@@ -721,8 +854,8 @@ internal class MobileFloatView(
         body.addView(bar,LinearLayout.LayoutParams(full,dp(48)))
         body.addView(voiceStrip,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(6)})
         body.addView(status,LinearLayout.LayoutParams(full,wrap))
-        firstRow.addView(share,weight(44));firstRow.addView(control,weight(44))
-        firstRow.addView(freefall,weight(44,1.1f));firstRow.addView(screens,weight(44))
+        firstRow.addView(share,weight(58));firstRow.addView(control,weight(58))
+        firstRow.addView(freefall,weight(58,1.1f));firstRow.addView(screens,weight(58))
         tools.addView(firstRow,LinearLayout.LayoutParams(full,wrap))
         tools.addView(secondRow,LinearLayout.LayoutParams(full,wrap))
         body.addView(tools,LinearLayout.LayoutParams(full,wrap).apply {topMargin=dp(8)})
@@ -798,6 +931,39 @@ internal class MobileFloatView(
         return DockArea(size.widthPixels.coerceAtLeast(1),size.heightPixels.coerceAtLeast(1))
     }
 
+    // Use the requested text size, not the result of the last autosize pass. Otherwise
+    // a second layout can flip from stacked to horizontal and back again.
+    private val labelPaint=Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun TextView.requestedWidth():Float {
+        labelPaint.set(paint)
+        labelPaint.textSize=autoSizeMaxTextSize.toFloat()
+        return labelPaint.measureText(text,0,text.length)
+    }
+    private fun fitActionRows(content:Int){
+        val large=resources.configuration.fontScale>=1.3f
+        if(tools.visibility==VISIBLE){
+            val tiles=listOf(share,control,freefall,screens)
+            val twoRows=secondRow.visibility==VISIBLE
+            val room=(content-tools.paddingLeft-tools.paddingRight)/(if(twoRows)2 else 4)
+            val multiline=large && twoRows && tiles.any { it.visibility==VISIBLE && it.requestedWidth()+dp(16)>room }
+            val tileHeight=if(multiline)dp(32)+ceil(share.autoSizeMaxTextSize*2.5f).toInt() else dp(58)
+            val pad=dp(if(multiline)8 else 2)
+            for(tile in tiles){
+                if(tile.layoutParams.height!=tileHeight)tile.layoutParams=tile.layoutParams.apply { height=tileHeight }
+                if(tile.paddingLeft!=pad)tile.setPadding(pad,dp(6),pad,dp(3))
+            }
+        }
+        if(options.visibility==VISIBLE && paceRow.visibility==VISIBLE){
+            val choices=listOf(quick,balanced,careful)
+            val room=(content-options.paddingLeft-options.paddingRight)/choices.size
+            val vertical=large && choices.any { it.requestedWidth()+dp(16)>room }
+            if(vertical!=(paceRow.orientation==LinearLayout.VERTICAL)){
+                paceRow.orientation=if(vertical)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                for(choice in choices)choice.layoutParams=if(vertical)LinearLayout.LayoutParams(full,dp(48)) else weight(48)
+            }
+        }
+    }
+
     fun measureWithin(area:DockArea){
         val w=min(dp(if(state.open)364 else 278),(area.width-dp(6)).coerceAtLeast(1))
         val short=area.height<dp(128)
@@ -806,7 +972,14 @@ internal class MobileFloatView(
             val pad=dp(if(w<dp(220))6 else 12)
             panel.setPadding(pad,dp(2),pad,dp(if(short)2 else 10))
             val inside=w-paddingLeft-paddingRight-2*pad
-            val fixed=listOf(fold,stop,more,read).filter{it.visibility==VISIBLE}.sumOf{it.layoutParams.width}
+            // Keep Stop and Fold in reach even on a very thin split screen while reading.
+            val readInBody=inside<4*dp(48) && read.visibility==VISIBLE && stop.visibility==VISIBLE && more.visibility==VISIBLE
+            if(readInBody!=(read.parent===body)){
+                (read.parent as ViewGroup).removeView(read)
+                if(readInBody)body.addView(read,body.indexOfChild(answer),LinearLayout.LayoutParams(full,dp(48)))
+                else header.addView(read,header.indexOfChild(stop),cell(48,48))
+            }
+            val fixed=listOf(fold,stop,more,read).filter{it.visibility==VISIBLE && it.parent===header}.sumOf{it.layoutParams.width}
             // A landscape keyboard can leave less room than two rows. Keep
             // the fold and stop targets beside, instead of above, the editor.
             val beside=area.height<dp(108) && inside-fixed>=dp(158)
@@ -819,19 +992,36 @@ internal class MobileFloatView(
                     else LinearLayout.LayoutParams(full,wrap)
             }
             val content=if(beside)inside-handle else inside
+            if(bar.visibility==VISIBLE)fitEditorPrompt(content)
+            val stack=state.liveVoice.active && content<dp(218)
+            if(stack!=(voiceStrip.orientation==LinearLayout.VERTICAL)){
+                voiceStrip.orientation=if(stack)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                liveDetails.layoutParams=if(stack)LinearLayout.LayoutParams(full,wrap)
+                    else LinearLayout.LayoutParams(0,wrap,1f)
+                liveEnd.layoutParams=if(stack)cell(108,48).apply { gravity=Gravity.CENTER_HORIZONTAL } else cell(96,48)
+            }
             val remaining=if(beside)0 else content-fixed
             headerDot.show(remaining>=dp(38))
-            title.show(!beside && remaining>=dp(106))
-            label.show(remaining>=dp(158) || remaining in dp(82)..dp(105))
-            label.maxWidth=(remaining-dp(if(title.visibility==VISIBLE)106 else 38)).coerceIn(1,dp(86))
-            val row=if(content<dp(238))secondRow else firstRow
+            // Use actual glyph widths so large text never squeezes the title into an ellipsis.
+            fun TextView.captionWidth()=ceil(paint.measureText(text,0,text.length)).toInt()+
+                paddingLeft+paddingRight+dp(3)
+            val space=remaining-dp(38)
+            val titleWidth=title.captionWidth()
+            val showTitle=space>=titleWidth
+            title.visibility=if(showTitle)VISIBLE else INVISIBLE
+            val badgeRoom=space-(if(showTitle)titleWidth+dp(4) else 0)
+            label.show(label.text.isNotEmpty() && badgeRoom>=label.captionWidth())
+            if(label.maxWidth!=badgeRoom.coerceAtLeast(1))label.maxWidth=badgeRoom.coerceAtLeast(1)
+            val tileWidth=dp((64f*resources.configuration.fontScale.coerceIn(1f,1.45f)).roundToInt())
+            val row=if(content<4*tileWidth)secondRow else firstRow
             if(freefall.parent!==row){
                 for(button in listOf(freefall,screens)){
                     (button.parent as ViewGroup).removeView(button)
-                    row.addView(button,weight(44,if(button===freefall)1.1f else 1f))
+                    row.addView(button,weight(58,if(button===freefall)1.1f else 1f))
                 }
             }
             secondRow.show(row===secondRow && (freefall.visibility==VISIBLE || screens.visibility==VISIBLE))
+            fitActionRows(content)
         } else {
             val room=(w-paddingLeft-paddingRight).coerceAtLeast(1)
             val hasStop=state.needsStop || state.tracked!=null
@@ -841,17 +1031,20 @@ internal class MobileFloatView(
             resting.show(showResting)
             badge.show(!showLive && !showResting)
             // Always reserve the Stop hit target. Thin split screens can unmute after expanding.
-            val micShown=state.liveVoice.active && room>=dp(148)
+            val micShown=state.liveVoice.active && room>=dp(151)
             smallMute.show(micShown)
-            val reserved=dp(7 + (if(hasStop)48 else 0) + (if(micShown)46 else 0))
+            val reserved=dp(7 + (if(hasStop)48 else 0) + (if(micShown)48 else 0))
             val side=(room-reserved).coerceIn(1,dp(44))
             if(launcher.layoutParams.width!=side)launcher.layoutParams=LinearLayout.LayoutParams(side,dp(44))
             val textRoom=room-reserved-side
             caption.show(textRoom>=dp(42))
             caption.maxWidth=textRoom.coerceIn(1,dp(114))
         }
+        // Keep the last choice and hide control in view when the larger menu fits the display.
+        val extra=if(state.open && options.visibility==VISIBLE && paceRow.visibility==VISIBLE &&
+            paceRow.orientation==LinearLayout.VERTICAL)2*dp(48) else 0
         measure(MeasureSpec.makeMeasureSpec(w,if(state.open)MeasureSpec.EXACTLY else MeasureSpec.AT_MOST),
-            MeasureSpec.makeMeasureSpec(min(area.height,dp(540)),MeasureSpec.AT_MOST))
+            MeasureSpec.makeMeasureSpec(min(area.height,dp(540)+extra),MeasureSpec.AT_MOST))
     }
 
     private var removeBackCallback:(()->Unit)?=null
@@ -920,21 +1113,23 @@ internal class MobileFloatView(
         for(item in s.screens)grid.addView(row().apply {
             background=box(theme.sunken,13,Color.TRANSPARENT)
             addView(line("${SolLabels.show("屏")} ${item.number}  ·  ${SolLabels.show(item.status)}",13f).apply {
+                setSingleLine(false);maxLines=2;fitLabel()
                 setOnClickListener{select(item)}
-                isFocusable=true
-            },weight(46,1.45f))
+                guardTap()
+            },weight(48,1.45f))
             if(!s.sharing && !s.working && !s.voiceActive && !s.speaking) {
                 addView(line(SolLabels.show("预览"),13f).apply {
+                    fitLabel()
                     setTextColor(theme.accent)
                     contentDescription="${SolLabels.show("预览")} · ${SolLabels.show("屏")} ${item.number}"
-                    isFocusable=true
+                    guardTap()
                     setOnClickListener{onMonitor?.invoke(DockMonitorAction.WATCH,item)}
-                },weight(46))
+                },weight(48))
             }
         },LinearLayout.LayoutParams(full,wrap).apply {bottomMargin=dp(4)})
         grid.addView(row().apply {
-            addView(action(SolLabels.show("进入对话"),DockAction.CHAT),weight(44))
-            addView(action(SolLabels.show("虚拟屏任务"),DockAction.TASK),weight(44))
+            addView(action(SolLabels.show("进入对话"),DockAction.CHAT),weight(48))
+            addView(action(SolLabels.show("虚拟屏任务"),DockAction.TASK),weight(48))
         })
     }
     fun bind(s:DockState) {
@@ -959,7 +1154,7 @@ internal class MobileFloatView(
         mic.bind(theme,phase);fold.bind(theme,phase);send.bind(theme,phase)
         stop.bind(theme,phase);smallStop.bind(theme,phase)
         val foldDesc=SolLabels.show("最小化，拖动可移动")
-        header.contentDescription=foldDesc;fold.contentDescription=foldDesc
+        fold.contentDescription=foldDesc
         mark.contentDescription=SolLabels.show("本次共享画面中的位置提示")
         compact.show(!s.open);panel.show(s.open)
         if(before.marked!==s.marked)mark.setImageBitmap(s.marked)
@@ -992,14 +1187,14 @@ internal class MobileFloatView(
             s.answer.isNotBlank() -> SolLabels.show("已回复")
             else -> SolLabels.show("就绪")
         }
-        headerDot.contentDescription=labelText
         label.text=labelText
-        input.hint=when {
+        tintLabel(phase)
+        editorPrompt=when {
             s.liveVoice.active -> SolLabels.show(if(s.liveVoice.busy || s.liveVoice.session?.worker==true)"补充或纠正指令" else "输入指令")
-            s.control -> SolLabels.show("补充指令")
-            s.confirm -> SolLabels.show("输入要执行的操作")
-            active -> SolLabels.show("说话或打字")
-            else -> SolLabels.show("你想做什么？")
+            s.control -> SolLabels.localized("补充指令","Add a command")
+            s.confirm -> SolLabels.localized("输入要执行的操作","What should I do?")
+            active -> SolLabels.localized("说话或打字","Speak or type")
+            else -> SolLabels.localized("你想做什么？","What can I do?")
         }
         mic.symbol=when {
             s.liveVoice.active && s.liveVoice.muted -> "muted"
@@ -1007,14 +1202,22 @@ internal class MobileFloatView(
             s.voiceActive -> "wave"
             else -> "mic"
         }
-        share.text=if(s.sharing) SolLabels.show("停止共享") else SolLabels.show("共享屏幕")
+        share.text=if(s.sharing) SolLabels.show("停止共享") else SolLabels.localized("共享屏幕","Share screen")
+        share.isSelected=s.sharing
         share.show(!s.control && !s.confirm)
-        control.text=when {s.control->SolLabels.show("立即接回");s.confirm->SolLabels.show("取消接管");else->SolLabels.show("接管主屏")}
-        control.setTextColor(if(s.confirm||s.control)theme.cutaway else theme.ink)
-        freefall.text=SolLabels.show("接管应用")
-        freefall.contentDescription=SolLabels.show("接管当前应用，点按后需确认")
+        control.text=when {s.control->SolLabels.localized("立即接回","Take back");s.confirm->SolLabels.localized("取消接管","Cancel");else->SolLabels.localized("接管主屏","Control screen")}
+        val handBack=s.confirm||s.control
+        control.setTextColor(if(handBack)theme.cutaway else theme.ink)
+        if(retint || !before.open || s.confirm!=before.confirm || s.control!=before.control) {
+            val icon=when { s.control->SkyGlyph.CORNER_DOWN_LEFT; s.confirm->SkyGlyph.CIRCLE_X; else->SkyGlyph.MOUSE_POINTER_2 }
+            control.setCompoundDrawablesRelative(null,icon.drawable(context,if(handBack)theme.cutaway else theme.accent,18),null,null)
+        }
+        freefall.text=SolLabels.localized("接管应用","Control app")
+        freefall.contentDescription=SolLabels.localized("接管当前应用，点按后需确认","Control the current app after confirmation")
         freefall.show(s.showFreefall)
-        screens.text=when {s.grid->SolLabels.show("收起");s.screens.isEmpty()->SolLabels.show("虚拟屏");else->"${SolLabels.show("虚拟屏")} ${s.screens.size}"}
+        screens.text=when {s.grid->SolLabels.show("收起");s.screens.isEmpty()->SolLabels.localized("虚拟屏","Screens");else->"${SolLabels.localized("虚拟屏","Screens")} ${s.screens.size}"}
+        screens.isSelected=s.grid
+        screens.contentDescription=if(s.grid)SolLabels.localized("收起虚拟屏列表","Collapse screen list") else screens.text
         screens.show(s.showScreenPicker)
         read.show(s.answer.isNotBlank()&&!s.confirm&&!s.control)
         read.text=if(s.speaking) SolLabels.show("停读") else SolLabels.show("朗读")
@@ -1038,13 +1241,13 @@ internal class MobileFloatView(
             if(before.monitor!=screen || refresh || lastGridLangSignature!=currentGridLangSignature())
                 updateMonitor(screen,before.monitor,refresh)
             if(!s.liveVoice.active) {
-                input.hint="${SolLabels.show("屏")} ${screen.number} · ${SolLabels.show("补充指令")}"
+                editorPrompt="${SolLabels.show("屏")} ${screen.number} · ${SolLabels.localized("补充指令","Add a command")}"
                 label.text=SolLabels.show(if(screen.waiting)"等待确认" else screen.status)
-                headerDot.contentDescription=label.text
             }
             read.show(false)
             close.show(false)
         }
+        header.contentDescription="Skydive · ${label.text} · $foldDesc"
         if(before.monitor?.key!=screen?.key || before.options!=s.options ||
             before.liveVoice.session!==s.liveVoice.session)scroll.scrollTo(0,0)
         val showGrid=s.grid&&s.showScreenPicker&&screen==null&&!s.liveVoice.active

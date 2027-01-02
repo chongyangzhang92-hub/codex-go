@@ -33,6 +33,22 @@ class ManagedModelChoicesTest {
         assertNull(listOf(offline).previewModel(null, null))
     }
 
+    @Test fun pausedSavedChoiceIsSearchableWithoutRatesOrConsentAndRecoversOnRefresh() {
+        val paused = recommended.copy(available = false, officialInputUsdPerMillion = "3", officialOutputUsdPerMillion = "4")
+        val catalog = listOf(paused, standard)
+        for (order in ManagedModelOrder.entries) {
+            assertEquals(listOf(standard, paused), catalog.modelResults("", order))
+            assertEquals(listOf(paused), catalog.modelResults("beta", order))
+            assertEquals(emptyList<ModelServiceModel>(), catalog.modelResults("beta", order, onlyAvailable = true))
+        }
+        assertEquals(paused, catalog.previewModel(null, recommended.id))
+        assertNull(paused.rateComparison())
+        assertFalse(catalog.stillOffers(recommended))
+        assertFalse(models.stillOffers(paused))
+        assertEquals(recommended, models.previewModel(null, recommended.id))
+        assertTrue(models.stillOffers(recommended))
+    }
+
     @Test fun noSilentFallbackOrConsentToChangedPricesAfterActivation() {
         assertTrue(models.reversed().stillOffers(standard))
         assertTrue(models.stillOffers(standard.copy(recommended = true)))

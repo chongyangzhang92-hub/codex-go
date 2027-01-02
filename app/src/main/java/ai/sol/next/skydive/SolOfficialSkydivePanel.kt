@@ -20,11 +20,18 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,32 +74,93 @@ internal fun SolOfficialSkydiveState.accountBadge(): String = when {
 }
 
 @Composable
+private fun SkydiveStatusLine(text: String, tone: Color, glyph: SkyGlyph, connecting: Boolean = false) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        color = tone.copy(alpha = .08f), contentColor = tone, shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (connecting) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = tone, strokeWidth = 2.dp)
+            } else {
+                Icon(painterResource(glyph.resId), contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Text(text, modifier = Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp)
+        }
+    }
+}
+
+@Composable
 internal fun OfficialSkydiveStatus(state: SolOfficialSkydiveState, accent: Color, error: Color) {
     if (state.canStop) {
-        Text(
-            text = state.statusText,
-            color = accent,
-            fontSize = 12.sp,
-        )
+        val glyph = when {
+            !state.voiceMode -> SkyGlyph.MONITOR
+            state.muted -> SkyGlyph.MIC_OFF
+            else -> SkyGlyph.AUDIO_LINES
+        }
+        val status = if (state.statusText.isBlank()) state.accountBadge() else state.statusText
+        SkydiveStatusLine(status, accent, glyph, state.connecting)
     } else if (state.lastError != null) {
-        Text(text = state.lastError, color = error, fontSize = 12.sp)
+        SkydiveStatusLine(state.lastError, error, SkyGlyph.CIRCLE_X)
         // Starting the fallback service can still fail before it acquires a virtual screen.
         val universalOnScreen by remember {
             SolUniversalSkydiveService.state.map { it.active && it.activeSlotId != null }.distinctUntilChanged()
         }.collectAsState(initial = false)
         if (universalOnScreen) {
-            Text(
-                text = solTr("当前使用全模型虚拟屏模式", "Universal mode is running on the virtual screen"),
-                color = accent,
-                fontSize = 12.sp,
+            SkydiveStatusLine(
+                solTr("当前使用全模型虚拟屏模式", "Universal mode is running on the virtual screen"),
+                accent, SkyGlyph.SMARTPHONE,
             )
         }
     } else {
-        Text(
-            text = solTr("启动时检查官方 Skydive 访问权限", "Skydive access is checked when you start a session"),
-            color = accent,
-            fontSize = 12.sp,
+        SkydiveStatusLine(
+            solTr("启动时检查官方 Skydive 访问权限", "Skydive access is checked when you start a session"),
+            accent, SkyGlyph.SCREEN_SHARE,
         )
+    }
+}
+
+@Composable
+private fun ActiveSkydiveActions(
+    voiceMode: Boolean,
+    muted: Boolean,
+    stopLabel: String,
+    onMute: () -> Unit,
+    onStop: () -> Unit,
+) {
+    // Full rows keep translated stop and mute actions distinct even at large font scales.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (voiceMode) {
+            OutlinedButton(
+                onClick = onMute,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(
+                    painterResource(if (muted) SkyGlyph.MIC_OFF.resId else SkyGlyph.MIC.resId),
+                    null, Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (muted) solTr("取消静音", "Unmute Mic") else solTr("静音麦克风", "Mute Mic"),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Button(
+            onClick = onStop,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBA263F), contentColor = Color.White),
+        ) {
+            Icon(painterResource(SkyGlyph.SQUARE.resId), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stopLabel, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -265,31 +338,13 @@ fun SolOfficialSkydivePanel(
                         )
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (universalState.voiceMode) {
-                            OutlinedButton(
-                                onClick = { SolUniversalSkydiveService.setMuted(!universalState.muted) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    if (universalState.muted) {
-                                        solTr("取消静音", "Unmute Mic")
-                                    } else {
-                                        solTr("静音麦克风", "Mute Mic")
-                                    },
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = { SolUniversalSkydiveService.stop(context) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(solTr("停止全模型 Skydive", "Stop Skydive"))
-                        }
-                    }
+                    ActiveSkydiveActions(
+                        voiceMode = universalState.voiceMode,
+                        muted = universalState.muted,
+                        stopLabel = solTr("停止全模型 Skydive", "Stop Skydive"),
+                        onMute = { SolUniversalSkydiveService.setMuted(!universalState.muted) },
+                        onStop = { SolUniversalSkydiveService.stop(context) },
+                    )
                 }
 
                 if (canPinWidget) {
@@ -595,31 +650,13 @@ fun SolOfficialSkydivePanel(
                             )
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (skydiveState.voiceMode) {
-                                OutlinedButton(
-                                    onClick = { SolOfficialSkydiveService.setMuted(!skydiveState.muted) },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        if (skydiveState.muted) {
-                                            solTr("取消静音", "Unmute Mic")
-                                        } else {
-                                            solTr("静音麦克风", "Mute Mic")
-                                        },
-                                    )
-                                }
-                            }
-                            Button(
-                                onClick = { SolOfficialSkydiveService.stop(context) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(solTr("停止官方原生 Skydive", "Stop Official Native Skydive"))
-                            }
-                        }
+                        ActiveSkydiveActions(
+                            voiceMode = skydiveState.voiceMode,
+                            muted = skydiveState.muted,
+                            stopLabel = solTr("停止官方原生 Skydive", "Stop Official Native Skydive"),
+                            onMute = { SolOfficialSkydiveService.setMuted(!skydiveState.muted) },
+                            onStop = { SolOfficialSkydiveService.stop(context) },
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -152,7 +152,7 @@ internal fun ModelQuickStart(
     val offer = status
     val preview = offer?.models?.previewModel(draftId, selected?.model)
     val linking = offer?.linked == false
-    val noCredit = offer?.linked == true && !offer.creditAvailable
+    val noCredit = preview?.canChoose == true && offer?.linked == true && !offer.creditAvailable
     val media = rememberChatMedia(app, offer)
     var includeMedia by remember(client) { mutableStateOf(true) }
     val canChoose = !currentOnly && preview?.canChoose == true && (linking || offer?.selectable == true)

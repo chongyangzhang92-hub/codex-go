@@ -468,6 +468,12 @@ internal class SolModelServiceClient(
 
     private fun requireCurrent() { if (!current()) throw ModelServiceDenied() }
 
+    internal fun warmConnection(request: Request) {
+        if (selected == null) throw ModelServiceDenied()
+        requireCurrent()
+        transport.warmClient(request).newCall(request).execute().close()
+    }
+
     private fun diagnostic(ticket: Boolean): ManagedExchangeDiagnostic? {
         if (!ai.sol.next.BuildConfig.SOL_CODEX_MOBILE || selected == null) return null
         return ManagedExchangeDiagnostic(ticket) { code, status ->
@@ -676,6 +682,8 @@ internal class SolModelServiceClient(
                     ticket(consent).chat(body, diagnostic(ticket = false), consume)
                 }
             }
+        } catch (failure: ModelServiceUnavailable) {
+            throw failure.checkPausedModel(consent.model) { status().models }
         } finally {
             routeObserver.cancel()
             observer.cancel()

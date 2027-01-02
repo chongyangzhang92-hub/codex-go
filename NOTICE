@@ -25,3 +25,7 @@ Portions of this codebase include components adapted under the Apache License, V
 from open-source projects including NVIDIA Open Computer Agent (https://github.com/NVIDIA/NOCA),
 Mika (https://github.com/wangzan101/mika), and Freefall (https://github.com/walidboulanouar/freefall).
 Original copyright and license notices are retained in their respective source files.
+
+Lucide icons (lucide-static 1.98.0, https://github.com/lucide-icons/lucide).
+SVG shapes adapted to Android vectors for the Skydive controls.
+ISC and MIT licenses are included in app/src/main/assets/licenses/Lucide.txt.

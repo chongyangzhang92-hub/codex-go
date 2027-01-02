@@ -255,6 +255,15 @@ object SolLabels {
         if (lang==SolLanguage.ZH_CN || value.isBlank()) return value
         return SolZeroBlindspotLocalizer.tr(lang,value)
     }
+    /** Reuse the selected app language across overlay windows, even on another display. */
+    internal fun localized(zh:String,en:String):String {
+        val lang=current.value
+        return when(lang) {
+            SolLanguage.ZH_CN -> zh
+            SolLanguage.EN -> en
+            else -> SolZeroBlindspotLocalizer.tr(lang,zh,en)
+        }
+    }
     fun choice(question:String,count:Int,additional:Boolean):String {
         if(fallback!=SolLanguage.RU) return show(question)
         val rows=question.lines().mapNotNull { line ->

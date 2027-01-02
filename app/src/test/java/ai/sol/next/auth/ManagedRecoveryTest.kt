@@ -275,6 +275,32 @@ class ManagedRecoveryTest {
         assertEquals(1, n)
     }
 
+    @Test fun pausedModelNeedsFreshEvidenceAndKeepsTheSelection() = runTest {
+        val offline = ModelServiceModel("go-test", "Test", recommended = false, available = false)
+        val rejected = ModelServiceUnavailable.http(400)
+        var reads = 0
+        val result = rejected.checkPausedModel(offline.id) { reads++; listOf(offline) }
+        assertEquals(1, reads)
+        val display = managedFailure(result)
+        assertEquals("model_temporarily_unavailable", display.type)
+        assertTrue(display.message.contains("暂时无法使用"))
+        assertFalse(display.clearConsent)
+        assertEquals("turn_ended", managedFailure(result, contextCurrent = false).type)
+        assertSame(rejected, rejected.checkPausedModel("go-other") { listOf(offline) })
+        assertSame(rejected, rejected.checkPausedModel(offline.id) { listOf(offline.copy(available = true)) })
+        assertSame(rejected, rejected.checkPausedModel(offline.id) { throw java.io.IOException() })
+        assertSame(rejected, rejected.checkPausedModel(offline.id) { delay(5_000); listOf(offline) })
+        assertEquals(1_500L, currentTime)
+        for (code in listOf(401, 402, 403, 413, 429, 500, 502, 503, 504)) {
+            val error = ModelServiceUnavailable.http(code)
+            assertSame(error, error.checkPausedModel(offline.id) { error("unrelated HTTP error") })
+        }
+        try {
+            rejected.checkPausedModel(offline.id) { throw kotlinx.coroutines.CancellationException() }
+            fail("cancellation swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) { }
+    }
+
     @Test fun errorsDoNotCollapseTo503OrExposeProviderData() {
         for (code in listOf(400,402,413,429,500,502,503,504)) {
             assertEquals(code, managedFailure(ModelServiceUnavailable.http(code)).code)

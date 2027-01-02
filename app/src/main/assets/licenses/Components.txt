@@ -26,3 +26,7 @@ ML Kit · Google · https://developers.google.com/ml-kit/terms
 
 Freefall 0.2.0 / command parser, frame gate and Android UI adaptation · MIT · Copyright (c) 2026 Freefall contributors
 https://github.com/walidboulanouar/freefall/tree/30085234f8fe4fee8a42e2bc31a25843f294ed7a
+
+Lucide icons (lucide-static 1.98.0, https://github.com/lucide-icons/lucide).
+SVG shapes adapted to Android vectors for the Skydive controls.
+ISC and MIT licenses are included in app/src/main/assets/licenses/Lucide.txt.

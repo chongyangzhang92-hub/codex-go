@@ -96,13 +96,20 @@ internal object ManagedMedia {
 
     internal fun authorize(
         login: String, manual: Set<String>, verified: ModelServiceStatus, confirmed: Map<String, ManagedMediaModel>,
+        previous: ManagedMediaGrant? = null,
     ): ManagedMediaGrant? {
         if (verified.mediaOwner != login || !verified.linked || !verified.creditAvailable || confirmed.isEmpty()) return null
-        val slots = defaults(verified.mediaModels).keys - manual
+        // Retain only the exact prior authorization. Every new media request still checks
+        // current availability and the original rate in SolModelServiceClient.
+        val retained = previous?.takeIf { it.owner == login }?.slots.orEmpty().filter { (slot, saved) ->
+            slot !in manual && slot !in confirmed && saved.available && saved.capability == slot &&
+                verified.mediaModels.any { !it.available && it.capability == slot && it.id == saved.id }
+        }
+        val slots = defaults(verified.mediaModels).keys - manual - retained.keys
         if (confirmed.keys != slots || confirmed.any { (slot, choice) ->
                 choice.capability != slot || !stillOffered(verified, choice)
             }) return null
-        return ManagedMediaGrant(login, UUID.randomUUID().toString(), confirmed.toMap())
+        return ManagedMediaGrant(login, UUID.randomUUID().toString(), retained + confirmed)
     }
 
     // Switch only an explicitly chosen use. Never edit the user's saved provider,
@@ -127,9 +134,9 @@ internal object ManagedMedia {
         expected: CcSwitchState, replacing: Set<String>,
     ): Boolean = withContext(Dispatchers.IO) {
         val login = owner(app.auth.account.value) ?: return@withContext false
-        if (app.ccSwitch.state.value !== expected) return@withContext false
+        if (app.ccSwitch.state.value !== expected || !confirmedMedia.keys.containsAll(replacing)) return@withContext false
         val manual = manualSlots(expected, app.realtimeVoicePrefs.state.value)
-        val grant = authorize(login, manual - replacing, verified, confirmedMedia) ?: return@withContext false
+        val grant = authorize(login, manual - replacing, verified, confirmedMedia, expected.managedMedia) ?: return@withContext false
         login == owner(app.auth.account.value) && app.ccSwitch.setManagedMedia(expected, grant, replacing) &&
             login == owner(app.auth.account.value)
     }

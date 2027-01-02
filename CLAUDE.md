@@ -2,7 +2,7 @@
 
 ## Project Metadata
 - **Author**: `codex go` (`chongyangzhang92@gmail.com`)
-- **Official Release**: `v0.4.0` (Build 1132; public Android source baseline at Build 1132 plus native `ios/` and `harmonyos/` sources)
+- **Official Release**: `v0.4.0` (Build 1133; public Android source baseline at Build 1133 plus native `ios/` and `harmonyos/` sources)
 - **Platform Scope**: Full virtual-screen automation on **Android 10–17 (API 29–37)**, plus native **iOS (iOS 17+, `.ipa` + `ios/`)** and **HarmonyOS (2/3/4 via ARM64 `.apk`, NEXT 5.0+ via `harmonyos/`)**. Note: iOS and HarmonyOS versions do not support virtual-screen tasks yet (`iOS 和鸿蒙版本暂不支持虚拟屏任务`).
 - **Model access and performance**. Use your account or configure your own provider with CC Switch. On supported Android phones, download or import Google Gemma 4 E4B or E2B and activate the model for offline text chat with adjustable reasoning. E4B also accepts a photo. Available credit and rate limits depend on the provider and account. The phone gateway limits concurrent work to keep controls responsive.
 - **License**: **Apache License 2.0** (see `LICENSE` and `NOTICE`). Copyright (c) 2026 codex go.

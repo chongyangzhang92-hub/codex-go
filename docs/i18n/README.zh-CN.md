@@ -44,17 +44,17 @@
 
 <a name="release"></a>
 
-## 下载 · v0.4.0 · ARM64 Build 1132
+## 下载 · v0.4.0 · ARM64 Build 1133
 
 虚拟屏任务仅支持 Android 10–17。已有正式版可直接覆盖安装，保留原有数据。
 
-- 【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。
-- 【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。
-- 【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。
+- 【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。
+- 【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。
+- 【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。
 
-[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132)
+[查看版本说明](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133)
 
-- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
+- **安卓 ARM64** · [高速下载](https://dl.solnext.app/fast/) · [APK 直连](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1133/Sol-Next-v0.4.0-build.1133-arm64.apk) · [SHA-256 校验和](../../SHA256SUMS.txt)
 - [旧版通用安装包](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk)支持 ARM64 与 x86_64，停留在 Build 1059，仅手动更新。
 - [iOS 与鸿蒙安装指南](../../README.zh-CN.md#platforms) · [全部下载方式](../../README.zh-CN.md#release)
 

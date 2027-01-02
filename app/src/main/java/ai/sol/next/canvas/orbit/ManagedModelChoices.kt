@@ -68,11 +68,11 @@ internal fun List<ModelServiceModel>.stillOffers(confirmed: ModelServiceModel): 
 }
 
 internal fun List<ModelServiceModel>.modelResults(
-    query: String, order: ManagedModelOrder, family: ManagedFamily? = null,
+    query: String, order: ManagedModelOrder, family: ManagedFamily? = null, onlyAvailable: Boolean = false,
 ): List<ModelServiceModel> {
     val words = query.trim().split(Regex("\\s+"))
     val matches = filter { model ->
-        (family == null || model.family == family) &&
+        (!onlyAvailable || model.canChoose) && (family == null || model.family == family) &&
             words.all { model.displayName.contains(it, ignoreCase = true) || model.id.contains(it, ignoreCase = true) }
     }
     if (order == ManagedModelOrder.CAPABILITY) return matches.rankedByCapability()

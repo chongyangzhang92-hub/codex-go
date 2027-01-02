@@ -118,6 +118,8 @@ internal object SolModelServiceProtocol {
     val portalUrl get() = root.newBuilder().addPathSegment("portal").build()
     val ticketUrl get() = root.newBuilder().addPathSegment("ticket").build()
     val chatUrl get() = root.newBuilder().addPathSegments("v1/chat/completions").build()
+    val managedModelsUrl = root.newBuilder().addPathSegments("v1/models").build()
+    val warmUrl = root.newBuilder().encodedPath("/v1/health").build()
     fun mediaUrl(capability: String, videoId: String? = null, videoContent: Boolean = false): HttpUrl {
         val path = when (capability) {
             "image" -> "images/generations"

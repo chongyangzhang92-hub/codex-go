@@ -44,17 +44,17 @@ These recordings show earlier builds. Start with the [28-second Taobao price com
 
 <a name="release"></a>
 
-## Download · v0.4.0 · ARM64 Build 1132
+## Download · v0.4.0 · ARM64 Build 1133
 
 For virtual screens, use Android 10–17. Install over your existing official app to keep your data.
 
-- [Added] Codex CLI 0.181.0-alpha.34 and experimental on-device models. Download or import Google Gemma 4 E4B or E2B for offline text chat with adjustable reasoning and no per-token fees for local inference. E4B also accepts photos.
-- [Improved] Faster phone controls check each result as they work through a list. Smoother overlay dragging, voice updates and chat replies. On-device downloads pick a fast route, support resume and removal, and include local speed tests.
-- [Fixed] Restored command and file editing access in affected chats. Existing conversations now respect the switch to a local model. Fixed shifting sidebar buttons and overlay access to phone-local APIs.
+- [Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.
+- [Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.
+- [Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.
 
-[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132)
+[Release notes](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133)
 
-- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
+- **Android ARM64** · [Fast download](https://dl.solnext.app/fast/) · [Direct APK](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk) · [GitHub APK](https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1133/Sol-Next-v0.4.0-build.1133-arm64.apk) · [SHA-256](../../SHA256SUMS.txt)
 - [Legacy universal APK](https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk) for ARM64 and x86_64, Build 1059, manual updates only.
 - [iOS and HarmonyOS installation](../../README.md#platforms) · [All download options](../../README.md#release)
 

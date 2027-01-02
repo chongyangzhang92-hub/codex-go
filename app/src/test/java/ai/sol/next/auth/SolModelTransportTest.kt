@@ -1,6 +1,10 @@
 // Copyright 2026 codex go. SPDX-License-Identifier: Apache-2.0
 package ai.sol.next.auth
 
+import ai.sol.next.auth.SolAccountAuthManager.AuthProvider
+import ai.sol.next.auth.SolAccountAuthManager.SolUserAccount
+import ai.sol.next.bridge.ManagedChatRoute
+import ai.sol.next.bridge.SolEmbeddedAgentRuntime
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -33,10 +37,11 @@ class SolModelTransportTest {
     private val chat = Request.Builder().url(wire.chatUrl).post("{}".toRequestBody()).build()
     private val ticket = Request.Builder().url(wire.ticketUrl).post("{}".toRequestBody()).build()
     private val status = Request.Builder().url(wire.statusUrl).build()
+    private val media = Request.Builder().url(wire.mediaUrl("image")).post("{}".toRequestBody()).build()
     private val transport = SolModelTransport(queueMs = 450)
 
     @After fun closeTestDispatchers() {
-        for (request in listOf(chat, status, ticket)) transport.client(request).dispatcher.executorService.shutdown()
+        for (request in listOf(chat, status, ticket, media)) transport.client(request).dispatcher.executorService.shutdown()
     }
 
     // Block in onResponse just like the SSE consumer, after the dispatch deadline is disarmed.
@@ -76,11 +81,16 @@ class SolModelTransportTest {
 
     @Test fun sharedTlsPoolIndependentDispatchersAndFiniteTimeouts() {
         val stream = transport.client(chat)
-        val control = transport.client(ticket)
+        val control = transport.client(media)
+        val grant = transport.client(ticket)
         val check = transport.client(status)
         assertSame(control.connectionPool, stream.connectionPool)
         assertSame(control.connectionPool, check.connectionPool)
+        assertSame(control.connectionPool, grant.connectionPool)
         assertSame(control.sslSocketFactory, stream.sslSocketFactory)
+        assertNotSame(grant.dispatcher, control.dispatcher)
+        assertNotSame(grant.dispatcher, check.dispatcher)
+        assertNotSame(grant.dispatcher, stream.dispatcher)
         assertNotSame(control.dispatcher, stream.dispatcher)
         assertNotSame(check.dispatcher, stream.dispatcher)
         assertNotSame(check.dispatcher, control.dispatcher)
@@ -90,12 +100,61 @@ class SolModelTransportTest {
         assertEquals(1_800_000, stream.callTimeoutMillis)
         assertEquals(11_000, check.readTimeoutMillis)
         assertEquals(14_000, check.callTimeoutMillis)
-        for (client in listOf(stream, check, control)) {
+        for (client in listOf(stream, check, control, grant)) {
             assertFalse(client.retryOnConnectionFailure)
             assertFalse(client.followRedirects)
             assertFalse(client.followSslRedirects)
             assertEquals(25_000, client.pingIntervalMillis)
         }
+    }
+
+    @Test fun warmProbeUsesTheCurrentTicketAndStreamPoolWithNoAuthorizationOrRedirects() {
+        val base = SolEmbeddedAgentRuntime.normalizeBaseUrl(ManagedChatRoute.snapshot().baseUrl)
+        val head = SolEmbeddedAgentRuntime.credentialFreeWarmRequest("$base/models")
+        assertEquals("/v1/health", head.url.encodedPath)
+        assertEquals(ticket.url.host, head.url.host)
+        assertEquals(ticket.url.port, head.url.port)
+        assertEquals("https://relay.example/v1/models",
+            SolEmbeddedAgentRuntime.credentialFreeWarmRequest("https://relay.example/v1/models").url.toString())
+        val warm = transport.warmClient(head)
+        assertSame(transport.client(ticket).connectionPool, warm.connectionPool)
+        assertSame(transport.client(chat).connectionPool, warm.connectionPool)
+        assertSame(transport.client(chat).sslSocketFactory, warm.sslSocketFactory)
+        assertTrue(warm.networkInterceptors.isEmpty())
+        assertTrue(warm.interceptors.isEmpty())
+        assertFalse(warm.followRedirects)
+        assertFalse(warm.followSslRedirects)
+        assertFalse(warm.retryOnConnectionFailure)
+        assertEquals(2_000, warm.callTimeoutMillis)
+        for (invalid in listOf(
+            head.newBuilder().get().build(), head.newBuilder().url(wire.ticketUrl).build(),
+            head.newBuilder().url(wire.warmUrl.newBuilder().host("other.invalid").build()).build(),
+            head.newBuilder().header("Authorization", "fixture").build(),
+        )) assertThrows(IllegalArgumentException::class.java) { transport.warmClient(invalid) }
+        transport.onNetworkChanged()
+        val next = transport.warmClient(head)
+        assertNotSame(warm.connectionPool, next.connectionPool)
+        assertSame(transport.client(ticket).connectionPool, next.connectionPool)
+        assertSame(transport.client(chat).connectionPool, next.connectionPool)
+    }
+
+    @Test fun saturatedMediaQueueCannotBlockGrantAcquisition() = runBlocking {
+        val dispatcher = transport.client(media).dispatcher
+        val slots = dispatcher.maxRequestsPerHost
+        val entered = CountDownLatch(slots)
+        val release = CountDownLatch(1)
+        val blocked = List(slots) { async(start = CoroutineStart.UNDISPATCHED) { simulate(media, entered, release) } }
+        try {
+            assertTrue(entered.await(4, TimeUnit.SECONDS))
+            assertEquals(slots, dispatcher.runningCallsCount())
+            withTimeout(3_000) {
+                assertEquals(200, simulate(ticket))
+                assertEquals(200, simulate(chat))
+            }
+        } finally {
+            release.countDown()
+        }
+        assertTrue(blocked.awaitAll().all { it == 200 })
     }
 
     @Test fun sixteenBlockedStreamsLeaveControlAndStatusFreeAndSeventeenthTimesOutUnsent() = runBlocking {
@@ -149,7 +208,7 @@ class SolModelTransportTest {
     }
 
     @Test fun loginChangeAndFreshStatusKeepUnrelatedHealthyConnectionsIntact() = runBlocking {
-        val first = Any()
+        val first = SolUserAccount("user", AuthProvider.USERNAME, "A", loggedInAtMs = 1, sessionToken = "fixture")
         transport.bindLogin(first)
         val initial = transport.client(chat).connectionPool
         transport.bindLogin(first)
@@ -159,8 +218,18 @@ class SolModelTransportTest {
         assertSame(initial, transport.client(status).connectionPool)
         val normal = transport.dispatch(chat, freshStatus = true) { it.build().connectionPool }
         assertSame(initial, normal)
-        transport.bindLogin(Any())
-        assertNotSame(initial, transport.client(chat).connectionPool)
+        val refreshed = first.copy(displayName = "B", avatarInitial = "B")
+        transport.bindLogin(refreshed)
+        assertSame(initial, transport.client(chat).connectionPool)
+        for (changed in listOf(
+            refreshed.copy(uid = "other"), refreshed.copy(sessionToken = "new"),
+            refreshed.copy(loggedInAtMs = 2), refreshed.copy(entitlements = emptyList()),
+        )) {
+            transport.bindLogin(refreshed)
+            val baseline = transport.client(ticket).connectionPool
+            transport.bindLogin(changed)
+            assertNotSame(baseline, transport.client(chat).connectionPool)
+        }
     }
 
     @Test fun failedChatAndControlPostsAreNeverReplayed() = runBlocking {

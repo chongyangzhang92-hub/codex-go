@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class ManagedFailureStage(val streamCode: String? = null, val hint: String? = null) {
-    QUEUE, ADMISSION, TICKET, NETWORK, INTERRUPTED, RESPONSE, CAPACITY, CONTEXT_CHANGED,
+    QUEUE, ADMISSION, TICKET, NETWORK, INTERRUPTED, RESPONSE, CAPACITY, CONTEXT_CHANGED, MODEL_PAUSED,
     FAILED("completion_failed", "内置模型服务未能完成本次回复。请核对已完成的操作，稍后从上次进度继续，未自动重发。"),
     TIMED_OUT("completion_timeout", "等待模型超时。请先核对进度，再从上次完成处继续。"),
     TRUNCATED("completion_truncated", "回复传输中断。请核对文件或屏幕进度，再继续任务。"),
@@ -153,6 +153,23 @@ internal data class ManagedFailure(
     val clearConsent: Boolean = false,
 )
 
+// A ticket may outlive the catalog entry. Recheck only a rejected chat request,
+// outside the admission slot. Never replay the inference or change the selection.
+internal suspend fun ModelServiceUnavailable.checkPausedModel(
+    id: String, refresh: suspend () -> List<ModelServiceModel>,
+): ModelServiceUnavailable {
+    if (httpStatus != 400 || !rejectedPayload || stage != ManagedFailureStage.RESPONSE) return this
+    val paused = try {
+        withTimeoutOrNull(1_500L) { refresh().singleOrNull { it.id == id }?.available == false }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: IOException) {
+        null
+    }
+    return if (paused == true) ModelServiceUnavailable(httpStatus = 400, stage = ManagedFailureStage.MODEL_PAUSED)
+    else this
+}
+
 internal fun managedFailure(error: Exception, contextCurrent: Boolean = true): ManagedFailure {
     val failure = error as? ModelServiceUnavailable
     val status = failure?.httpStatus
@@ -176,6 +193,9 @@ internal fun managedFailure(error: Exception, contextCurrent: Boolean = true): M
             ManagedFailure(429, "Too Many Requests", "rate_limit", "已达到模型服务的请求频率或并发限制，请等待当前任务结束后继续。")
         status == 413 ->
             ManagedFailure(413, "Content Too Large", "payload_limit", "本次输入仍超过服务端限制，请缩小当前附件。会话记录已保留。")
+        stage == ManagedFailureStage.MODEL_PAUSED ->
+            ManagedFailure(400, "Bad Request", "model_temporarily_unavailable",
+                "当前模型暂时无法使用，已保留你的选择。请稍后再试，或在模型设置中切换其他可用型号。")
         failure?.rejectedPayload == true ->
             ManagedFailure(400, "Bad Request", "invalid_request_error", "模型未接受本次输入，请核对当前附件和工具格式。")
         failure?.stage == ManagedFailureStage.QUEUE ->

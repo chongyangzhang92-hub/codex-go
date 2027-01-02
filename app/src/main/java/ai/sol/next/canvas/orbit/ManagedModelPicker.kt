@@ -80,8 +80,11 @@ internal fun ManagedModelPicker(
                 )
             }
             if (active != null && active.model != preview?.id) {
-                Text(solTr("已选对话模型 · ${active.displayName}", "Current chat model · ${active.displayName}"),
-                    color = palette.ink2, fontSize = 12.sp, lineHeight = 17.sp)
+                val paused = models.any { it.id == active.model && !it.available }
+                Text(if (paused) solTr("已选对话模型 · ${active.displayName} · 暂时无法使用",
+                    "Current chat model · ${active.displayName} · Temporarily unavailable")
+                    else solTr("已选对话模型 · ${active.displayName}", "Current chat model · ${active.displayName}"),
+                    color = if (paused) palette.amber else palette.ink2, fontSize = 12.sp, lineHeight = 17.sp)
             }
             if (showList) {
                 HorizontalDivider(color = palette.hairline)
@@ -122,14 +125,18 @@ internal fun ManagedModelInfo(
                 fontSize = if (compact) 16.sp else 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
             if (active || model.recommended || !model.canChoose) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (active) {
+                    if (active && model.canChoose) {
                         Surface(shape = CircleShape, color = palette.greenSoft) {
                             Text(solTr("当前对话", "Current"), color = palette.green, fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                         }
                     }
                     if (!model.canChoose) {
-                        Text(if (model.available) solTr("暂未提供价格", "Price unavailable") else solTr("暂不可用", "Unavailable"),
+                        Text(when {
+                            model.available -> solTr("暂未提供价格", "Price unavailable")
+                            active -> solTr("暂时无法使用 · 已保留选择", "Temporarily unavailable · Selection kept")
+                            else -> solTr("暂时无法使用", "Temporarily unavailable")
+                        },
                             color = palette.amber, fontSize = 12.sp, lineHeight = 18.sp)
                     } else if (model.recommended) {
                         Surface(shape = CircleShape, color = palette.blueContainer) {
@@ -247,13 +254,12 @@ private fun ManagedModelList(
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var family by remember { mutableStateOf<ManagedFamily?>(null) }
-    var onlyAvailable by remember { mutableStateOf(models.any { it.canChoose }) }
+    var onlyAvailable by remember { mutableStateOf(false) }
     var order by remember { mutableStateOf(ManagedModelOrder.CAPABILITY) }
     val families = remember(models) { models.map { it.family }.distinct().sorted() }
     val hasComparison = remember(models) { models.any { it.canChoose && it.rateComparison() != null } }
     val results = remember(models, query, order, family, onlyAvailable) {
-        val source = if (onlyAvailable) models.filter { it.canChoose } else models
-        source.modelResults(query, order, family)
+        models.modelResults(query, order, family, onlyAvailable)
     }
     val list = rememberLazyListState()
     val close = solTr("关闭", "Close")
@@ -338,7 +344,7 @@ private fun ManagedModelList(
                             }
                         }
                     }
-                    item { RelayTerms(palette, hasComparison) }
+                    if (results.any { it.canChoose }) item { RelayTerms(palette, hasComparison) }
                     if (results.isEmpty()) {
                         item {
                             Text(solTr("没有匹配的模型", "No matching models"), color = palette.ink2, fontSize = 14.sp)
@@ -346,7 +352,7 @@ private fun ManagedModelList(
                         }
                     }
                     items(results, key = { it.id }) { model ->
-                        val checked = previewId == model.id
+                        val checked = model.canChoose && previewId == model.id
                         val shape = RoundedCornerShape(16.dp)
                         Surface(
                             color = if (checked) palette.blue.copy(alpha = .08f) else palette.surface,

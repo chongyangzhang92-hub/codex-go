@@ -4,20 +4,32 @@ package ai.sol.next.canvas
 import ai.sol.next.bg.SolMultiVirtualScreenPool.SlotView
 import ai.sol.next.canvas.orbit.rememberOrbitPalette
 import ai.sol.next.i18n.solTr
+import ai.sol.next.skydive.SkyGlyph
 import ai.sol.next.skydive.SkydiveControlStatus
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -133,64 +145,133 @@ internal fun BoxScope.DockInAppControls(dock: MobileTaskWindow, dark: Boolean) {
     val panel = state ?: return
     val colors = rememberOrbitPalette(dark)
     val live = panel.session != null
-    val padding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+    val canPreview = !live || panel.screen != null
+    val muted = live && panel.muted
+    val status = when {
+        !live -> solTr("系统页面可能隐藏悬浮窗", "Android may hide overlays here")
+        muted -> solTr("Skydive · 已静音", "Skydive · Muted")
+        else -> "Skydive · " + solTr(panel.phase.spoken, panel.phase.label)
+    }
     fun act(action: DockInAppAction) = dock.inAppAction(host, panel, action)
     key(panel.session, panel.launcher) {
         Surface(
             color = colors.surface,
             shadowElevation = 5.dp,
+            border = BorderStroke(1.dp, colors.hairline),
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().displayCutoutPadding()
                 .padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 8.dp)
                 .widthIn(max = 408.dp).fillMaxWidth(),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(9.dp).background(if (panel.muted) colors.ink3 else colors.blue, CircleShape))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (!live) solTr("系统页面可能隐藏悬浮窗", "Android may hide overlays here")
-                        else if (panel.muted) solTr("Skydive · 已静音", "Skydive · Muted")
-                        else "Skydive · " + solTr(panel.phase.spoken, panel.phase.label),
-                        modifier = Modifier.weight(1f), color = colors.ink, fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    TextButton(
-                        onClick = { act(DockInAppAction.PREVIEW) }, contentPadding = padding,
-                        enabled = !live || panel.screen != null, modifier = Modifier.heightIn(min = 48.dp),
+                    Surface(
+                        color = if (muted) colors.surfaceHigh else colors.blueContainer,
+                        shape = CircleShape,
                     ) {
-                        Text(solTr("虚拟屏", "Screens"), color = if (!live || panel.screen != null) colors.blue else colors.ink3)
+                        val glyph = when {
+                            !live -> SkyGlyph.MONITOR
+                            muted -> SkyGlyph.MIC_OFF
+                            else -> SkyGlyph.AUDIO_LINES
+                        }
+                        Icon(
+                            painterResource(glyph.resId), contentDescription = null,
+                            tint = if (muted) colors.ink2 else colors.onBlueContainer,
+                            modifier = Modifier.padding(8.dp).size(18.dp),
+                        )
                     }
-                    TextButton(
-                        onClick = { act(DockInAppAction.DISMISS) }, contentPadding = padding,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text(solTr("收起", "Hide"), color = colors.ink2) }
+                    Text(
+                        status, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    IconButton(onClick = { act(DockInAppAction.PREVIEW) }, enabled = canPreview) {
+                        Icon(
+                            painterResource(SkyGlyph.SMARTPHONE.resId), solTr("虚拟屏", "Screens"),
+                            tint = if (canPreview) colors.blue else colors.ink3, modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    IconButton(onClick = { act(DockInAppAction.DISMISS) }) {
+                        Icon(
+                            painterResource(SkyGlyph.CHEVRON_UP.resId), solTr("收起", "Hide"),
+                            tint = colors.ink2, modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
                 if (!live && panel.launcher != null) {
-                    TextButton(
-                        onClick = { act(DockInAppAction.START) }, contentPadding = padding,
+                    Button(
+                        onClick = { act(DockInAppAction.START) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) { Text(solTr("开始 Skydive 实时语音", "Start Skydive voice"), color = colors.blue) }
-                }
-                if (live) Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        onClick = { act(DockInAppAction.MUTE) }, contentPadding = padding,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.blue, contentColor = colors.onBlue),
+                        shape = RoundedCornerShape(15.dp),
                     ) {
-                        Text(if (panel.muted) solTr("取消静音", "Unmute") else solTr("静音", "Mute"), color = colors.blue)
+                        Icon(painterResource(SkyGlyph.MIC.resId), null, Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(solTr("开始 Skydive 实时语音", "Start Skydive voice"), textAlign = TextAlign.Center)
                     }
-                    TextButton(
-                        onClick = { act(DockInAppAction.STOP) }, contentPadding = padding,
-                        enabled = panel.screen != null, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Text(solTr("停止任务", "Stop task"), color = if (panel.screen == null) colors.ink3 else colors.ink)
-                    }
-                    TextButton(
-                        onClick = { act(DockInAppAction.END) }, contentPadding = padding,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) { Text(solTr("结束会话", "End call"), color = colors.red) }
                 }
+                if (live) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // A vertical list leaves room for enlarged text without shrinking touch targets.
+                    val stacked = maxWidth < 256.dp * LocalDensity.current.fontScale
+                    val actions: @Composable (Modifier) -> Unit = { item ->
+                        CallAction(
+                            if (muted) SkyGlyph.MIC_OFF else SkyGlyph.MIC,
+                            if (muted) solTr("取消静音", "Unmute") else solTr("静音", "Mute"),
+                            colors.blueContainer, colors.onBlueContainer, item, stacked,
+                        ) { act(DockInAppAction.MUTE) }
+                        CallAction(
+                            SkyGlyph.SQUARE, solTr("停止任务", "Stop task"),
+                            colors.surfaceHigh, colors.ink, item, stacked, enabled = panel.screen != null,
+                        ) { act(DockInAppAction.STOP) }
+                        CallAction(
+                            SkyGlyph.PHONE_OFF, solTr("结束会话", "End call"),
+                            colors.redSoft, colors.red, item, stacked,
+                        ) { act(DockInAppAction.END) }
+                    }
+                    if (stacked) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { actions(Modifier.fillMaxWidth()) }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallAction(
+    glyph: SkyGlyph,
+    label: String,
+    background: Color,
+    ink: Color,
+    modifier: Modifier,
+    stacked: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(6.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = background, contentColor = ink,
+            disabledContainerColor = background.copy(alpha = .45f), disabledContentColor = ink.copy(alpha = .45f),
+        ),
+    ) {
+        if (stacked) {
+            Icon(painterResource(glyph.resId), null, Modifier.size(19.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(label, textAlign = TextAlign.Center)
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(painterResource(glyph.resId), null, Modifier.size(19.dp))
+                Text(label, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
             }
         }
     }

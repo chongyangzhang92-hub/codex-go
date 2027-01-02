@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import ai.sol.next.auth.SolAccountAuthManager.SolUserAccount
 import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,15 +30,23 @@ internal class SolModelTransport(private val queueMs: Long = 12_000L) {
         maxRequestsPerHost = 16
     }
     private val checks = Dispatcher()
+    private val tickets = Dispatcher()
     private val observing = AtomicBoolean()
     private val cleanup = CoroutineScope(Dispatchers.IO)
-    private var login: WeakReference<Any>? = null
+    private var login: WeakReference<SolUserAccount>? = null
     private var network: Any? = null
     private var lost = false
     private var vpnActive: Boolean? = null
     private var linkSig: String = ""
 
     private inner class Clients(val control: OkHttpClient) {
+        // Media downloads and Dot commands can occupy every control slot for minutes.
+        // A grant must still be able to start before its dispatch deadline.
+        val ticket = control.newBuilder().dispatcher(tickets).build()
+        val warm by lazy {
+            control.newBuilder().connectTimeout(1_800, TimeUnit.MILLISECONDS)
+                .readTimeout(1_800, TimeUnit.MILLISECONDS).callTimeout(2_000, TimeUnit.MILLISECONDS).build()
+        }
         // A chat may keep its callback occupied for minutes. Heartbeats do not reset
         // the overall deadline. Never replay a request after an ambiguous disconnect.
         val chat = control.newBuilder().dispatcher(streams)
@@ -61,8 +70,8 @@ internal class SolModelTransport(private val queueMs: Long = 12_000L) {
     private fun newPool() = ConnectionPool(8, 5, TimeUnit.MINUTES)
 
     // One callback per process, registered on the application service. A login object
-    // is never captured by the callback and is only compared by identity.
-    fun attach(context: Context, owner: Any) {
+    // is never captured by the callback.
+    fun attach(context: Context, owner: SolUserAccount) {
         bindLogin(owner)
         if (!observing.compareAndSet(false, true)) return
         try {
@@ -90,11 +99,14 @@ internal class SolModelTransport(private val queueMs: Long = 12_000L) {
         }
     }
 
-    @Synchronized internal fun bindLogin(owner: Any) {
+    @Synchronized internal fun bindLogin(owner: SolUserAccount) {
         val previous = login
-        if (previous?.get() === owner) return
+        val account = previous?.get()
+        if (account === owner) return
         login = WeakReference(owner)
-        if (previous != null) rotate()
+        // A profile-only refresh also replaces the account object. Keep the same
+        // pool only when the live inference session still matches in full.
+        if (previous != null && !account.sameInferenceSession(owner)) rotate()
     }
 
     @Synchronized internal fun available(next: Any) {
@@ -153,9 +165,17 @@ internal class SolModelTransport(private val queueMs: Long = 12_000L) {
         val snapshot = clients
         return when {
             SolModelStatus.accepts(request) -> snapshot.status
+            request.method == "POST" && request.url == SolModelServiceProtocol.ticketUrl -> snapshot.ticket
             request.method == "POST" && request.url == SolModelServiceProtocol.chatUrl -> snapshot.chat
             else -> snapshot.control
         }
+    }
+
+    // Only the fixed, credential-free HEAD probe may prewarm the live account pool.
+    internal fun warmClient(request: Request): OkHttpClient {
+        require(request.method == "HEAD" && request.body == null && request.headers.size == 0 &&
+            request.url == SolModelServiceProtocol.warmUrl)
+        return clients.warm
     }
 
     // OkHttp 4 starts the call timeout only after leaving its async queue.

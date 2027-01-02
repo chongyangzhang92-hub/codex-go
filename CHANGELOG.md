@@ -1,3 +1,15 @@
+## v0.4.0 (Build 1133) — 2027-01-02
+
+[Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133)
+
+- 【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。
+- 【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。
+- 【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。
+
+- [Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.
+- [Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.
+- [Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.
+
 ## v0.4.0 (Build 1132) — 2027-01-02
 
 [Android ARM64 发布页与校验 / Release](https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132)

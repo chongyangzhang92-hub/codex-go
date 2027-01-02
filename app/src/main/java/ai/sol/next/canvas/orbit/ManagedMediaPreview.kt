@@ -17,13 +17,20 @@ internal class ManagedMediaPreview(
             .distinctBy { it.id }.sortedByDescending { it.available }
         if (entries.isEmpty()) null else slot to entries
     }.toMap()
+    // Keep a paused choice visible instead of proposing a paid substitute during chat setup.
+    val paused = options.mapNotNull { (slot, entries) ->
+        val saved = configured[slot]?.takeIf { slot !in manual } ?: return@mapNotNull null
+        entries.firstOrNull { !it.available && it.id == saved.id }?.let { slot to it }
+    }.toMap()
     val offered = options.mapNotNull { (slot, entries) ->
         val default = defaults[slot]?.takeIf { it.capability == slot } ?: return@mapNotNull null
         val valid = entries.filter { it.available && it.unit in setOf("image", "second", "minute", "character") &&
             it.priceUsd.toBigDecimalOrNull()?.signum() in 0..1 }
-        val model = valid.firstOrNull { it.id == draft[slot] }
-            ?: valid.firstOrNull { it.id == configured[slot]?.id }
-            ?: valid.firstOrNull { it.id == default.id } ?: return@mapNotNull null
+        val model = valid.firstOrNull { it.id == draft[slot] } ?: run {
+            if (slot in paused) return@mapNotNull null
+            valid.firstOrNull { it.id == configured[slot]?.id }
+                ?: valid.firstOrNull { it.id == default.id } ?: return@mapNotNull null
+        }
         slot to model
     }.toMap()
     val replacing = replaceManual.filterTo(linkedSetOf()) { slot ->

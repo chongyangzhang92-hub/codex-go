@@ -4598,8 +4598,13 @@ class SolEmbeddedAgentRuntime(
                 .distinct()
         }
 
-        internal fun credentialFreeWarmRequest(url: String): Request =
-            Request.Builder().url(url).head().build()
+        internal fun credentialFreeWarmRequest(url: String): Request {
+            // The managed origin exposes a public health endpoint, not a models
+            // list at the route used by ordinary OpenAI-compatible providers.
+            val wire = ai.sol.next.auth.SolModelServiceProtocol
+            val target = if (url == wire.managedModelsUrl.toString()) wire.warmUrl.toString() else url
+            return Request.Builder().url(target).head().build()
+        }
 
         /**
          * Credential-free background TLS 1.3 + HTTP/2 + DNS pre-warming for active Codex Go
@@ -4617,6 +4622,7 @@ class SolEmbeddedAgentRuntime(
             if (!lastProactiveWarmNs.compareAndSet(prev, now)) return@withContext
             val urls = linkedSetOf<String>()
             val seenHosts = hashSetOf<String>()
+            var managedWarm: ai.sol.next.auth.ModelServiceSelection? = null
             fun addBase(rawBase: String) {
                 if (urls.size >= 4) return
                 val normalized = normalizeBaseUrl(rawBase)
@@ -4631,6 +4637,7 @@ class SolEmbeddedAgentRuntime(
             runCatching {
                 val active = workbench.resolveActiveChatCliRoute()
                 if (active != null) {
+                    managedWarm = ManagedChatRoute.bind(app, active)
                     credentialFreeWarmBases(
                         active,
                         workbench.collectConfiguredChatRoutes(active).map { it.selected },
@@ -4655,7 +4662,13 @@ class SolEmbeddedAgentRuntime(
                         async(Dispatchers.IO) {
                             runCatching {
                                 val req = credentialFreeWarmRequest(url)
-                                warmClient.newCall(req).execute().use { it.body?.close() }
+                                val consent = managedWarm
+                                if (consent != null && req.url == ai.sol.next.auth.SolModelServiceProtocol.warmUrl) {
+                                    // The generic inference pool is never used by managed ticket/chat calls.
+                                    app.managedModelClient(consent).warmConnection(req)
+                                } else {
+                                    warmClient.newCall(req).execute().use { it.body?.close() }
+                                }
                             }
                         }
                     }.awaitAll()

@@ -1083,7 +1083,18 @@ impl Decoder<'_> {
             let [choice] = choices.as_slice() else {
                 return Err(rejected());
             };
-            vec![self.choice(choice)?]
+            let clean = self.choice(choice)?;
+            // Hidden reasoning may occupy thousands of frames before the first
+            // visible token. Validate each frame and bind its identity above,
+            // but let the heartbeat cover silence instead of emitting empty SSE.
+            if self.request.stream
+                && !self.finished
+                && raw["usage"].is_null()
+                && clean["delta"].as_object().is_some_and(|d| d.is_empty())
+            {
+                return Ok(());
+            }
+            vec![clean]
         };
         let kind = if self.request.stream {
             "chat.completion.chunk"
@@ -2232,6 +2243,52 @@ mod tests {
         "data: [DONE]\r\n\r\n"
     );
     const STOP: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+
+    #[test]
+    fn silent_deltas_bind_identity_without_producing_frames() {
+        let req = ready(true);
+        let mut d = decoder(&req);
+        let hidden = br#"{"id":"a","choices":[{"delta":{"reasoning_content":"private"}}]}"#;
+        for _ in 0..1024 {
+            d.event(hidden).unwrap();
+        }
+        assert!(d.payload.is_empty());
+        assert_eq!(d.produced, 0);
+        assert!(d.event(br#"{"id":"b","choices":[{"delta":{}}]}"#).is_err());
+        assert!(
+            d.event(br#"{"id":"a","choices":[{"delta":{"error":"bad"}}]}"#)
+                .is_err()
+        );
+        assert!(
+            d.event(br#"{"id":"a","choices":[{"delta":{}}],"usage":{}}"#)
+                .is_err()
+        );
+        assert!(d.checked_usage().is_err());
+    }
+
+    #[tokio::test]
+    async fn reasoning_does_not_delay_content_or_drop_role_finish_and_usage() {
+        let hidden = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"private\"}}]}\n\n";
+        let role = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n";
+        let text = "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n";
+        let req = ready(true);
+        let mut d = decoder(&req);
+        let mut frames = Framing::default();
+        frames
+            .push(format!("{role}{hidden}{text}{hidden}").as_bytes(), &mut d)
+            .unwrap();
+        let visible = std::str::from_utf8(&d.payload).unwrap();
+        assert_eq!(visible.matches("data: ").count(), 2);
+        assert!(visible.contains("\"role\":\"assistant\""));
+        assert!(visible.contains("\"content\":\"first\""));
+        assert!(!visible.contains("private"));
+        let wire = format!("{role}{hidden}{text}{hidden}{STOP}{FINAL_USAGE}");
+        let body = body(simulated(req, wire.as_bytes()).unwrap()).await;
+        assert_eq!(body.matches("data: ").count(), 5);
+        assert_eq!(body.matches("\"usage\":").count(), 1);
+        assert_eq!(body.matches("\"finish_reason\":\"stop\"").count(), 1);
+        assert!(body.contains("data: [DONE]"));
+    }
 
     #[tokio::test]
     async fn only_exact_empty_usage_placeholders_are_normalized_after_finish() {

@@ -13,6 +13,7 @@ internal class UtteranceEnvelope private constructor(
     private val change: DoubleArray,
     private val tone: DoubleArray,
     private val pitch: DoubleArray,
+    private val phase: ByteArray,
     private val quietPower: Double,
     private val quietPitchPower: Double,
 ) {
@@ -20,6 +21,8 @@ internal class UtteranceEnvelope private constructor(
         private const val STEP = 80 // 5 ms
         private const val LAG_BYTES = 11 * 2 // Sub-millisecond spectral check, coprime with the 80-sample step
         private const val TONE_BYTES = 53 * 2 // An independent lag disambiguates equal-energy tones
+        // Store a 16-bin phase only for frames with enough energy near 200 Hz.
+        private val sinTable = DoubleArray(STEP + STEP / 4) { kotlin.math.sin(2 * kotlin.math.PI * it / STEP) }
         private const val SHIFT = 26 // 130 ms
         private const val WINDOW = 40 // 200 ms
         private const val DRIFT = 4 // At most 20 ms around the global alignment
@@ -44,6 +47,7 @@ internal class UtteranceEnvelope private constructor(
             val change = DoubleArray(level.size)
             val tone = DoubleArray(level.size)
             val pitch = DoubleArray(level.size)
+            val phase = ByteArray(level.size) { -1 }
             var voiced = 0
             var quietFrames = 0
             var noise = 0L
@@ -64,6 +68,8 @@ internal class UtteranceEnvelope private constructor(
                 var delta = 0L
                 var spectral = 0L
                 var periodic = 0L
+                var real = 0.0
+                var imag = 0.0
                 for (i in offset until minOf(offset + STEP * 2, clip.size) step 2) {
                     val sample = pcm.getShort(i).toLong()
                     val d = if (i >= start + LAG_BYTES) sample - pcm.getShort(i - LAG_BYTES) else sample
@@ -74,6 +80,9 @@ internal class UtteranceEnvelope private constructor(
                     // Periodicity at 5 ms is independent of both shorter lags.
                     val p = if (frame > 0) sample - pcm.getShort(i - STEP * 2) else sample
                     periodic += p * p
+                    val k = (i - offset) / 2
+                    real += sample * sinTable[k + STEP / 4]
+                    imag += sample * sinTable[k]
                 }
                 val quiet = energy < 180L * 180 * STEP
                 if (!quiet) voiced++ else {
@@ -86,11 +95,23 @@ internal class UtteranceEnvelope private constructor(
                     noise += energy
                     if (energy >= 80L * 80 * STEP) hissFrames++
                 }
+                if (!quiet && real * real + imag * imag > energy * STEP * 0.05) {
+                    phase[frame + 1] = ((kotlin.math.atan2(imag, real) * (8 / kotlin.math.PI) + 16.5).toInt() and 15).toByte()
+                }
                 wasQuiet = quiet
                 smooth(level, frame, energy)
                 smooth(change, frame, delta)
                 smooth(tone, frame, spectral)
                 smooth(pitch, frame, periodic)
+            }
+            // Filter the four contours once before time alignment.
+            for (v in arrayOf(level, change, tone, pitch)) {
+                var previous = 0.0
+                for (i in v.indices) {
+                    val raw = v[i]
+                    v[i] = (previous + 30 * raw + v.getOrElse(i + 1) { 0.0 }) / 32
+                    previous = raw
+                }
             }
             // Reject sparse clicks, DC and stationary noise even if their levels happen to match.
             val power = level.sumOf { it * it }
@@ -109,7 +130,7 @@ internal class UtteranceEnvelope private constructor(
                 noise.toDouble() * 36.0 / (quietFrames * STEP * power)
             val quietPitchPower = if (quietPower == 0.0 || quietPairs < 7) 0.0 else
                 quietPitch.toDouble() * 36.0 / (quietPairs * STEP * power)
-            return UtteranceEnvelope(level, change, tone, pitch, quietPower, quietPitchPower)
+            return UtteranceEnvelope(level, change, tone, pitch, phase, quietPower, quietPitchPower)
         }
     }
 
@@ -192,9 +213,15 @@ internal class UtteranceEnvelope private constructor(
             val value = if (t < 0 || j >= size) 0 else {
                 val x = pcm.getShort(start + 2 * j).toInt()
                 val y = if (j + 1 < size) pcm.getShort(start + 2 * j + 2).toInt() else x
-                // A second smoothing filter would erase short fricatives in
-                // recordings already resampled by the capture stack.
-                if (t - j < 0.5) x else y
+                // Compensate for interpolation loss on recordings already resampled
+                // by the capture stack, preserving short fricatives.
+                val k = if (t - j < 0.5 || j + 1 == size) j else j + 1
+                val sample = if (k == j) x else y
+                if (k == 0 || k + 1 >= size) sample else {
+                    val left = pcm.getShort(start + (k - 1) * 2).toInt()
+                    val right = pcm.getShort(start + (k + 1) * 2).toInt()
+                    (sample + (2 * sample - left - right) / 6).coerceIn(-32768, 32767)
+                }
             }
             restored.putShort(value.toShort())
         }
@@ -202,6 +229,32 @@ internal class UtteranceEnvelope private constructor(
     }
 
     fun matches(other: UtteranceEnvelope?) = matches(other, resampled = false)
+
+    // Veto a local cluster of phase changes when playback and capture are otherwise
+    // aligned. A global phase offset in live microphone audio is not a local edit.
+    private fun coherent(other: UtteranceEnvelope, shift: Int, resampled: Boolean): Boolean {
+        var samples = 0
+        var bad = 0
+        var local = 0
+        var peak = 0
+        val recent = ByteArray(WINDOW)
+        for (i in maxOf(0, -shift) until minOf(phase.size, other.phase.size - shift)) {
+            val j = i + shift
+            val slot = i % recent.size
+            local -= recent[slot]
+            recent[slot] = 0
+            if (phase[i] >= 0 && other.phase[j] >= 0) {
+                samples++
+                if (((phase[i] - other.phase[j]) and 15) in 2..14) {
+                    recent[slot] = 1
+                    bad++
+                    local++
+                    peak = maxOf(peak, local)
+                }
+            }
+        }
+        return samples < 60 || peak <= WINDOW / 4 || (!resampled && bad * 16 > samples)
+    }
 
     private fun matches(other: UtteranceEnvelope?, resampled: Boolean): Boolean {
         if (other == null || abs(level.size - other.level.size) > 2 * SHIFT) return false
@@ -282,7 +335,7 @@ internal class UtteranceEnvelope private constructor(
             return true
         }
         if (best >= 0.996 && close(level, other.level, 0.0035) && close(change, other.change, 0.005) &&
-            close(tone, other.tone, 0.004) && close(pitch, other.pitch, if (resampled) 0.006 else 0.004)) return true
+            close(tone, other.tone, 0.004) && close(pitch, other.pitch, if (resampled) 0.006 else 0.004)) return coherent(other, shift, resampled)
         return matchesDrift(other, shift, best, windowScale, resampled, hiss)
     }
 
@@ -399,6 +452,6 @@ internal class UtteranceEnvelope private constructor(
         }
         // The aligned level error must beat the original strict cutoff and
         // improve by at least 20% over the fixed shift (squared error = 2 - 2*cos).
-        return slips > 0 && total <= minOf(0.0075, 0.8 * (2.0 - 2.0 * similarity))
+        return slips > 0 && total <= minOf(0.0075, 0.8 * (2.0 - 2.0 * similarity)) && coherent(other, shift, resampled)
     }
 }

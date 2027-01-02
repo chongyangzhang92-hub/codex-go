@@ -92,6 +92,23 @@ class ManagedMediaTest {
         }
     }
 
+    @Test fun updatingOtherSlotsKeepsOnlySameAccountPausedAuthorizationAtOriginalRate() {
+        val initial = status(listOf(entry("video")))
+        val previous = requireNotNull(ManagedMedia.authorize(login, emptySet(), initial, ManagedMedia.defaults(initial.mediaModels)))
+        val paused = status(listOf(entry("video", available = false), entry("video", "go-alternative"), entry("image")))
+        val confirmed = ManagedMedia.defaults(paused.mediaModels)
+        val imageOnly = confirmed - "video"
+        val saved = requireNotNull(ManagedMedia.authorize(login, emptySet(), paused, imageOnly, previous))
+        val prior = previous.slots.getValue("video")
+        assertEquals(prior, saved.slots["video"])
+        assertFalse(ManagedMedia.stillOffered(paused, prior))
+        assertTrue(ManagedMedia.stillOffered(initial, prior))
+        assertNull(ManagedMedia.authorize(login, emptySet(), paused, imageOnly, previous.copy(owner = "other")))
+        assertNull(ManagedMedia.authorize(login, emptySet(), paused, imageOnly + ("video" to prior), previous))
+        assertEquals(imageOnly, ManagedMedia.authorize(login, setOf("video"), paused, imageOnly, previous)?.slots)
+        assertEquals(confirmed, ManagedMedia.authorize(login, emptySet(), paused, confirmed, previous)?.slots)
+    }
+
     @Test fun manualVoiceDirectionsAndLocalPreferencesAlwaysTakePriority() {
         val profile = ProviderProfile("manual", "Existing", "custom", baseUrl = "https://fixture.invalid")
         fun voice(id: String) = ManagedMedia.manualSlots(CcSwitchState(

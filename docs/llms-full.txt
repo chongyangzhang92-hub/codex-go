@@ -1,4 +1,4 @@
-# codex go (Android · iOS · HarmonyOS) · v0.4.0 · Build 1132
+# codex go (Android · iOS · HarmonyOS) · v0.4.0 · Build 1133
 
 [Android demo with captions in nine languages](https://solnext.app/watch/en/) · [淘宝实录与分段字幕](https://solnext.app/watch/zh/) · [All ten recordings](https://solnext.app/demo.html)
 
@@ -13,21 +13,21 @@ After each virtual screen action, the next frame wakes the task. Build 1064 also
 
 虚拟屏操作后，新画面一到就会唤醒任务。1064 版改进了异常等待处理和复杂页面上的控件定位。直接用自然语言说出需求，codex go 会自行判断调用 CLI 或者虚拟屏。你可以让 AI 接打电话，也可以在共享屏幕时通过悬浮窗提问。从 1066 版起，新老账号登录后均可自愿开通托管模型服务。充值由人工核账，不自动续费。你仍可在 CC Switch 中使用自行配置的模型。
 
-Android Build 1132
-[Added] Codex CLI 0.181.0-alpha.34 and experimental on-device models. Download or import Google Gemma 4 E4B or E2B for offline text chat with adjustable reasoning and no per-token fees for local inference. E4B also accepts photos.
-[Improved] Faster phone controls check each result as they work through a list. Smoother overlay dragging, voice updates and chat replies. On-device downloads pick a fast route, support resume and removal, and include local speed tests.
-[Fixed] Restored command and file editing access in affected chats. Existing conversations now respect the switch to a local model. Fixed shifting sidebar buttons and overlay access to phone-local APIs.
+Android Build 1133
+[Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.
+[Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.
+[Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.
 
 Tap Talk with Codex to start voice in the current chat. If prompted, allow microphone access to continue. Root assistant shows the device model and bootloader lock status.
 
-Android Build 1132
-【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。
-【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。
-【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。
+Android Build 1133
+【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。
+【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。
+【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。
 
 在普通对话中点「Codex 实时语音」直接开始，首次允许使用麦克风后即可继续。「Root 助手」可查看本机型号和引导加载程序的锁定状态。
 
-The Build 1132 tag includes the Android, iOS and HarmonyOS client source under Apache License 2.0. Some runtime assets are distributed separately. Release signing material is private. Third-party components retain their own licenses.
+The Build 1133 tag includes the Android, iOS and HarmonyOS client source under Apache License 2.0. Some runtime assets are distributed separately. Release signing material is private. Third-party components retain their own licenses.
 
 - Website https://solnext.app/
 - Current app icon https://solnext.app/media/codex-go.png
@@ -35,7 +35,7 @@ The Build 1132 tag includes the Android, iOS and HarmonyOS client source under A
 - Press kit and launch copy in 12 languages https://solnext.app/press.html
 - Media kit in eight languages https://solnext.app/media/codex-go-media.zip
 - Project source https://github.com/chongyangzhang92-hub/codex-go
-- Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132
+- Release https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133
 - Worldwide launch discussion https://github.com/chongyangzhang92-hub/codex-go/discussions/19
 - 0.3.7 English guide https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037-en.md
 - 0.3.7 中文指南 https://github.com/chongyangzhang92-hub/codex-go/blob/main/docs/guides/v037.md
@@ -71,9 +71,9 @@ codex go includes Dot — a complete recreation of the proactive ChatGPT Dot / M
 
 ## Install (Android · iOS · HarmonyOS)
 
-- **Android 10–17 (Full virtual screens)**: Download `Sol-Next-v0.4.0-build.1132-arm64.apk` (611,871,997 bytes, 583.5 MiB, SHA-256 `3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5`) via https://dl.solnext.app/fast/ or https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk or https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk.
+- **Android 10–17 (Full virtual screens)**: Download `Sol-Next-v0.4.0-build.1133-arm64.apk` (611,947,584 bytes, 583.6 MiB, SHA-256 `0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee`) via https://dl.solnext.app/fast/ or https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk or https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1133/Sol-Next-v0.4.0-build.1133-arm64.apk.
 - **iOS 17+ (No virtual-screen tasks)**: Download prebuilt `CodexGo-v0.3.8-build.1085-iOS.ipa` (338,699 bytes, SHA-256 `15e8ee81ef056d008135285f2622a1f8742f277cb75866ab43d300c02f190d38`) via https://dl.solnext.app/v0.3.8/CodexGo-v0.3.8-build.1085-iOS.ipa or GitHub Release, and sideload with AltStore / SideStore / Sideloadly / TrollStore (trust profile in Settings → General → VPN & Device Management) or build `ios/` in Xcode 16+. Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/ios/README.md
-- **HarmonyOS (No virtual-screen tasks)**: HarmonyOS 2/3/4 installs `Sol-Next-v0.4.0-build.1132-arm64.apk` directly; HarmonyOS NEXT 5.0+ opens `harmonyos/` in DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or opens the ARM64 `.apk` via Huawei EasyAbroad (卓易通). Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md
+- **HarmonyOS (No virtual-screen tasks)**: HarmonyOS 2/3/4 installs `Sol-Next-v0.4.0-build.1133-arm64.apk` directly; HarmonyOS NEXT 5.0+ opens `harmonyos/` in DevEco Studio 5.0+ with Automatic Signing to build/install `.hap`, or opens the ARM64 `.apk` via Huawei EasyAbroad (卓易通). Guide: https://github.com/chongyangzhang92-hub/codex-go/blob/main/harmonyos/README.md
 - **Model access and performance**. Use your account or configure your own provider with CC Switch. On supported Android phones, download or import Google Gemma 4 E4B or E2B and activate the model for offline text chat with adjustable reasoning. E4B also accepts a photo. Available credit and rate limits depend on the provider and account. The phone gateway limits concurrent work to keep controls responsive. [Earlier benchmark](https://solnext.app/media/v038/codex-go-latency-tps-benchmark.jpg)
 - Universal ARM64 + x86_64, legacy Build 1059, manual download only https://dl.solnext.app/v0.3.8-build.1059/Sol-Next-v0.3.8-build.1059-universal.apk (817,590,278 bytes)
 - Universal SHA-256 7509a4567662a25f058bf5f80a72295fbb98cb792aa29a550bf79e202ffbd773

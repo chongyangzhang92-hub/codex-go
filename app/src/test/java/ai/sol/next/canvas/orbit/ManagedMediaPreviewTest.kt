@@ -120,6 +120,26 @@ class ManagedMediaPreviewTest {
         assertFalse(draft.sameSelectionAs(allPaused))
     }
 
+    @Test fun savedPausedModelIsVisibleWithoutAutomaticPaidFallbackAndCanRecover() {
+        val paused = video.copy(available = false)
+        val alternate = video.copy(id = "go-other-video")
+        val defaults = mapOf("video" to alternate, "image" to image)
+        val catalog = listOf(paused, alternate, image)
+        val saved = mapOf("video" to video)
+        val preview = ManagedMediaPreview(defaults, emptySet(), saved, catalog)
+        assertEquals(paused, preview.paused["video"])
+        assertEquals(mapOf("image" to image), preview.automatic)
+        val explicit = ManagedMediaPreview(defaults, emptySet(), saved, catalog, mapOf("video" to alternate.id))
+        assertEquals(alternate, explicit.automatic["video"])
+        val restored = ManagedMediaPreview(defaults, emptySet(), saved, listOf(video, alternate, image))
+        assertTrue(restored.paused.isEmpty())
+        assertEquals(video, restored.automatic["video"])
+        assertFalse(preview.sameSelectionAs(restored))
+        val manual = ManagedMediaPreview(defaults, setOf("video"), saved, catalog)
+        assertTrue(manual.paused.isEmpty())
+        assertFalse("video" in manual.automatic)
+    }
+
     @Test fun explicitReplacementUsesOnlyTheCheckedManualSlotAndChosenAvailableModel() {
         val other = image.copy(id = "go-other-image", recommended = false)
         val manual = setOf("image", "video", "speech")

@@ -1,46 +1,46 @@
 {
   "packageName": "ai.sol.next",
-  "tag": "v0.4.0-build.1132",
+  "tag": "v0.4.0-build.1133",
   "versionName": "0.4.0",
-  "versionCode": 1132,
-  "version_code": 1132,
-  "publishedAt": "2027-01-02T00:32:23Z",
-  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132",
+  "versionCode": 1133,
+  "version_code": 1133,
+  "publishedAt": "2027-01-02T05:02:35Z",
+  "releasePageUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133",
   "mirrors": [],
-  "tag_name": "v0.4.0-build.1132",
-  "name": "codex go 0.4.0 · Build 1132",
-  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1132",
-  "published_at": "2027-01-02T00:32:23Z",
+  "tag_name": "v0.4.0-build.1133",
+  "name": "codex go 0.4.0 · Build 1133",
+  "html_url": "https://github.com/chongyangzhang92-hub/codex-go/releases/tag/v0.4.0-build.1133",
+  "published_at": "2027-01-02T05:02:35Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "Sol-Next-v0.4.0-build.1132-arm64.apk",
-      "size": 611871997,
-      "digest": "sha256:3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5",
-      "sha256": "3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5",
-      "browser_download_url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk",
+      "name": "Sol-Next-v0.4.0-build.1133-arm64.apk",
+      "size": 611947584,
+      "digest": "sha256:0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
+      "sha256": "0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
+      "browser_download_url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk",
       "content_type": "application/vnd.android.package-archive",
       "state": "uploaded"
     }
   ],
-  "arm64Url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk",
-  "arm64SizeBytes": 611871997,
-  "arm64Sha256": "3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5",
-  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1132/Sol-Next-v0.4.0-build.1132-arm64.apk",
+  "arm64Url": "https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk",
+  "arm64SizeBytes": 611947584,
+  "arm64Sha256": "0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee",
+  "arm64GithubUrl": "https://github.com/chongyangzhang92-hub/codex-go/releases/download/v0.4.0-build.1133/Sol-Next-v0.4.0-build.1133-arm64.apk",
   "patchV1": {
     "index": {
-      "name": "arm64-1132.sidx",
-      "size": 1741668,
-      "sha256": "362abbbede8d018bfa6e0c26acc7f72203c2c0012a8639d0ef52e62e64737dff"
+      "name": "arm64-1133.sidx",
+      "size": 1742928,
+      "sha256": "8b1f2cefca8658ab2042cfd55dbcd40ed0e8f9645e3372046856de4cd6778abf"
     },
     "from": [
       {
-        "versionCode": 1131,
-        "baseSha256": "db6472959bd8cc4adf649cf426b3d1941db7412f0b8fb01e2a76f18c5fa7fc57",
-        "name": "arm64-1131-1132.snd.gz",
-        "size": 276871424,
-        "sha256": "3d2c77ec9aeb057ef9ae9b4b25a3edb951ea1bd2477d4bd1d80f6c34f47a2684"
+        "versionCode": 1132,
+        "baseSha256": "3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5",
+        "name": "arm64-1132-1133.snd.gz",
+        "size": 46611451,
+        "sha256": "3175ce272638b65d17cad05bdcc60089b15f601ef6e513e12fdee058df311974"
       }
     ]
   },
@@ -50,6 +50,6 @@
     "sha256": "d25fb69cc203ec5efa806d751ceba356a0d1cad44c28be73a9060b413281146f",
     "url": "https://dl.solnext.app/fast/solnext-updater-1094.apk"
   },
-  "notes": "【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。\n【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。\n【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。\n\n[Added] Codex CLI 0.181.0-alpha.34 and experimental on-device models. Download or import Google Gemma 4 E4B or E2B for offline text chat with adjustable reasoning and no per-token fees for local inference. E4B also accepts photos.\n[Improved] Faster phone controls check each result as they work through a list. Smoother overlay dragging, voice updates and chat replies. On-device downloads pick a fast route, support resume and removal, and include local speed tests.\n[Fixed] Restored command and file editing access in affected chats. Existing conversations now respect the switch to a local model. Fixed shifting sidebar buttons and overlay access to phone-local APIs.",
-  "body": "## codex go 0.4.0 · Build 1132\n\n【新增】内置 Codex CLI 升级到 0.181.0-alpha.34。支持实验性手机本地模型，按需下载或导入 Google Gemma 4 E4B、E2B。离线文字对话可调思考强度，E4B 还可看图。本地推理不按 token 收费。\n\n【优化】手机操作更快，连续处理清单时会核对每一次结果。悬浮窗拖动、语音提示和聊天回复显示更流畅。本地模型下载自动择快，可续传、删除和查看本机实测速度。\n\n【修复】修复部分对话无法使用命令和文件编辑、切换本地模型后旧对话仍沿用原服务、侧栏按钮跳动，以及悬浮窗无法使用部分本机模型的问题。\n\n[Added] Codex CLI 0.181.0-alpha.34 and experimental on-device models. Download or import Google Gemma 4 E4B or E2B for offline text chat with adjustable reasoning and no per-token fees for local inference. E4B also accepts photos.\n\n[Improved] Faster phone controls check each result as they work through a list. Smoother overlay dragging, voice updates and chat replies. On-device downloads pick a fast route, support resume and removal, and include local speed tests.\n\n[Fixed] Restored command and file editing access in affected chats. Existing conversations now respect the switch to a local model. Fixed shifting sidebar buttons and overlay access to phone-local APIs.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1132` · Android 10+\n\n- [Sol-Next-v0.4.0-build.1132-arm64.apk](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1132-arm64.apk) · 611,871,997 bytes (583.5 MiB)\n- SHA-256 `3e30c0f6d4d00c6cbfc376e4bc9dcb08ed2557d8bd51467120711786b255eef5`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1132.zip)\n"
+  "notes": "【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。\n【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。\n【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。\n\n[Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.\n[Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.\n[Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.",
+  "body": "## codex go 0.4.0 · Build 1133\n\n【新增】内置模型列表显示「暂时无法使用」，可一键只看可用型号。\n\n【优化】悬浮窗拖动和收起更顺手，语音、键盘和屏幕控制更清晰。减少朗读时的误打断，缩短内置模型发起请求时的等待。\n\n【修复】修复悬浮窗拖动时可能误触、切换时草稿丢失，以及模型暂停后仍显示已选或被自动替换的问题。\n\n[Added] Temporarily unavailable models are labeled in the catalog. Filter to show only available models with one tap.\n\n[Improved] Smoother overlay dragging and clearer voice, keyboard and screen controls. Fewer interruptions during read-aloud and less waiting when starting a built-in model request.\n\n[Fixed] Prevented accidental taps during drags, lost overlay drafts and unavailable models appearing selected or being silently replaced.\n\nThis project is independently developed and unaffiliated with OpenAI.\n\nAndroid ARM64 · `ai.sol.next` · `versionCode=1133` · Android 10+\n\n- [Sol-Next-v0.4.0-build.1133-arm64.apk](https://dl.solnext.app/v0.4.0/Sol-Next-v0.4.0-build.1133-arm64.apk) · 611,947,584 bytes (583.6 MiB)\n- SHA-256 `0243d13b919abd6fe9c2b7510e5821f4f8d856d310950352e40162903ef8c1ee`\n- [源码下载 · Source code (ZIP)](https://github.com/chongyangzhang92-hub/codex-go/archive/refs/tags/v0.4.0-build.1133.zip)\n"
 }

@@ -3,8 +3,6 @@ package ai.sol.next.canvas
 
 import ai.sol.next.SolNextApp
 import ai.sol.next.bg.SolMultiVirtualScreenPool.SlotView
-import ai.sol.next.canvas.orbit.OrbitIcon
-import ai.sol.next.canvas.orbit.OrbitIconKind
 import ai.sol.next.canvas.orbit.OrbitPalette
 import ai.sol.next.i18n.LocalSolLanguage
 import ai.sol.next.i18n.SolLanguage
@@ -12,17 +10,16 @@ import ai.sol.next.i18n.SolZeroBlindspotLocalizer
 import ai.sol.next.os.SolPermissionBootstrap
 import ai.sol.next.os.SolVoiceSpectrum
 import ai.sol.next.os.SolVoiceSpectrumIndicator
+import ai.sol.next.skydive.SkyGlyph
 import ai.sol.next.voice.SenseVoiceModelStatus
 import ai.sol.next.voice.SolSenseVoiceModelManager
 import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -32,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -173,16 +173,29 @@ internal fun MobileVoiceControls(
                     onClick = ::triggerVoice,
                     enabled = !spawning,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (active) palette.red else palette.blue,
+                        containerColor = if (active) palette.redSoft else palette.blue,
+                        contentColor = if (active) palette.red else palette.onBlue,
                     ),
-                    modifier = Modifier.weight(1f).testTag("mobile-task-mic"),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("mobile-task-mic"),
                 ) {
+                    if (spawning) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = ink, strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            painterResource(if (active) SkyGlyph.MIC_OFF.resId else SkyGlyph.AUDIO_LINES.resId),
+                            null, Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         when {
                             spawning -> t("正在新建后台虚拟屏…", "Starting Virtual Screen…")
                             active -> t("结束第 %s 屏语音", "Stop Voice (Screen %s)").replace("%s", screenIdx)
                             else -> t("开启语音指挥虚拟屏", "Start Voice Command on Virtual Screen")
                         },
+                        textAlign = TextAlign.Center,
                     )
                 }
                 if (active) {
@@ -196,29 +209,29 @@ internal fun MobileVoiceControls(
                     color = palette.ink,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(42.dp).clip(CircleShape).testTag("mobile-task-mic")
-                    .semantics { contentDescription = label }
-                    .clickable(enabled = !spawning, role = Role.Button, onClick = ::triggerVoice),
-                contentAlignment = Alignment.Center,
+            val micDescription = if (spawning) t("正在新建后台虚拟屏…", "Starting Virtual Screen…") else label
+            FilledTonalIconButton(
+                onClick = ::triggerVoice,
+                enabled = !spawning,
+                modifier = Modifier.testTag("mobile-task-mic").semantics { contentDescription = micDescription },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (active) palette.redSoft else palette.blueContainer,
+                    contentColor = if (active) palette.red else palette.onBlueContainer,
+                ),
             ) {
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(ink.copy(alpha = .11f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (spawning) {
-                        CircularProgressIndicator(Modifier.size(14.dp), color = ink, strokeWidth = 1.6.dp)
-                    } else {
-                        OrbitIcon(OrbitIconKind.MIC, ink, 17.dp)
-                    }
+                if (spawning) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = ink, strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        painterResource(if (active) SkyGlyph.MIC_OFF.resId else SkyGlyph.MIC.resId),
+                        contentDescription = null, modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             if (active) {
@@ -254,21 +267,37 @@ internal fun MobileVoiceControls(
         AlertDialog(
             onDismissRequest = { choose = false },
             title = { Text(t("选择要语音指挥的虚拟屏", "Choose Virtual Screen")) },
+            containerColor = palette.menuBg,
+            titleContentColor = palette.ink,
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     candidates.forEach { slot ->
-                        TextButton(
+                        FilledTonalButton(
                             onClick = {
                                 choose = false
                                 target = slot
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = palette.surfaceHigh, contentColor = palette.ink,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         ) {
-                            Text(
-                                "${t("虚拟屏", "Virtual screen")} ${slot.index}   ${slot.task.take(32)}",
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Icon(painterResource(SkyGlyph.SMARTPHONE.resId), null, Modifier.size(20.dp), tint = palette.blue)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${t("虚拟屏", "Virtual screen")} ${slot.index}",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (slot.task.isNotBlank()) {
+                                    Text(slot.task.take(32), color = palette.ink2, fontSize = 13.sp, lineHeight = 18.sp)
+                                }
+                            }
                         }
                     }
                 }

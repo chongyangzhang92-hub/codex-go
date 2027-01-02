@@ -88,7 +88,7 @@ internal suspend fun applyChatSelection(
     val owner = ManagedMedia.owner(app.auth.account.value) ?: return false
     val fresh = mediaPreview(app, verified, emptyMap())
     val confirmed = proposal.revalidatedForChat(fresh) ?: return false
-    val grant = ManagedMedia.authorize(owner, fresh.manual, verified, confirmed) ?: return false
+    val grant = ManagedMedia.authorize(owner, fresh.manual, verified, confirmed, before.managedMedia) ?: return false
     var applied = false
     var saved = false
     try {
@@ -142,7 +142,9 @@ internal fun ManagedMediaCard(
     val labels = preview.options.keys.map { mediaLabel(it) }.joinToString(" · ")
     val summary = when {
         preview.options.isEmpty() -> solTr("管理已授权的配置", "Manage existing access")
-        preview.offered.isEmpty() -> solTr("查看目录 · 暂不可用", "View catalog · Unavailable")
+        preview.paused.isNotEmpty() -> solTr("${preview.paused.size} 项暂时无法使用 · 已保留选择",
+            "${preview.paused.size} temporarily unavailable · Selections kept")
+        preview.offered.isEmpty() -> solTr("查看目录 · 暂时无法使用", "View catalog · Temporarily unavailable")
         preview.activeCount > 0 -> solTr("已启用 ${preview.activeCount} 项", "${preview.activeCount} active") + " · " + labels
         else -> labels
     }
@@ -211,7 +213,7 @@ internal fun ManagedMediaCard(
                         val offer = preview.offered[slot]
                         val manual = slot in preview.manual
                         val switch = slot in preview.replacing
-                        MediaOfferRow(palette, offer ?: options.first(), manual && !switch, options, interactive) { id ->
+                        MediaOfferRow(palette, offer ?: preview.paused[slot] ?: options.first(), manual && !switch, options, interactive) { id ->
                             draft = draft + (slot to id)
                             problem = null
                         }
@@ -245,6 +247,8 @@ internal fun ManagedMediaCard(
                     problem == MediaProblem.VERIFY -> solTr("暂时无法核对价格，请重试。", "Could not verify rates. Try again.")
                     problem == MediaProblem.SAVE -> solTr("配置未保存，请刷新后重试。", "Could not save settings. Refresh and try again.")
                     status == null -> solTr("暂时无法获取媒体模型。", "Media offers are unavailable.")
+                    preview.paused.keys.any { it !in preview.offered } -> solTr("已保留暂时无法使用的型号。你可以选择其他型号，或稍后刷新。",
+                        "Your paused selections are saved. Choose another model or refresh later.")
                     preview.offered.isEmpty() -> solTr("暂无可用型号，沿用原有服务。", "No models available. Your current services are unchanged.")
                     !status.linked -> solTr("请先开通内置服务。", "Activate the service first.")
                     !status.creditAvailable -> solTr("暂无可用额度，请查看 Sub2 余额。", "No credit available. Check your Sub2 balance.")
@@ -289,7 +293,7 @@ private fun mediaLabel(slot: String): String = when (slot) {
 
 @Composable
 private fun mediaRate(model: ManagedMediaModel): String {
-    if (!model.available) return solTr("暂不可用", "Unavailable")
+    if (!model.available) return solTr("暂时无法使用", "Temporarily unavailable")
     val unit = when (model.unit) {
         "image" -> solTr("张", "image")
         "second" -> solTr("秒", "second")
@@ -323,7 +327,7 @@ private fun MediaOfferRow(
             if (manual) Text(solTr("使用手动配置", "Using manual settings"), color = palette.ink2, fontSize = 12.sp)
             else {
                 Text(model.displayName, color = palette.ink2, fontSize = 12.sp, lineHeight = 16.sp)
-                Text(mediaRate(model), color = if (model.available) palette.blue else palette.ink3,
+                Text(mediaRate(model), color = if (model.available) palette.blue else palette.amber,
                     fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
             }
